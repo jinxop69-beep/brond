@@ -11,6 +11,8 @@ ni Reels, ni Explorar, ni Inicio, ni Stories, ni perfiles.
 - Los reels y publicaciones que te manden por chat aparecen tapados (“🚫 Oculto”) y silenciados.
 - Puedes escribir, mandar fotos, notas de voz (pide el micrófono la primera vez) y ver tus conversaciones.
 - Los enlaces de fuera (webs) se abren en el navegador.
+- Plegables (Galaxy Fold) y tablets: al abrir el móvil se adapta sin reiniciarse, ocupa toda la pantalla
+  y muestra la lista de chats y la conversación una al lado de la otra (también sin Buscar ni Notificaciones).
 
 ## Instalar
 1. Descarga `dist/solo-chat.apk` en el móvil (desde GitHub, Drive, Telegram…).

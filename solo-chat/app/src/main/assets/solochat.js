@@ -9,6 +9,12 @@
   var css = [
     'a[href="/"], a[href^="/reels"], a[href^="/explore"], a[href^="/stories"],',
     'a[href^="/create"], a[href*="threads.net"], a[href*="threads.com"] { display: none !important; }',
+    // Pantalla grande (Fold abierto, tablet): barra lateral con Buscar, Notificaciones y Crear.
+    ':is(a, [role="link"]):not(:has(input)):has(svg[aria-label="Buscar"], svg[aria-label="Search"],',
+    '  svg[aria-label="Notificaciones"], svg[aria-label="Notifications"],',
+    '  svg[aria-label="Nueva publicación"], svg[aria-label="New post"], svg[aria-label="Crear"], svg[aria-label="Create"],',
+    '  svg[aria-label="Reels"], svg[aria-label="Explorar"], svg[aria-label="Explore"], svg[aria-label="Inicio"], svg[aria-label="Home"],',
+    '  svg[aria-label="Threads"]) { display: none !important; }',
     // Reels y publicaciones que te mandan por chat: se tapan (y no se pueden abrir).
     'a[href*="/reel/"], a[href*="/reels/"], a[href*="/p/"] { position: relative !important; }',
     'a[href*="/reel/"]::after, a[href*="/reels/"]::after, a[href*="/p/"]::after {',
