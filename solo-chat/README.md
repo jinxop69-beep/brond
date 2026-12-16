@@ -5,7 +5,7 @@ ni Reels, ni Explorar, ni Inicio, ni Stories, ni perfiles.
 
 ## Qué hace
 - Se abre siempre en la bandeja de mensajes (`/direct/inbox/`).
-- Oculta los botones de Inicio, Explorar, Reels, Stories y Crear.
+- Oculta los botones de Inicio, Explorar, Reels, Stories y Crear, y la barra de iconos de abajo entera.
 - Si tocas algo que no es chat (un reel, una publicación, un perfil), **no se abre** y sale el aviso
   “Bloqueado: aquí solo hay chat”.
 - Los reels y publicaciones que te manden por chat aparecen tapados (“🚫 Oculto”) y silenciados.

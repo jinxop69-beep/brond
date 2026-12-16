@@ -85,9 +85,39 @@
     for (var i = 0; i < vids.length; i++) { vids[i].muted = true; vids[i].pause(); }
   }
 
+  // 5) Quitar la barra de navegación de abajo entera (iconos y foto de perfil).
+  //    Se busca subiendo desde los enlaces de navegación hasta el bloque fijado abajo de la pantalla;
+  //    la caja de escribir mensajes no tiene esos enlaces, así que no se toca.
+  var NAV = 'a[href="/"], a[href^="/reels"], a[href^="/explore"], a[href^="/direct/inbox"], a[href^="/create"]';
+  function hideBottomBar() {
+    var links = document.querySelectorAll(NAV);
+    for (var i = 0; i < links.length; i++) {
+      var el = links[i].parentElement;
+      for (var depth = 0; el && el !== document.body && depth < 12; depth++, el = el.parentElement) {
+        if (el.dataset.solochatHidden) break;
+        var pos = getComputedStyle(el).position;
+        if (pos !== 'fixed' && pos !== 'sticky') continue;
+        var r = el.getBoundingClientRect();
+        if (r.bottom >= innerHeight - 4 && r.top > innerHeight * 0.6 && r.width > innerWidth * 0.6) {
+          el.dataset.solochatHidden = '1';
+          el.style.setProperty('display', 'none', 'important');
+        }
+        break;
+      }
+    }
+  }
+  var pending = false;
+  function tidy() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; addStyle(); muteReels(); hideBottomBar(); });
+  }
+
   addStyle();
   check();
-  new MutationObserver(function () { addStyle(); muteReels(); })
+  hideBottomBar();
+  window.addEventListener('resize', tidy);
+  new MutationObserver(tidy)
     .observe(document.documentElement, { childList: true, subtree: true });
   setInterval(check, 1000);
 })();
