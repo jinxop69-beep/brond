@@ -1,6 +1,7 @@
 // Punto de entrada del complemento .asi para VISE.
 #include "core/app.h"
 #include "core/conflict.h"
+#include "core/interop.h"
 #include "core/recovery.h"
 #include "core/text.h"
 #include "plugin/input_win.h"
@@ -39,6 +40,26 @@ struct Mod {
     int errors_logged = 0;
 };
 std::unique_ptr<Mod> g_mod;
+Interop g_interop; // dura lo que el módulo: quien lo retenga recibe NOT_RUNNING, no un fallo
+
+// Una sola Vice Music por juego, aunque haya dos copias del archivo en carpetas distintas.
+class OnlyOne {
+public:
+    bool take() {
+        h_ = CreateMutexW(nullptr, FALSE, (L"Local\\ViceMusic-" + std::to_wstring(GetCurrentProcessId())).c_str());
+        if (h_ && GetLastError() == ERROR_ALREADY_EXISTS) { drop(); return false; }
+        return true; // si Windows no lo crea, no se impide usar el mod
+    }
+    void drop() { if (h_) CloseHandle(std::exchange(h_, nullptr)); }
+
+private:
+    HANDLE h_ = nullptr;
+} g_only;
+
+int32_t VICE_MUSIC_CALL api_state(vice_music_state_v1* o) { return g_interop.state(o); }
+int32_t VICE_MUSIC_CALL api_command(const char* c, uint32_t k, double v) { return g_interop.command(c, k, v); }
+int32_t VICE_MUSIC_CALL api_quiet(const char* c, float l, uint32_t ms) { return g_interop.quiet(c, l, ms); }
+int32_t VICE_MUSIC_CALL api_host_ui(const char* c, uint32_t ms) { return g_interop.host_ui(c, ms); }
 
 void log(const vise_host_api_v1* h, vise_log_level_t l, std::string_view m) {
     const std::string s = "[Vice Audio] " + std::string(m);
@@ -153,6 +174,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
     case ViseAdapter::Compat::NoNatives: log(host, VISE_LOG_ERROR, "VISE no ofrece nativas en esta version; el mod no se activa"); return VISE_ERR_UNAVAILABLE;
     default: log(host, VISE_LOG_ERROR, "Version del juego no admitida (" + build + "); solo 1.0.2.1. El mod no se activa"); return VISE_ERR_NOT_SUPPORTED;
     }
+    if (!g_only.take()) { log(host, VISE_LOG_ERROR, "Ya hay otra copia de Vice Audio en marcha; esta no se activa"); return VISE_ERR_ALREADY_REGISTERED; }
+    struct Undo { ~Undo() { if (!g_mod) g_only.drop(); } } undo;
     try {
         auto m = std::make_unique<Mod>();
         m->host = host;
@@ -169,7 +192,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         m->app = std::make_unique<App>(data, *m->game, spotify ? make_system_media_control() : nullptr,
             App::Options{true, safe, owed_before(),
                          [](int owed) { const wchar_t v[] = {wchar_t(L'0' + owed), 0}; SetEnvironmentVariableW(kOwed, owed ? v : nullptr); },
-                         clipboard_text, open_in_spotify},
+                         clipboard_text, open_in_spotify, safe ? nullptr : &g_interop},
             // Aunque Spotify esté desactivado, si quedó un volumen apuntado hay que devolverlo.
             spotify || (!safe && std::filesystem::exists(data / "spotify-volumen.txt", ec)) ? make_system_level_control(data / "spotify-volumen.txt") : nullptr);
         m->input = std::make_unique<InputReader>(cfg);
@@ -193,6 +216,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     if (!g_mod) return;
     host->unregister_tick(host->ctx, g_mod->tick);
+    g_interop.close();
     // VISE rechaza las nativas en este punto: si la radio original está apagada por el mod, la marca kOwed
     // hace que la devuelva la instancia siguiente.
     const std::filesystem::path guard = g_mod->guard;
@@ -216,7 +240,15 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     }
     std::error_code ec;
     std::filesystem::remove(guard, ec);
+    g_only.drop();
     log(host, VISE_LOG_INFO, "Cerrado");
+}
+
+extern "C" __declspec(dllexport) int32_t VICE_MUSIC_CALL vice_music_get_api(uint32_t version, vice_music_api_v1* out) {
+    if (!out || out->size < sizeof *out) return VICE_MUSIC_BAD_ARGUMENT;
+    if (version != VICE_MUSIC_API_VERSION) return VICE_MUSIC_BAD_VERSION;
+    *out = {sizeof *out, VICE_MUSIC_API_VERSION, VA_VERSION, api_state, api_command, api_quiet, api_host_ui};
+    return VICE_MUSIC_OK;
 }
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID reserved) {

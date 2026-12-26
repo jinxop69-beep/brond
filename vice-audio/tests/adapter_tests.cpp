@@ -13,6 +13,7 @@ static vise_status_t notice_result = VISE_OK;
 static int32_t mission = 1;
 static vise_status_t mission_status = VISE_OK;
 static int32_t phone_open = 0;
+static vise_status_t phone_status = VISE_OK;
 static float phone_y = 0.445f;
 static int phone_bad = 0, apps = 0;
 static int32_t calling = 0;
@@ -26,7 +27,7 @@ static bool gameui(vise_gameui_api_v1& t) {
         return std::strlen(b) <= 255 ? notice_result : VISE_ERR_INVALID_ARG;
     };
     t.mission_flag_get = [](void*, int32_t* o) { *o = mission; return mission_status; };
-    t.phone_is_open = [](void*, int32_t* o) { *o = phone_open; return VISE_OK; };
+    t.phone_is_open = [](void*, int32_t* o) { *o = phone_open; return phone_status; };
     t.phone_screen_rect = [](void*, float* x, float* y, float* w, float* h) { *x = 0.775f; *y = phone_y; *w = 0.175f; *h = 0.485f; return VISE_OK; };
     t.picture_rgba = [](void*, const char*, uint32_t w, uint32_t h, const uint8_t* p, size_t n, uint64_t* k) {
         if (!in_tick || w != 128 || h != 128 || n != 128 * 128 * 4 || p[3] != 255) ++phone_bad;
@@ -164,8 +165,9 @@ int main() {
         CHECK(!poll().phone_open);
         phone_open = 1;
         auto z = poll();
-        CHECK(z.phone_open && z.phone_rect[0] == 0.775f && z.phone_rect[3] == 0.485f && apps == 0);
+        CHECK(z.phone_ui && z.phone_open && z.phone_rect[0] == 0.775f && z.phone_rect[3] == 0.485f && apps == 0);
         phone_y = NAN; CHECK(!poll().phone_open); phone_y = 0.445f;
+        phone_status = VISE_ERR_UNAVAILABLE; z = poll(); CHECK(!z.phone_ui && !z.phone_open); phone_status = VISE_OK; CHECK(poll().phone_ui); // VISE #535
         o.phone_claim(true); CHECK(claim != 0); o.phone_claim(false); CHECK(claim == 0);
         o.phone_icon(true); CHECK(apps == 0); poll(); poll(); CHECK(apps == 1);
         launched = 501; CHECK(poll().app_launch && !o.poll(u += 0.01, {}, kFoot).app_launch && !poll().app_launch);
@@ -173,7 +175,7 @@ int main() {
         o.phone_icon(false); poll(); poll(); CHECK(apps == 0 && phone_bad == 0);
         ViseAdapter old(&q.api, [](vise_gameui_api_v1& t) { gameui(t); t.size = uint32_t(offsetof(vise_gameui_api_v1, phone_is_open)); return true; }, {});
         old.phone_icon(true);
-        CHECK(!old.poll(u += 0.2, {}, kFoot).phone_open && apps == 0); // VISE anterior
+        CHECK(!old.poll(u += 0.2, {}, kFoot).phone_open && apps == 0 && !old.poll(u += 0.2, {}, kFoot).phone_ui); // VISE anterior
         phone_open = 0;
     }
 

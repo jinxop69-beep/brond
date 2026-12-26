@@ -62,6 +62,10 @@ struct Config {
     bool phone_app = false;
     float ui_auto_hide = 12; // segundos sin tocar nada; 0 = no se cierra solo
 
+    // [interop] otros mods, dentro del propio juego
+    bool interop_share = true;   // pueden ver qué suena
+    bool interop_control = true; // y pedir cosas: pausar, bajarla, mostrar ellos la interfaz
+
     // [input] códigos de tecla virtual de Windows; 0 = sin asignar
     int key_menu = 0x75;   // F6
     int key_toggle = 0x72; // F3

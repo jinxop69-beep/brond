@@ -47,20 +47,26 @@ public:
 // Qué volumen tenía el usuario en cada sesión y si lo ha movido él. Sin hilos ni reloj.
 class LevelKeeper {
 public:
-    // now: lo que hay en Windows. Devuelve lo que hay que escribir, si algo cambia.
+    // now: lo que hay en Windows. Devuelve lo que hay que escribir, si algo cambia; tras escribirlo, written().
+    // Hasta entonces no cuenta como hecho: Windows puede rechazarlo.
     std::optional<Levels> step(const std::string& id, const Levels& now, float gain, float pan);
-    std::optional<Levels> give_back(const std::string& id, const Levels& now); // y la olvida
+    std::optional<Levels> give_back(const std::string& id, const Levels& now); // la olvida cuando ya está devuelta
+    void written(const std::string& id);
+    // Sesiones gemelas (id-1, id-2...) que ya no existen: Windows guarda un solo volumen para todas, el ya devuelto.
+    void drop_lost_twins(const std::vector<std::string>& present);
     bool empty() const { return kept_.empty(); }
     bool touched() const; // algo no está como lo tenía el usuario
-    bool take_changed() { return std::exchange(changed_, false); } // hay que volver a guardar el apunte
+    bool changed() const { return changed_; } // hay que volver a guardar el apunte
+    void saved() { changed_ = false; }
     std::string note() const;             // apunte en disco: sobrevive a un cierre inesperado
     void recover(std::string_view note);
 
 private:
     struct Kept {
         std::string id;
-        Levels user, wrote;
-        float gain = 1;
+        Levels user, wrote, tried; // tried: lo último que se pidió a Windows, sin confirmar
+        float gain = 1, next_gain = 1; // con qué ganancia se calcularon wrote y tried
+        bool leaving = false;          // se está devolviendo
         bool off = false;       // en Windows hay ahora otra cosa que lo del usuario
         bool from_note = false; // viene de otra sesión: no se sabe qué escribió
     };

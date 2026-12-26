@@ -17,13 +17,31 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
-$Version = '0.5.0'
+$Version = '0.6.0'
 
 function Fallo([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
+
+# Desde LMB 0.9 (Moonshot) larp.exe esta en la carpeta principal y no en bin. VISE se carga desde donde este larp.exe.
+function Raiz-Lmb([string]$c) {
+    if ((Split-Path -Leaf $c) -eq 'bin') {
+        $p = Split-Path -Parent $c
+        if ($p -and @(Get-ChildItem -LiteralPath $p -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(larp.*|native-vi)\.exe$' }).Count) { return $p }
+    }
+    return $c
+}
+function Es-Moonshot([string]$raiz) {
+    foreach ($par in @(@('larp.exe', 'larp-manifest.json', 'larp_runtime.dll', 'larp_hal.dll'), @('Native-VI.exe', 'native-vi-manifest.json', 'native_vi_runtime.dll', 'native_vi_hal.dll'))) {
+        if (-not (Test-Path -LiteralPath (Join-Path $raiz $par[0]))) { continue }
+        foreach ($m in $par[1..3]) { if (Test-Path -LiteralPath (Join-Path $raiz $m)) { return $true } }
+    }
+    return $false
+}
 
 # Carpeta de VISE a partir de una de LMB: la misma, su bin, o la de encima si es bin.
 function Con-Vise([string]$c) {
     if (-not $c) { return $null }
+    $r = Raiz-Lmb $c
+    if (Es-Moonshot $r) { $c = $r } # si hay dos, la que vale es la que esta junto a larp.exe
     foreach ($x in @($c, (Join-Path $c 'bin'))) {
         if (Test-Path -LiteralPath (Join-Path $x 'vise_core.dll')) { return (Resolve-Path -LiteralPath $x).ProviderPath }
     }
@@ -135,7 +153,8 @@ function Buscar-Bin {
 }
 
 function Comprobar-Cerrado([string]$carpeta) {
-    foreach ($p in @(Get-Process -Name 'larp*' -ErrorAction SilentlyContinue)) {
+    $carpeta = $carpeta.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    foreach ($p in @(Get-Process -Name 'larp*', 'Native-VI' -ErrorAction SilentlyContinue)) {
         $ruta = $null
         try { $ruta = $p.Path } catch { }
         if (-not $ruta -or $ruta.StartsWith($carpeta, [StringComparison]::OrdinalIgnoreCase)) { Fallo 'El juego o LMB Launcher estan abiertos. Cierralos y repite.' }
@@ -197,6 +216,8 @@ function Guardar-Registro([string]$ver, [string]$huellaAsi, $vise, $anterior) {
 function Huella([string]$f) { return (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
 
 $destino = Buscar-Bin
+$raiz = Raiz-Lmb $destino
+$moonshot = Es-Moonshot $raiz
 $plugins = Join-Path $destino 'plugins'
 $ini = Join-Path $destino 'vise.ini'
 if (Test-Path -LiteralPath $ini) {
@@ -213,7 +234,7 @@ $propios = 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'Restaurar.cmd', 'Version-A
 
 function Otros-Mods {
     # Nombres exactos y solo donde VISE o LMB los cargan: las copias de seguridad de otros mods no cuentan.
-    $carpetas = @($plugins, (Join-Path (Join-Path $destino 'vise') 'plugins'), (Join-Path $destino 'mods'), (Join-Path (Split-Path -Parent $destino) 'mods'))
+    $carpetas = @($plugins, (Join-Path (Join-Path $destino 'vise') 'plugins'), (Join-Path $destino 'mods'), (Join-Path (Split-Path -Parent $destino) 'mods'), (Join-Path $raiz 'mods'))
     if ($env:LOCALAPPDATA) { $carpetas += (Join-Path (Join-Path $env:LOCALAPPDATA 'larp') 'mods') }
     $r = @()
     foreach ($c in $carpetas) {
@@ -245,9 +266,36 @@ function Revertir-Vise($previo) {
     if (Test-Path -LiteralPath $copiaIni) { Remove-Item -LiteralPath $copiaIni -Force }
 }
 
+# Con Moonshot, VISE solo sirve si LMB la encuentra. vise.log dice la verdad de lo que paso la ultima vez.
+function Informe-Carga {
+    $log = Join-Path $destino 'vise.log'
+    if ($moonshot -and $destino -ne $raiz) {
+        Write-Host "[!]  LMB arranca desde $raiz, pero VISE esta en $destino."
+        Write-Host '     LMB 0.9.1 no la carga desde ahi, y sin VISE no hay Vice Music (LMB #1051, sin publicar el 26-12-2026).'
+        Write-Host "     Solucion: instala VISE con su Install-VISE.cmd en $raiz, junto a larp.exe, y repite Instalar.cmd."
+    } elseif ($moonshot) {
+        Write-Host '[ok] LMB Moonshot, con VISE junto a larp.exe'
+        if (Test-Path -LiteralPath (Join-Path (Join-Path $raiz 'bin') 'vise_core.dll')) { Write-Host '[ ]  Hay otra VISE en bin que este LMB no usa' }
+    }
+    if (-not (Test-Path -LiteralPath $log)) { Write-Host '[ ]  VISE aun no ha dejado vise.log: abre el juego una vez y repite Comprobar.cmd'; return }
+    $t = ''
+    try { # puede estar abierto por el juego, y ser grande: basta el final
+        $f = New-Object IO.FileStream($log, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        try {
+            if ($f.Length -gt 1MB) { [void]$f.Seek(-1MB, [IO.SeekOrigin]::End) }
+            $t = (New-Object IO.StreamReader($f)).ReadToEnd()
+        } finally { $f.Dispose() }
+    } catch { Write-Host '[?]  No se puede leer vise.log'; return }
+    $cuando = (Get-Item -LiteralPath $log).LastWriteTime.ToString('dd-MM-yyyy HH:mm')
+    if ($t.Contains('[Vice Audio] Listo')) { Write-Host "[ok] vise.log ($cuando): VISE cargo Vice Audio" }
+    elseif ($t.Contains('[Vice Audio]')) { Write-Host "[!]  vise.log ($cuando): Vice Audio se cargo pero no llego a activarse; busca [Vice Audio] en ese archivo" }
+    else { Write-Host "[?]  vise.log ($cuando) no menciona Vice Audio: no has abierto el juego desde que la instalaste, o VISE no la cargo" }
+    if ($t -match 'game ui phone: unavailable') { Write-Host '[?]  VISE no puede usar el movil con este LMB (VISE #535): Vice Music se abre con F6, en su propio panel' }
+}
+
 function Informe {
     Write-Host "Carpeta: $destino"
-    $exe = @(Get-ChildItem -LiteralPath $destino -Filter 'larp*.exe' -File -ErrorAction SilentlyContinue)
+    $exe = @(Get-ChildItem -LiteralPath $(if ($moonshot) { $raiz } else { $destino }) -Filter 'larp*.exe' -File -ErrorAction SilentlyContinue)
     if ($exe.Count) { Write-Host "[ok] LMB: $(($exe | ForEach-Object { $_.Name }) -join ', ')" } else { Write-Host '[?]  No veo larp.exe aqui; comprueba que es la carpeta de LMB' }
     if (Test-Path -LiteralPath (Join-Path $destino 'xinput1_4.dll')) { Write-Host '[ok] Cargador de VISE (xinput1_4.dll)' } else { Write-Host '[!]  Falta xinput1_4.dll: VISE no se cargara' }
     if (Test-Path -LiteralPath $asi) {
@@ -269,10 +317,15 @@ function Informe {
     if ($fg -eq 'safe') { Write-Host '[ok] vise.ini: frame_gen_compat = safe' }
     else { Write-Host "[!]  vise.ini: frame_gen_compat = $(if ($fg) { $fg } else { '(sin definir, auto)' }). Para XeSS FG se recomienda safe: repite con -AjustarVise" }
     if ((Leer-Clave $l 'enable_overlay') -match '^(1|true|yes|on)$') { Write-Host '[!]  vise.ini: enable_overlay activado. El overlay de VISE puede desactivar Frame Generation; Vice Audio no lo necesita' }
+    Informe-Carga
 }
 
 # Si el juego se cerro de golpe con Spotify bajado, el volumen que tenia esta apuntado. Devuelve $true si no queda nada pendiente.
 $apunte = Join-Path $datos 'spotify-volumen.txt'
+function Volumen-Apuntado {
+    try { foreach ($l in (Leer-Lineas $apunte)) { if ($l -match '^\S+ (0(?:\.\d+)?|1) ') { return "$([Math]::Round([double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * 100)) %" } } } catch { }
+    return ''
+}
 function Devolver-Volumen {
     if (-not (Test-Path -LiteralPath $apunte)) { return $true }
     $lab = Join-Path $PSScriptRoot 'vice-audio-lab.exe'
@@ -281,6 +334,8 @@ function Devolver-Volumen {
     if ($rc -eq 0) { Write-Host '[ok] Volumen de Spotify en Windows: devuelto'; return $true }
     Write-Host '[!]  Spotify quedo con el volumen cambiado en Windows. Abre Spotify, pon algo a sonar y repite Restaurar.cmd,'
     Write-Host '     o subelo a mano: Configuracion, Sistema, Sonido, Mezclador de volumen.'
+    $v = Volumen-Apuntado
+    if ($v) { Write-Host "     Lo tenias al $v." }
     return $false
 }
 
@@ -289,7 +344,7 @@ if ($Accion -eq 'Comprobar') {
     if (Test-Path -LiteralPath $apunte) { Write-Host '[?]  Volumen de Spotify: hay uno pendiente de devolver (normal con el juego abierto). Con el juego cerrado, usa Restaurar.cmd' }
     exit 0
 }
-Comprobar-Cerrado $destino
+Comprobar-Cerrado $raiz
 
 if ($Accion -eq 'Instalar') {
     $sumas = Join-Path $PSScriptRoot 'SHA256SUMS.txt'
@@ -318,6 +373,12 @@ if ($Accion -eq 'Instalar') {
     $habiaDatos = Test-Path -LiteralPath $datos
     $habiaRespaldo = Test-Path -LiteralPath $respaldo
     $habiaPlugins = Test-Path -LiteralPath $plugins
+    # Vice Audio se quedo en bin al pasar a Moonshot: se copia lo tuyo a donde ahora se lee. Lo de bin no se borra.
+    $origen = $null
+    if ($moonshot -and $destino -eq $raiz -and -not $habiaDatos) {
+        $o = Join-Path (Join-Path (Join-Path $raiz 'bin') 'plugins') 'ViceAudio'
+        if (Test-Path -LiteralPath $o) { $origen = $o }
+    }
     $guardado = @{}
     foreach ($f in @($asi, $ini, $registro, $asiAnterior) + @($propios | ForEach-Object { Join-Path $datos $_ })) {
         if (Test-Path -LiteralPath $f) { $guardado[$f] = [IO.File]::ReadAllBytes($f) } else { $guardado[$f] = $null }
@@ -326,6 +387,23 @@ if ($Accion -eq 'Instalar') {
     try {
         New-Item -ItemType Directory -Force -Path $plugins, $datos, (Join-Path $datos 'music') | Out-Null
         $anterior = Campo $previo 'anterior'
+        if ($origen) {
+            foreach ($f in 'vice-audio.ini', 'sesion.txt', 'historial.txt', 'spotify-accesos.txt', 'spotify-volumen.txt') {
+                $v = Join-Path $origen $f
+                if (Test-Path -LiteralPath $v) { Copy-Item -LiteralPath $v -Destination (Join-Path $datos $f) -Force }
+            }
+            $m = Join-Path $origen 'music'
+            if (Test-Path -LiteralPath $m) { foreach ($x in @(Get-ChildItem -LiteralPath $m -Force)) { Copy-Item -LiteralPath $x.FullName -Destination (Join-Path $datos 'music') -Recurse -Force } }
+            $viejo = Join-Path (Split-Path -Parent $origen) 'ViceAudio.asi'
+            if (-not (Test-Path -LiteralPath $asi) -and (Test-Path -LiteralPath $viejo) -and (Huella $viejo) -ne $vistos['ViceAudio.asi']) { # para poder volver a ella
+                New-Item -ItemType Directory -Force -Path $respaldo | Out-Null
+                Copy-Item -LiteralPath $viejo -Destination $asiAnterior -Force
+                $verVieja = $null
+                try { $verVieja = Campo ([IO.File]::ReadAllText((Join-Path $origen 'instalacion.json')) | ConvertFrom-Json) 'version' } catch { }
+                if (-not $verVieja) { $verVieja = 'anterior a 0.2.0' }
+                $anterior = [pscustomobject]@{ version = $verVieja; asi = (Huella $asiAnterior) }
+            }
+        }
         if ((Test-Path -LiteralPath $asi) -and (Huella $asi) -ne $vistos['ViceAudio.asi']) { # reinstalar lo mismo no pisa la copia
             New-Item -ItemType Directory -Force -Path $respaldo | Out-Null
             Copy-Item -LiteralPath $asi -Destination $asiAnterior -Force
@@ -369,6 +447,7 @@ if ($Accion -eq 'Instalar') {
         Fallo "$motivo Se ha dejado todo como estaba."
     }
     Informe
+    if ($origen) { Write-Host "[ok] Tus ajustes, musica y listas se han copiado desde $origen. Esa carpeta ya no se usa: quitala con su Desinstalar.cmd cuando quieras" }
     Write-Host ''
     Write-Host "Listo: Vice Audio $Version. Copia tu musica (MP3, FLAC, WAV, OGG) en: $(Join-Path $datos 'music')" -ForegroundColor Green
     exit 0

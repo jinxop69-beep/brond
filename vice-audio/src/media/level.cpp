@@ -1,6 +1,7 @@
 #include "media/level.h"
 #include "core/recovery.h"
 #include "core/text.h"
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <locale>
@@ -42,42 +43,73 @@ Levels apply(const Levels& user, float gain, float pan) {
 
 LevelKeeper::Kept& LevelKeeper::keep(const std::string& id, const Levels& now) {
     for (auto& k : kept_) if (k.id == id) {
+        const auto is = [&](const Levels& l) { return std::fabs(now.volume - l.volume) < kSame; };
         if (k.from_note) { // si está más alto que lo apuntado, ya lo ha arreglado el usuario
             if (now.volume > k.user.volume + kSame) k.user = now;
             k.from_note = false;
-            k.wrote = now;
+            k.wrote = k.tried = now;
             changed_ = true;
-        } else if (std::fabs(now.volume - k.wrote.volume) >= kSame) { // el usuario ha movido el mezclador
+        } else if (is(k.tried)) { k.wrote = k.tried; k.gain = k.next_gain; } // llegó aunque Windows dijera que no
+        else if (!is(k.wrote)) { // el usuario ha movido el mezclador
             k.user.volume = clamp01(k.gain > 0.2f ? now.volume / k.gain : now.volume);
             changed_ = true;
         }
         return k;
     }
     changed_ = true;
-    kept_.push_back({id, now, now, 1, false, false});
+    Kept k;
+    k.id = id;
+    k.user = k.wrote = k.tried = now;
+    kept_.push_back(std::move(k));
     return kept_.back();
 }
 
 std::optional<Levels> LevelKeeper::step(const std::string& id, const Levels& now, float gain, float pan) {
     if (!sane(now)) return std::nullopt;
     Kept& k = keep(id, now);
-    k.gain = clamp01(gain);
+    k.leaving = false;
     const Levels want = apply(k.user, gain, pan);
-    k.wrote = want;
     if (const bool off = !same(want, k.user, 1e-5f); off != k.off) { k.off = off; changed_ = true; }
+    k.tried = want;
+    k.next_gain = clamp01(gain);
     // Exacto en los extremos; entre medias, sin molestar a Windows por diferencias que no se oyen.
-    if (same(want, now, gain == 0 || (gain == 1 && pan == 0) ? 1e-5f : 0.003f)) { k.wrote = now; return std::nullopt; }
+    if (same(want, now, gain == 0 || (gain == 1 && pan == 0) ? 1e-5f : 0.003f)) {
+        k.wrote = k.tried = now;
+        k.gain = k.next_gain;
+        return std::nullopt;
+    }
     return want;
 }
 
 std::optional<Levels> LevelKeeper::give_back(const std::string& id, const Levels& now) {
     for (size_t i = 0; i < kept_.size(); ++i) if (kept_[i].id == id) {
-        const Levels user = keep(id, now).user;
-        kept_.erase(kept_.begin() + std::ptrdiff_t(i));
-        changed_ = true;
-        return same(user, now, 1e-5f) ? std::nullopt : std::optional(user);
+        Kept& k = keep(id, now);
+        k.leaving = true;
+        k.tried = k.user;
+        k.next_gain = 1;
+        if (!same(k.user, now, 1e-5f)) return k.user;
+        written(id);
+        return std::nullopt;
     }
     return std::nullopt;
+}
+
+void LevelKeeper::written(const std::string& id) {
+    for (size_t i = 0; i < kept_.size(); ++i) if (Kept& k = kept_[i]; k.id == id) {
+        k.wrote = k.tried;
+        k.gain = k.next_gain;
+        if (k.leaving) { kept_.erase(kept_.begin() + std::ptrdiff_t(i)); changed_ = true; }
+        return;
+    }
+}
+
+void LevelKeeper::drop_lost_twins(const std::vector<std::string>& present) {
+    const auto here = [&](const std::string& id) { return std::find(present.begin(), present.end(), id) != present.end(); };
+    const size_t n = std::erase_if(kept_, [&](const Kept& k) {
+        const std::string first = k.id.substr(0, k.id.find('-'));
+        return first != k.id && !here(k.id) && here(first) && std::none_of(kept_.begin(), kept_.end(), [&](const Kept& o) { return o.id == first; });
+    });
+    if (n) changed_ = true;
 }
 
 bool LevelKeeper::touched() const {
@@ -143,14 +175,20 @@ void LevelWorker::idle_gain(float g) {
 }
 
 void LevelWorker::save_note() { // antes de tocar nada: si el juego se cierra de golpe, se sabrá qué devolver
-    if (!keeper_.take_changed()) return;
+    if (!keeper_.changed()) return;
     std::error_code ec;
     const std::string s = keeper_.note();
-    if (s.empty()) { fs::remove(note_, ec); return; }
+    if (s.empty()) {
+        fs::remove(note_, ec);
+        if (ec) throw std::runtime_error("apunte de volumen"); // uno viejo subiría el volumen la próxima vez
+        keeper_.saved();
+        return;
+    }
     fs::path tmp = note_;
     tmp += ".tmp";
     { std::ofstream o(tmp, std::ios::binary | std::ios::trunc); o << s; o.flush(); if (!o) throw std::runtime_error("apunte de volumen"); }
     if (!replace_file(tmp, note_)) throw std::runtime_error("apunte de volumen");
+    keeper_.saved(); // solo ahora: si falla, no se toca nada hasta poder apuntarlo
 }
 
 void LevelWorker::run() {
@@ -160,10 +198,11 @@ void LevelWorker::run() {
     float gain = 1, pan = 0;
     double last = clock(), next_scan = 0;
     bool idle_before = false;
+    int goodbyes = 0;
     std::unique_lock l(mu_);
     for (;;) {
         const bool leaving = quit_, on = on_ && !quit_;
-        if (!on && keeper_.empty()) { // nada que devolver: ni una consulta
+        if (!on && keeper_.empty() && !keeper_.changed()) { // nada que devolver: ni una consulta
             ready_ = false;
             l.unlock();
             mixer.reset();
@@ -202,11 +241,20 @@ void LevelWorker::run() {
             for (size_t i = 0; i < all.size(); ++i)
                 if (const auto w = on ? keeper_.step(all[i].id, all[i].now, gain, pan) : keeper_.give_back(all[i].id, all[i].now)) todo.emplace_back(i, *w);
             if (on && keeper_.touched()) save_note();
-            for (auto& [i, w] : todo) mixer->write(i, w);
+            for (auto& [i, w] : todo) { // una sesión averiada no deja a las demás sin su volumen
+                try { mixer->write(i, w); keeper_.written(all[i].id); } catch (...) { failed = true; }
+            }
+            if (!on) {
+                std::vector<std::string> present;
+                for (auto& a : all) present.push_back(a.id);
+                keeper_.drop_lost_twins(present);
+            }
             save_note(); // el apunte se borra cuando ya está devuelto
-            backoff.ok();
         } catch (...) { // dispositivo desconectado, servicio de audio reiniciado...
             failed = true;
+        }
+        if (!failed) backoff.ok();
+        else {
             next_scan = 0;
             backoff.fail();
             if (backoff.persistent()) mixer.reset();
@@ -214,6 +262,12 @@ void LevelWorker::run() {
         ready_ = on && (failed ? ready_ && !backoff.persistent() : seen > 0);
 
         l.lock();
+        if (leaving && failed && !keeper_.empty() && ++goodbyes < 4) { // Windows puede estar cambiando de altavoces
+            l.unlock();
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            l.lock();
+            continue;
+        }
         if (leaving) return; // lo que no se haya podido devolver queda apuntado para la próxima vez
         double wait = failed ? backoff.delay() : !on ? 10 : there ? (seen ? 1.5 : 1) : 0.025;
         if (on && there && !failed && !idle) wait = std::clamp(beat_ + 1.51 - clock(), 0.05, wait); // para notar a tiempo que el juego se ha parado
@@ -226,7 +280,12 @@ bool restore_levels(LevelBackend& mixer, const fs::path& note) {
     k.recover(read_note(note));
     if (k.empty()) return true;
     const auto all = mixer.read(true);
-    for (size_t i = 0; i < all.size(); ++i) if (const auto w = k.give_back(all[i].id, all[i].now)) mixer.write(i, *w);
+    std::vector<std::string> present;
+    for (size_t i = 0; i < all.size(); ++i) {
+        present.push_back(all[i].id);
+        try { if (const auto w = k.give_back(all[i].id, all[i].now)) { mixer.write(i, *w); k.written(all[i].id); } } catch (...) {}
+    }
+    k.drop_lost_twins(present);
     std::error_code ec;
     if (k.empty()) fs::remove(note, ec);
     return k.empty();

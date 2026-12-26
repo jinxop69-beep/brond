@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ViceAudio VERSION 0.5.0 LANGUAGES C CXX)
+project(ViceAudio VERSION 0.6.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -29,9 +29,9 @@ if(UNIX)
 endif()
 
 add_library(va_core STATIC
-  src/core/text.cpp src/core/config.cpp src/core/library.cpp src/core/links.cpp src/core/cover.cpp src/core/acoustics.cpp src/core/app.cpp src/core/music_app.cpp
+  src/core/text.cpp src/core/config.cpp src/core/library.cpp src/core/links.cpp src/core/cover.cpp src/core/acoustics.cpp src/core/interop.cpp src/core/app.cpp src/core/music_app.cpp
   src/audio/dsp.cpp src/audio/engine.cpp src/media/media_control.cpp src/media/level.cpp)
-target_include_directories(va_core PUBLIC src)
+target_include_directories(va_core PUBLIC src include)
 target_link_libraries(va_core PUBLIC va_miniaudio)
 if(MSVC)
   add_compile_options(/utf-8)
@@ -102,7 +102,7 @@ if(WIN32)
   endif()
   target_compile_definitions(ViceAudio PRIVATE VA_VERSION="${PROJECT_VERSION}")
   set_target_properties(ViceAudio PROPERTIES PREFIX "" OUTPUT_NAME ViceAudio SUFFIX ".asi")
-  add_executable(va_asi_host tests/asi_host.cpp)
+  add_executable(va_asi_host tests/asi_host.cpp tests/api_client.c)
   target_link_libraries(va_asi_host PRIVATE va_vise user32)
   add_library(va_fake_core MODULE tests/fake_core.cpp)
   target_link_libraries(va_fake_core PRIVATE va_vise)

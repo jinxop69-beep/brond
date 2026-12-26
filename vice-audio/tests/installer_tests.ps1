@@ -80,7 +80,7 @@ Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto)) -and -not (Test-Path -
 [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini, $ansi).Replace('=auto', ' = safe'), $ansi)
 [IO.File]::WriteAllText((Join-Path $d 'instalacion.json'), '{"producto":"Vice Audio","asi":"x","viseIni":{"clave":"frame_gen_compat","antes":"auto","puesto":"safe","creado":false}}')
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', $bin)
-Check ($rc -eq 0 -and $salida -match '0\.5\.0, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
+Check ($rc -eq 0 -and $salida -match '0\.6\.0, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
 Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'viejo') 'guarda la version anterior'
 Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
 Check ($rc -eq 0 -and [IO.File]::ReadAllText($ini, $ansi).Contains('auto') -and -not (Test-Path -LiteralPath $d)) 'desinstala tras actualizar y revierte vise.ini'
@@ -99,7 +99,7 @@ Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
 $env:VICE_AUDIO_PRUEBA_FALLO = $null
 Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto))) 'una actualizacion fallida deja 0.2.0 intacta'
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
-Check ($rc -eq 0 -and $salida -match '0\.5\.0, integro' -and (Mios)) 'actualiza desde 0.2.0 conservando ajustes, musica y listas'; if ($rc) { $salida }
+Check ($rc -eq 0 -and $salida -match '0\.6\.0, integro' -and (Mios)) 'actualiza desde 0.2.0 conservando ajustes, musica y listas'; if ($rc) { $salida }
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
 Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'asi-020') 'reinstalar no pierde la copia de la version anterior'
 $local = Join-Path $d 'ViceAudio-Setup.ps1'; $h021 = (Get-FileHash -LiteralPath $asi).Hash
@@ -183,6 +183,57 @@ Correr $setup @('-Accion', 'Comprobar', '-SinPreguntas')
 Check ($rc -ne 0) 'sin pistas y sin preguntas, no adivina'
 $env:VICE_AUDIO_PRUEBA_REG = $null; $env:USERPROFILE = $perfil
 Move-Item -LiteralPath "$movido.off" -Destination $movido
+
+# LMB 0.9 (Moonshot): larp.exe en la carpeta principal
+$luna = Join-Path $base 'LarpMoreBetter-0.9.1'; $lb = Join-Path $luna 'bin'
+[void][IO.Directory]::CreateDirectory((Join-Path $lb 'plugins'))
+foreach ($f in 'larp-launcher.exe', 'larp.exe', 'larp_runtime.dll', 'larp_hal.dll', 'larp-manifest.json', 'bin/vise_core.dll', 'bin/xinput1_4.dll') { [IO.File]::WriteAllText((Join-Path $luna $f), $f) }
+$dv = Join-Path $lb 'plugins/ViceAudio'; [void][IO.Directory]::CreateDirectory((Join-Path $dv 'music/discos'))
+[IO.File]::WriteAllText((Join-Path $lb 'plugins/ViceAudio.asi'), 'asi-050')
+[IO.File]::WriteAllText((Join-Path $dv 'instalacion.json'), '{"producto":"Vice Audio","version":"0.5.0","asi":"x","viseIni":null}')
+$mv = @{ 'vice-audio.ini' = 'ajustes'; 'spotify-accesos.txt' = 'enlaces'; 'music/noche.m3u8' = 'a.mp3'; 'music/discos/a.mp3' = 'aa' }
+foreach ($k in $mv.Keys) { [IO.File]::WriteAllText((Join-Path $dv $k), $mv[$k]) }
+foreach ($c in $luna, $lb) {
+    Correr $setup @('-Accion', 'Comprobar', '-Bin', $c)
+    Check ($rc -eq 0 -and $salida -match 'no la carga desde ahi' -and $salida -match 'LMB: .*larp\.exe') "Moonshot con VISE solo en bin: lo explica ($(Split-Path -Leaf $c))"; if ($salida -notmatch 'no la carga') { $salida }
+}
+foreach ($f in 'vise_core.dll', 'xinput1_4.dll') { [IO.File]::WriteAllText((Join-Path $luna $f), $f) }
+$enBin = Get-ChildItem -LiteralPath $lb -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+$env:VICE_AUDIO_PRUEBA_FALLO = '1'
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $lb)
+$env:VICE_AUDIO_PRUEBA_FALLO = $null
+Check ($rc -ne 0 -and -not (Test-Path -LiteralPath (Join-Path $luna 'plugins'))) 'Moonshot: un fallo al copiar los datos se deshace'
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $lb) # aunque se indique bin
+$dl = Join-Path $luna 'plugins/ViceAudio'; $bien = $true
+foreach ($k in $mv.Keys) { $q = Join-Path $dl $k; $bien = $bien -and (Test-Path -LiteralPath $q) -and [IO.File]::ReadAllText($q) -ceq $mv[$k] }
+Check ($rc -eq 0 -and $bien -and (Test-Path -LiteralPath (Join-Path $luna 'plugins/ViceAudio.asi'))) 'Moonshot: instala junto a larp.exe y trae ajustes, listas y musica de bin'; if ($rc) { $salida }
+Check ($salida -match 'VISE junto a larp' -and $salida -match 'otra VISE en bin') 'Moonshot: explica cual se usa'
+Check (-not (Compare-Object $enBin (Get-ChildItem -LiteralPath $lb -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }))) 'Moonshot: no toca nada de bin'
+[IO.File]::WriteAllText((Join-Path $dl 'vice-audio.ini'), 'nuevos')
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $luna)
+Check ($rc -eq 0 -and [IO.File]::ReadAllText((Join-Path $dl 'vice-audio.ini')) -eq 'nuevos') 'Moonshot: actualizar no vuelve a copiar encima'
+Correr (Join-Path $dl 'ViceAudio-Setup.ps1') @('-Accion', 'Anterior', '-SinPreguntas')
+Check ($rc -eq 0 -and $salida -match '0\.5\.0' -and [IO.File]::ReadAllText((Join-Path $luna 'plugins/ViceAudio.asi')) -eq 'asi-050') 'Moonshot: se puede volver a la 0.5.0'; if ($rc) { $salida }
+Correr (Join-Path $dl 'ViceAudio-Setup.ps1') @('-Accion', 'Anterior', '-SinPreguntas')
+$log = Join-Path $luna 'vise.log'
+foreach ($par in @(@('nada', 'no menciona Vice Audio'), @("[Vice Audio] Version del juego no admitida", 'no llego a activarse'), @("game ui phone: unavailable`n[Vice Audio] Listo. Menu: F6", 'VISE cargo Vice Audio'))) {
+    [IO.File]::WriteAllText($log, $par[0]); Correr $setup @('-Accion', 'Comprobar', '-Bin', $luna)
+    Check ($rc -eq 0 -and $salida -match $par[1]) "vise.log: $($par[1])"
+}
+Check ($salida -match 'se abre con F6') 'vise.log: avisa si el movil no esta disponible'
+[IO.File]::WriteAllText((Join-Path $dl 'spotify-volumen.txt'), "vice-audio-volumen 1`n0123 0.8 1 1`n")
+Correr $setup @('-Accion', 'Restaurar', '-SinPreguntas', '-Bin', $luna)
+Check ($rc -eq 0 -and ($salida -match 'Lo tenias al 80 %' -or $salida -match 'devuelto')) 'dice que volumen tenia Spotify'; if ($rc) { $salida }
+if ($env:OS -eq 'Windows_NT') { # el juego abierto en la carpeta principal
+    Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination (Join-Path $luna 'larp.exe') -Force
+    $juego = Start-Process -FilePath (Join-Path $luna 'larp.exe') -ArgumentList '-n', '60', '127.0.0.1' -PassThru -WindowStyle Hidden
+    Start-Sleep -Milliseconds 500
+    Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $luna)
+    Check ($rc -ne 0 -and $salida -match 'estan abiertos') 'Moonshot: no instala con el juego abierto'
+    Stop-Process -Id $juego.Id -Force; Start-Sleep -Milliseconds 300
+}
+Correr (Join-Path $dl 'ViceAudio-Setup.ps1') @('-Accion', 'Desinstalar', '-SinPreguntas', '-BorrarMusica')
+Check ($rc -eq 0 -and -not (Test-Path -LiteralPath $dl) -and (Test-Path -LiteralPath $dv)) 'Moonshot: desinstala lo suyo'
 
 $vacio = Join-Path $base 'vacio'; Copy-Item -LiteralPath $Paquete -Destination $vacio -Recurse
 [IO.File]::WriteAllText((Join-Path $vacio 'SHA256SUMS.txt'), '')

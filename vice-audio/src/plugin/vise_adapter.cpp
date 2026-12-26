@@ -131,10 +131,13 @@ constexpr uint32_t kMusicToken = joaat("vice_audio_music");
 } // namespace
 
 void ViseAdapter::poll_phone() {
+    slow_.phone_ui = false;
     if (!has(&vise_gameui_api_v1::phone_is_open) || !has(&vise_gameui_api_v1::phone_screen_rect)) return;
     int32_t open = 0;
     float q[4] = {};
-    if (ui_.phone_is_open(ui_.ctx, &open) == VISE_OK && open && ui_.phone_screen_rect(ui_.ctx, q, q + 1, q + 2, q + 3) == VISE_OK) {
+    slow_.phone_ui = ui_.phone_is_open(ui_.ctx, &open) == VISE_OK; // con LMB 0.9 puede existir y no funcionar
+    if (!slow_.phone_ui) return;
+    if (open && ui_.phone_screen_rect(ui_.ctx, q, q + 1, q + 2, q + 3) == VISE_OK) {
         bool ok = q[2] > 0.02f && q[3] > 0.05f; // también descarta NaN
         for (float v : q) ok = ok && v >= 0 && v <= 1;
         slow_.phone_open = ok;

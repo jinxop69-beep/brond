@@ -181,6 +181,8 @@ Config Config::parse(std::string_view ini) {
         else if (key == "ui.animations") b(c.ui_animations);
         else if (key == "ui.phone_app") b(c.phone_app);
         else if (key == "ui.auto_hide") f(c.ui_auto_hide);
+        else if (key == "interop.share") b(c.interop_share);
+        else if (key == "interop.control") b(c.interop_control);
         else if (key == "input.menu") k(c.key_menu);
         else if (key == "input.toggle") k(c.key_toggle);
         else if (key == "input.next") k(c.key_next);
@@ -239,6 +241,8 @@ std::string Config::serialize() const {
       << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
       << "\n; EXPERIMENTAL: icono de Vice Music en el movil del personaje\nphone_app = " << b(phone_app)
       << "\n; segundos sin uso antes de cerrar el menu; 0 = nunca\nauto_hide = " << ui_auto_hide
+      << "\n\n[interop]\n; otros mods del juego: share, pueden ver que suena | control, tambien pausarla, bajarla o mostrar su propia interfaz\nshare = " << b(interop_share)
+      << "\ncontrol = " << b(interop_control)
       << "\n\n[input]\n; F1..F24, A..Z, 0..9, PageUp, PageDown, Home, End, Insert, Delete, MediaNext, MediaPrev, MediaPlay, none\nmenu = "
       << key_name(key_menu) << "\ntoggle = " << key_name(key_toggle) << "\nnext = " << key_name(key_next)
       << "\nprev = " << key_name(key_prev) << "\n; poner o quitar los auriculares a mano\nheadphones = " << key_name(key_ears) << "\nplay = " << key_name(key_play)

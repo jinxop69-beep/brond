@@ -5,6 +5,8 @@
 #include <thread>
 #include <windows.h>
 
+extern "C" { int client_steps(int on); int client_command(uint32_t, double); int client_hold(void); int client_after_unload(void); }
+
 static int failures = 0;
 #define CHECK(x) do { const bool ok = (x); std::printf("%s %s\n", ok ? "[ok]   " : "[FALLO]", #x); if (!ok) ++failures; } while (0)
 
@@ -80,10 +82,24 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(!overlay()); // la ventana no existe hasta que hace falta
         CHECK(round == 0 || !w.radio_on);
         run(400);
+        CHECK(client_steps(-1) == 0);
+        if (round == 2) { // una segunda copia no arranca ni estropea la primera
+            const HMODULE twin = GetModuleHandleW(L"spotify_radio.asi");
+            const auto again = reinterpret_cast<vise_plugin_entry_fn>(reinterpret_cast<void*>(GetProcAddress(twin, "vise_plugin_init")));
+            vise_plugin_info_v1 other{};
+            CHECK(again && again(&w.api, &other) == VISE_ERR_ALREADY_REGISTERED && w.tick);
+        }
         if (round == 0) {
             tap(VK_F3);
             run(300);
             CHECK(w.radio_off_calls > 0 && !w.radio_on);
+            CHECK(client_steps(1) == 0);
+            CHECK(client_command(8, 0) == 0); // abrir y cerrar Vice Music desde otro mod
+            run(500);
+            CHECK(overlay() && IsWindowVisible(overlay()));
+            CHECK(client_command(9, 0) == 0);
+            run(800);
+            CHECK(!IsWindowVisible(overlay()));
             tap(VK_F6);
             run(700);
             CHECK(w.disabled > 0);
@@ -116,6 +132,9 @@ int wmain(int argc, wchar_t** argv) {
             run(2000);
             w.car[0] = 100;
             run(4500);
+            int extra = 0; // el aviso de una canción nueva la reabre y vuelve a contar
+            while (overlay() && extra < 16000) { run(250); extra += 250; }
+            std::printf("ventana destruida, espera extra %d ms\n", extra);
             CHECK(!overlay()); // a los 10 s sin uso se destruye
         }
         if (round == 1) { // la emisora sigue encendida de la vuelta anterior; al apagarla vuelve la original
@@ -164,11 +183,13 @@ int wmain(int argc, wchar_t** argv) {
         }
         const int stray = w.stray;
         const auto a = std::chrono::steady_clock::now();
+        CHECK(client_hold() == 1);
         stop(&w.api);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
         std::printf("cierre: %.0f ms\n", ms);
         CHECK(!exists(guard));
         CHECK(ms < 3000 && !w.tick && !overlay());
+        CHECK(client_after_unload() == 1);
         CHECK(w.stray == stray); // ninguna nativa durante el cierre
         CHECK(owed() == (round < 2));
         CHECK(FreeLibrary(m));

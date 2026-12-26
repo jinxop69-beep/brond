@@ -36,6 +36,7 @@ struct GameState {
     bool walls = false;          // el personaje está dentro de un edificio y el coche emisor no
     bool room = false;           // los dos en el mismo interior
     bool ears = false;           // lo decide App con EarsTracker
+    bool phone_ui = true;        // VISE sabe usar el móvil del personaje en esta versión de LMB
     bool phone_open = false;
     float phone_rect[4] = {};    // de 0 a 1
     bool app_launch = false;     // acaba de pulsar el icono de Vice Music

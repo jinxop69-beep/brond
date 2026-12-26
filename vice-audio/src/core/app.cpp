@@ -16,7 +16,8 @@ static Config load_config(const std::filesystem::path& dir) {
 
 App::App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o, std::unique_ptr<LevelControl> level)
     : dir_(std::move(data_dir)), game_(game), media_(std::move(media)), level_(std::move(level)), cfg_(load_config(dir_)), engine_(o.open_device), on_radio_owed_(std::move(o.on_radio_owed)),
-      links_(load_links(dir_ / "spotify-accesos.txt")), clipboard_(std::move(o.clipboard)), open_uri_(std::move(o.open_uri)) {
+      links_(load_links(dir_ / "spotify-accesos.txt")), clipboard_(std::move(o.clipboard)), open_uri_(std::move(o.open_uri)), interop_(o.interop) {
+    if (interop_) interop_->open(cfg_.interop_share, cfg_.interop_control);
     if (cfg_.source == Source::Spotify && (!media_ || !cfg_.spotify_enabled)) { cfg_.source = Source::Local; source_parked_ = true; }
     if (o.safe && cfg_.active) { cfg_.active = false; parked_ = true; }
     if (o.radio_owed) {
@@ -74,6 +75,7 @@ void App::queue_save() {
 void App::shutdown() {
     if (down_) return;
     down_ = true;
+    if (interop_) interop_->close();
     engine_.set_playing(false);
     if (dirty_) queue_save();
     { std::lock_guard l(save_mu_); save_quit_ = true; }
@@ -294,7 +296,7 @@ void App::change(Setting id, int dir) {
         cfg_.wheel_carrier = last_station_;
         carrier_armed_ = false; // elegirla no la enciende en este momento
         break;
-    case Setting::PhoneIcon: cfg_.phone_app = !cfg_.phone_app; game_.phone_icon(cfg_.phone_app); break;
+    case Setting::PhoneIcon: if (!phone_ui_) return; cfg_.phone_app = !cfg_.phone_app; game_.phone_icon(cfg_.phone_app); break;
     case Setting::AutoHide: {
         static constexpr float t[] = {0, 6, 12, 30};
         cfg_.ui_auto_hide = cycle(t, cfg_.ui_auto_hide, step);
@@ -370,7 +372,7 @@ Row App::row(Setting id) const {
     case Setting::Missions: return make("Misiones", missions[int(cfg_.missions)]);
     case Setting::DuckLevel: return make("Volumen bajo", pct(cfg_.duck_level), true, cfg_.duck_level);
     case Setting::Wheel: return make("Emisora en la rueda", !cfg_.wheel_carrier ? "Ninguna" : cfg_.wheel_carrier == 0x8AA15692 ? "WKTT" : "Elegida");
-    case Setting::PhoneIcon: return make("Icono en el móvil", on(cfg_.phone_app));
+    case Setting::PhoneIcon: return phone_ui_ ? make("Icono en el móvil", on(cfg_.phone_app)) : make("Icono en el móvil", "No disponible", false);
     case Setting::AutoHide: return make("Ocultar solo", cfg_.ui_auto_hide > 0 ? std::to_string(int(cfg_.ui_auto_hide)) + " s" : "No");
     case Setting::Rescan: return make("Volver a buscar", es_.scanning ? "Buscando..." : "", false);
     default: return {};
@@ -405,7 +407,7 @@ std::string App::help(Setting id) const {
     case Setting::Ears:
         if (cfg_.ears != EarsMode::Auto) return "A mano: tú dices si los lleva puestos";
         return ears_.guessed() ? "Detectados por la radio a pie; no sabrá cuándo se los quita" : "Los de Jason y Lucía. Si no los detecta, ponlo a mano";
-    case Setting::PhoneIcon: return "Experimental. Sin él: abre este menú con el móvil en la mano";
+    case Setting::PhoneIcon: return !phone_ui_ ? "VISE no puede usar el móvil con esta versión de LMB" : "Experimental. Sin él: abre este menú con el móvil en la mano";
     case Setting::Missions:
         if (mission_ < 0 && (cfg_.missions == MissionMode::Always || cfg_.missions == MissionMode::Duck)) return "VISE no informa de las misiones: calla solo si hace falta";
         return cfg_.missions == MissionMode::Auto ? "Calla si la misión controla la radio" : "";
@@ -619,6 +621,7 @@ void App::open_outside(const std::string& uri) {
 }
 
 void App::update_notice(const GameState& s, double now) {
+    if (hosted_) return; // lo enseña quien muestra la interfaz
     const bool seen = panel_; // ya la está viendo en el panel
     if (!cfg_.active || user_paused_ || (!seen && notices_.recent(6)) || s.blocked || !(mix_.route == Route::Cabin || mix_.route == Route::Ears)) return;
     TrackInfo t;
@@ -671,6 +674,8 @@ void App::tick(double now, const Input& in) {
         shown_ctx_ = c;
         const float before = mix_.level;
         mix_ = mix_of(c, cfg_, s.ears, moments_, steady_);
+        if (const float q = interop_ ? interop_->quiet_level() : 1; q <= 0) mix_.route = Route::Silent; // lo ha pedido otro mod
+        else mix_.level *= q;
         if (mix_.level != before) level_at_ = now;
         if (c != Context::Loading && c != Context::Switching && c != Context::Cutscene) steady_ = mix_of(c, cfg_, s.ears, {}, steady_).route;
     };
@@ -680,6 +685,7 @@ void App::tick(double now, const Input& in) {
         update_local(s, now);
         update_spotify(s, false);
         if (dirty_ && now - dirty_at_ > 1.5) queue_save();
+        tell_others(s);
         publish(now);
         return;
     }
@@ -688,15 +694,21 @@ void App::tick(double now, const Input& in) {
         remember(s);
     } else arbitrate_radio(s, now);
     place();
+    phone_ui_ = s.phone_ui;
+    if (const bool h = interop_ && interop_->hosted(); h != hosted_) { // una sola interfaz y un solo icono a la vez
+        hosted_ = h;
+        if (h) { open_panel(false); toast_until_ = -1; }
+        if (cfg_.phone_app) game_.phone_icon(!h);
+    }
 
     std::copy(std::begin(s.phone_rect), std::end(s.phone_rect), phone_rect_);
     if (panel_ && (s.blocked || !window() || (docked_ && !s.phone_open))) open_panel(false); // cinemática, o guardó el móvil
     if (s.app_launch) {
-        if (window() && s.phone_open && !s.blocked) { open_panel(false); open_panel(true, true); }
+        if (window() && !hosted_ && s.phone_open && !s.blocked) { open_panel(false); open_panel(true, true); }
         else game_.phone_claim(false); // se le dice a VISE que ya ha terminado
     }
-    if (in.menu && window() && !s.blocked) open_panel(!panel_, s.phone_open);
-    else if ((in.search || in.library) && window() && !s.blocked) {
+    if (in.menu && window() && !hosted_ && !s.blocked) open_panel(!panel_, s.phone_open);
+    else if ((in.search || in.library) && window() && !hosted_ && !s.blocked) {
         open_panel(true, s.phone_open);
         music_.show(in.search ? MusicApp::Search : MusicApp::Library);
         last_input_ = now;
@@ -709,7 +721,7 @@ void App::tick(double now, const Input& in) {
     if (in.toggle) {
         const bool before = cfg_.active;
         set_active(!before);
-        if (before != cfg_.active && (!cfg_.native_notices || !game_.notice(cfg_.station_name, cfg_.active ? "Encendida" : "Apagada"))) {
+        if (before != cfg_.active && !hosted_ && (!cfg_.native_notices || !game_.notice(cfg_.station_name, cfg_.active ? "Encendida" : "Apagada"))) {
             if (cfg_.active) { notices_.clear(); toast_until_ = now + 4.5; }
         }
     }
@@ -718,7 +730,12 @@ void App::tick(double now, const Input& in) {
     if (cfg_.active && in.play) toggle_play();
     if (cfg_.active && in.volume) {
         change(Setting::Volume, in.volume);
-        if (!panel_ && volume() >= 0) { notices_.clear(); say("Volumen " + std::to_string(int(std::lround(volume() * 100))) + " %"); toast_until_ = now + 2; }
+        if (!panel_ && !hosted_ && volume() >= 0) { notices_.clear(); say("Volumen " + std::to_string(int(std::lround(volume() * 100))) + " %"); toast_until_ = now + 2; }
+    }
+    for (int i = 0; interop_ && i < 4; ++i) {
+        const auto o = interop_->take();
+        if (!o) break;
+        obey(*o, s);
     }
     if (panel_ && !in.menu && (in.nav != Nav::None || in.typed)) {
         last_input_ = now;
@@ -740,7 +757,73 @@ void App::tick(double now, const Input& in) {
     update_notice(s, now);
 
     if (dirty_ && now - dirty_at_ > 1.5) queue_save();
+    tell_others(s);
     publish(now);
+}
+
+// ---- Otros mods -------------------------------------------------------------------------------
+
+void App::obey(const Interop::Order& o, const GameState& s) { // lo mismo que harían las teclas
+    const bool sp = cfg_.source == Source::Spotify;
+    switch (o.command) {
+    case VICE_MUSIC_PLAY: if (cfg_.active && (!sounding() || (sp && ms_.user_paused))) toggle_play(); break;
+    case VICE_MUSIC_PAUSE:
+        if (!cfg_.active) break;
+        if (!sp) user_paused_ = true;
+        else if (media_ && !ms_.user_paused) { media_->user_play(false); resumed_ = false; }
+        break;
+    case VICE_MUSIC_NEXT: case VICE_MUSIC_PREVIOUS: if (cfg_.active) skip(o.command == VICE_MUSIC_NEXT); break;
+    case VICE_MUSIC_SET_STATION: set_active(o.value != 0); break;
+    case VICE_MUSIC_SET_VOLUME:
+        if (volume() < 0) break;
+        if (sp) cfg_.spotify_volume = std::max(0.05f, float(o.value));
+        else engine_.set_volume(cfg_.volume = float(o.value));
+        changed();
+        break;
+    case VICE_MUSIC_SET_SOURCE: if (sp != (o.value != 0)) change(Setting::SourceRow, 1); break;
+    case VICE_MUSIC_SEEK: seek(o.value); break;
+    case VICE_MUSIC_OPEN_UI: if (window() && !hosted_ && !s.blocked) open_panel(true, s.phone_open); break;
+    case VICE_MUSIC_CLOSE_UI: open_panel(false); break;
+    default: break;
+    }
+}
+
+void App::tell_others(const GameState& s) { // diez veces por segundo
+    if (!interop_ || !cfg_.interop_share || now_ < next_tell_) return;
+    next_tell_ = now_ + 0.1;
+    const bool sp = cfg_.source == Source::Spotify, have = sp ? ms_.available : es_.has_track;
+    const TrackInfo& t = sp ? ms_.track : es_.track;
+    if (std::string id = have ? t.title + '\n' + t.artist + '\n' + (sp ? t.album : std::to_string(es_.serial)) : std::string(); id != told_track_) { told_track_ = std::move(id); ++track_serial_; }
+    vice_music_state_v1 o{};
+    const auto flag = [](bool on, uint32_t f) { return on ? f : 0u; };
+    o.flags = flag(cfg_.active, VICE_MUSIC_STATION_ON) | flag(cfg_.active && sounding(), VICE_MUSIC_PLAYING) | flag(sp ? ms_.user_paused : user_paused_, VICE_MUSIC_PAUSED_BY_USER)
+        | flag(s.ready && s.in_vehicle, VICE_MUSIC_IN_VEHICLE) | flag(s.ears, VICE_MUSIC_HEADPHONES) | flag(panel_, VICE_MUSIC_UI_OPEN) | flag(hosted_, VICE_MUSIC_UI_HOSTED)
+        | flag(yielding_, VICE_MUSIC_YIELDING) | flag(!conflict_.empty(), VICE_MUSIC_BLOCKED) | flag(interop_->quiet_level() < 1, VICE_MUSIC_QUIETED);
+    const auto can = [&](bool ok, uint32_t c) { o.can |= ok ? 1u << c : 0u; };
+    const bool on = cfg_.active && have;
+    can(on, VICE_MUSIC_PLAY);
+    can(on, VICE_MUSIC_PAUSE);
+    can(on && (!sp || ms_.can_next), VICE_MUSIC_NEXT);
+    can(on && (!sp || ms_.can_prev), VICE_MUSIC_PREVIOUS);
+    can(on && (!sp || ms_.can_seek), VICE_MUSIC_SEEK);
+    can(conflict_.empty(), VICE_MUSIC_SET_STATION);
+    can(volume() >= 0, VICE_MUSIC_SET_VOLUME);
+    can(media_ && cfg_.spotify_enabled, VICE_MUSIC_SET_SOURCE);
+    can(window() && !hosted_ && s.ready && !s.blocked, VICE_MUSIC_OPEN_UI);
+    can(panel_, VICE_MUSIC_CLOSE_UI);
+    o.source = sp ? VICE_MUSIC_SPOTIFY : VICE_MUSIC_LOCAL;
+    o.route = !cfg_.active ? VICE_MUSIC_SILENT : uint32_t(mix_.route);
+    o.track_serial = track_serial_;
+    o.volume = volume();
+    if (have) {
+        o.position = sp ? ms_.position : es_.position;
+        o.duration = sp ? ms_.duration : es_.duration;
+        copy_text(o.title, sizeof o.title, t.title);
+        copy_text(o.artist, sizeof o.artist, t.artist);
+        copy_text(o.album, sizeof o.album, t.album);
+    }
+    copy_text(o.station, sizeof o.station, cfg_.station_name);
+    interop_->publish(o);
 }
 
 void App::publish(double now) {

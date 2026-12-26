@@ -1,6 +1,7 @@
 #pragma once
 #include "audio/engine.h"
 #include "core/context.h"
+#include "core/interop.h"
 #include "core/radio_guard.h"
 #include "core/links.h"
 #include "core/music_app.h"
@@ -20,6 +21,7 @@ public:
         std::function<void(int)> on_radio_owed; // cambia radio_owed; hilo de script, debe ser inmediata
         std::function<std::string()> clipboard{};          // texto del portapapeles; hilo de guardado
         std::function<bool(const std::string&)> open_uri{}; // abrir en Spotify; hilo de guardado
+        Interop* interop = nullptr; // otros mods; debe durar más que App
     };
     App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o, std::unique_ptr<LevelControl> level = nullptr);
     // Conflicto confirmado con otro mod de radio; vacío cuando desaparece. Mientras dure no se puede encender.
@@ -56,6 +58,8 @@ private:
     void step_radio(const GameState& s);
     bool mixer_on() const { return level_ && cfg_.spotify_world && cfg_.source == Source::Spotify; } // Windows deja cambiar su volumen
     void update_links();
+    void obey(const Interop::Order& o, const GameState& s);
+    void tell_others(const GameState& s);
     void store_links();
     void remember(const GameState& s);
     void publish_owed();
@@ -145,11 +149,17 @@ private:
     double heard_at_ = -100;     // última vez que se la oía desde fuera del coche
     double fade_at_ = -1, held_at_ = -100, off_at_ = -100;
     bool resumed_ = false;       // el jugador acaba de quitar la pausa: empieza en silencio y sube
+    bool hosted_ = false;        // otro mod muestra la interfaz
+    double next_tell_ = 0;
+    uint32_t track_serial_ = 0;
+    std::string told_track_;
+    bool phone_ui_ = true;
     std::vector<Link> links_;
     struct Clip { std::mutex mu; std::optional<std::string> text; bool failed = false; };
     std::shared_ptr<Clip> clip_ = std::make_shared<Clip>();
     std::function<std::string()> clipboard_;
     std::function<bool(const std::string&)> open_uri_;
+    Interop* interop_ = nullptr;
     uint32_t noticed_serial_ = 0;
     std::string noticed_title_;
     double toast_until_ = -1, hint_until_ = -1;
