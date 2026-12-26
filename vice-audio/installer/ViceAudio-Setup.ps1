@@ -17,7 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
-$Version = '0.3.0'
+$Version = '0.4.0'
 
 function Fallo([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
@@ -400,7 +400,7 @@ if ($Accion -eq 'Anterior') {
 Revertir-Vise (Leer-Registro)
 if (Test-Path -LiteralPath $asi) { Remove-Item -LiteralPath $asi -Force; Write-Host 'Borrado ViceAudio.asi' }
 if (Test-Path -LiteralPath $datos) {
-    foreach ($f in @('vice-audio.ini', 'vice-audio.ini.tmp', 'arranque.tmp', 'instalacion.json', 'instalacion.json.va-tmp', 'respaldo\ViceAudio.asi.anterior', 'respaldo\vice-audio.ini.anterior') + $propios) {
+    foreach ($f in @('vice-audio.ini', 'vice-audio.ini.tmp', 'sesion.txt', 'sesion.txt.tmp', 'historial.txt', 'historial.txt.tmp', 'arranque.tmp', 'instalacion.json', 'instalacion.json.va-tmp', 'respaldo\ViceAudio.asi.anterior', 'respaldo\vice-audio.ini.anterior') + $propios) {
         $r = Join-Path $datos $f
         if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Force }
     }

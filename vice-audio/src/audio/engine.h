@@ -61,7 +61,8 @@ public:
     void set_crossfade_ms(int ms);
 
     void enqueue(Path song, bool first); // first: justo después de la que suena
-    void unqueue(size_t at);
+    void unqueue(size_t at, Path song); // at es una pista: si la cola ha avanzado, manda la canción
+    void play_queued(size_t at, Path song); // ya, sin cambiar de lista
     void clear_queue();
 
     // Cambios en disco. El resultado se anuncia en EngineStatus::note.
@@ -109,6 +110,7 @@ private:
     std::unique_ptr<Deck> pick(int direction, bool manual);
     void begin(std::unique_ptr<Deck> d, int fade_frames, bool fresh = true);
     void skip(int direction);
+    bool drop_queued(size_t at, const Path& song);
     bool produce();
     void post(std::function<void()> f, bool droppable = false);
     void update_device();

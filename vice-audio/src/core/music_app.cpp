@@ -377,7 +377,11 @@ void MusicApp::run(const Entry& e, int dir) {
         if (e.row.mark && h_.sounding()) show(Player);
         else h_.play(e.key, e.song);
         break;
-    case Act::PlayQueued: en.unqueue(e.at); h_.play(h_.local().list, e.song); break;
+    case Act::PlayQueued:
+        if (h_.config().source != Source::Local) { en.unqueue(e.at, e.song); h_.play(h_.local().list, e.song); break; }
+        en.play_queued(e.at, e.song);
+        if (!h_.sounding()) h_.toggle_play();
+        break;
     case Act::PlayNext: en.enqueue(e.song, true); pop(); break;
     case Act::AddQueue: en.enqueue(e.song, false); pop(); break;
     case Act::Favorite: en.toggle_favorite(e.song); pop(); break;
@@ -398,7 +402,7 @@ void MusicApp::run(const Entry& e, int dir) {
 }
 
 void MusicApp::options(const Entry& e) {
-    if (e.act == Act::PlayQueued) h_.engine().unqueue(e.at);
+    if (e.act == Act::PlayQueued) h_.engine().unqueue(e.at, e.song);
     else if (e.act == Act::PlaySong) push({Kind::SongMenu, page().kind == Kind::Tracks ? page().key : "", e.song, {}, 0});
     else if (e.act == Act::Go && !e.key.empty())
         if (const TrackList* l = h_.engine().library()->list(e.key); l && l->editable && !is_favorites(*l)) push({Kind::ListMenu, e.key, {}, {}, 0});

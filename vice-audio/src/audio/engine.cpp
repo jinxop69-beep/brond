@@ -447,12 +447,25 @@ void Engine::enqueue(Path song, bool first) {
         save_session();
     });
 }
-void Engine::unqueue(size_t at) {
-    post([this, at] {
-        if (at >= user_queue_.size()) return;
-        user_queue_.erase(user_queue_.begin() + std::ptrdiff_t(at));
+bool Engine::drop_queued(size_t at, const Path& song) {
+    const size_t id = lib_ ? lib_->find(song) : kNone;
+    auto it = at < user_queue_.size() && user_queue_[at] == id ? user_queue_.begin() + std::ptrdiff_t(at) : std::find(user_queue_.begin(), user_queue_.end(), id);
+    if (id == kNone || it == user_queue_.end()) return false;
+    user_queue_.erase(it);
+    return true;
+}
+void Engine::unqueue(size_t at, Path song) {
+    post([this, at, p = std::move(song)] {
+        if (!drop_queued(at, p)) return;
         publish_next();
         save_session();
+    });
+}
+void Engine::play_queued(size_t at, Path song) {
+    post([this, at, p = std::move(song)] {
+        if (!drop_queued(at, p)) return; // ha empezado a sonar justo ahora
+        user_queue_.push_front(lib_->find(p));
+        skip(1);
     });
 }
 void Engine::clear_queue() { post([this] { user_queue_.clear(); publish_next(); save_session(); }); }

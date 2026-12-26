@@ -18,7 +18,7 @@
 
 namespace wm = winrt::Windows::Media;
 static constexpr wchar_t kClass[] = L"ViceAudioReproductorDePrueba";
-enum : UINT { kSet = WM_APP + 1, kGet, kOrders }; // poner estado, leer estado, órdenes recibidas
+enum : UINT { kSet = WM_APP + 1, kGet, kOrders, kShuffle, kRepeat, kSeek }; // poner estado, leer estado, órdenes recibidas
 
 static wm::SystemMediaTransportControls smtc{nullptr};
 static LRESULT CALLBACK player_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -26,6 +26,9 @@ static LRESULT CALLBACK player_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == kSet) { smtc.PlaybackStatus(wm::MediaPlaybackStatus(w)); orders += int(l); return 0; }
     if (m == kGet) return LRESULT(smtc.PlaybackStatus());
     if (m == kOrders) return orders;
+    if (m == kShuffle) { if (w) smtc.ShuffleEnabled(l != 0); return smtc.ShuffleEnabled(); }
+    if (m == kRepeat) { if (w) smtc.AutoRepeatMode(wm::MediaPlaybackAutoRepeatMode(l)); return LRESULT(smtc.AutoRepeatMode()); }
+    if (m == kSeek) { static LRESULT at = -1; if (w) at = l; return at; } // en segundos
     if (m == WM_DESTROY) PostQuitMessage(0);
     return DefWindowProcW(h, m, w, l);
 }
@@ -42,6 +45,16 @@ static int player() {
         if (a.Button() == wm::SystemMediaTransportControlsButton::Play) PostMessageW(h, kSet, WPARAM(wm::MediaPlaybackStatus::Playing), 1);
         if (a.Button() == wm::SystemMediaTransportControlsButton::Pause) PostMessageW(h, kSet, WPARAM(wm::MediaPlaybackStatus::Paused), 1);
     });
+    smtc.ShuffleEnabledChangeRequested([h](auto&&, const wm::ShuffleEnabledChangeRequestedEventArgs& a) { PostMessageW(h, kShuffle, 1, a.RequestedShuffleEnabled()); });
+    smtc.AutoRepeatModeChangeRequested([h](auto&&, const wm::AutoRepeatModeChangeRequestedEventArgs& a) { PostMessageW(h, kRepeat, 1, LPARAM(a.RequestedAutoRepeatMode())); });
+    smtc.PlaybackPositionChangeRequested([h](auto&&, const wm::PlaybackPositionChangeRequestedEventArgs& a) {
+        PostMessageW(h, kSeek, 1, LPARAM(std::chrono::duration_cast<std::chrono::seconds>(a.RequestedPlaybackPosition()).count()));
+    });
+    smtc.ShuffleEnabled(false);
+    smtc.AutoRepeatMode(wm::MediaPlaybackAutoRepeatMode::None);
+    wm::SystemMediaTransportControlsTimelineProperties line;
+    line.EndTime(std::chrono::seconds(200)); line.MaxSeekTime(std::chrono::seconds(200)); line.Position(std::chrono::seconds(10));
+    smtc.UpdateTimelineProperties(line);
     auto d = smtc.DisplayUpdater();
     d.Type(wm::MediaPlaybackType::Music);
     d.MusicProperties().Title(L"Tema de prueba");
@@ -143,6 +156,13 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(beat(*c, G::Hold, [] { return !sounds(); }));                   // carga o cinemática
     CHECK(beat(*c, G::Play, [] { return sounds(); }));
     CHECK(beat(*c, G::Play, [&] { c->status(st); return st.playing; }));
+    CHECK(st.can_shuffle && st.can_repeat && st.can_seek);
+    const auto ask = [&](va::MediaCommand k, double v, UINT m, LRESULT want) { c->ask(k, v); return beat(*c, G::Play, [&] { return SendMessageW(window(), m, 0, 0) == want; }); };
+    CHECK(ask(va::MediaCommand::Shuffle, 1, kShuffle, 1));
+    CHECK(beat(*c, G::Play, [&] { c->status(st); return st.shuffle; }));
+    CHECK(ask(va::MediaCommand::Repeat, double(va::Repeat::One), kRepeat, LRESULT(wm::MediaPlaybackAutoRepeatMode::Track)));
+    CHECK(ask(va::MediaCommand::Seek, 75, kSeek, 75));
+    CHECK(sounds());
     for (int i = 0; i < 40 && sounds(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
     CHECK(!sounds());                                                     // el juego deja de responder
     CHECK(beat(*c, G::Play, [] { return sounds(); }));

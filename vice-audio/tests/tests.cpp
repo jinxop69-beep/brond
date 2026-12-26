@@ -1597,6 +1597,15 @@ static void test_engine_040() {
         for (uint32_t last = 0, i = 0; i < 900 && seen.size() < 4; ++i) { pull(e, 960); const auto s = e.status(); if (s.serial != last) { last = s.serial; seen += s.track.title; } }
         std::printf("  orden con cola: %s\n", seen.c_str());
         CHECK(seen == "acdb");
+        // Quitar o tocar una de la cola aunque ya haya avanzado: siempre la canción que se eligió, y sin cambiar de lista.
+        e.create_list("Dos", d / "a.wav"); CHECK(wait_for([&] { return e.library()->list("Dos"); }));
+        e.edit_list("Dos", d / "larga.wav", true); CHECK(wait_for([&] { return e.library()->list("Dos")->items.size() == 2; }));
+        e.play("Dos", d / "larga.wav"); CHECK(wait_for([&] { return title(e) == "larga"; }));
+        for (const char* f : {"b.wav", "c.wav", "d.wav"}) e.enqueue(d / f, false);
+        e.unqueue(1, d / "b.wav"); e.unqueue(0, d / "a.wav"); CHECK(wait_for([&] { return e.upcoming()->queue.size() == 2; }));
+        CHECK(e.upcoming()->lib->tracks[e.upcoming()->queue[0]].info.title == "c");
+        e.play_queued(5, d / "d.wav"); CHECK(wait_for([&] { return title(e) == "d"; }) && e.status().list == "Dos" && e.upcoming()->queue.size() == 1);
+        e.clear_queue();
         // Saltar a un punto: ni chasquidos ni otra canción.
         e.play({}, d / "larga.wav"); CHECK(wait_for([&] { return title(e) == "larga"; }));
         pull(e, 48000);
@@ -1669,7 +1678,7 @@ static void test_engine_040() {
             case 3: e.play({}, f); break; case 4: e.enqueue(f, rng() % 2); break; case 5: e.toggle_favorite(f); break;
             case 6: e.set_shuffle(rng() % 2); break; case 7: e.set_repeat(Repeat(rng() % 3)); break; case 8: e.search("a"); break;
             case 9: e.want_art(f); break; case 10: e.set_library(d, {}, st); break; case 11: e.want_cover(rng() % 2); break;
-            case 12: e.unqueue(rng() % 3); break; case 13: e.play("Favoritos"); break; case 14: e.set_playing(rng() % 4); break;
+            case 12: rng() % 2 ? e.unqueue(rng() % 3, d / "a.wav") : e.play_queued(rng() % 3, d / "b.wav"); break; case 13: e.play("Favoritos"); break; case 14: e.set_playing(rng() % 4); break;
             default: e.move_in_list("Favoritos", f, rng() % 2 ? 1 : -1);
             }
             if (rng() % 3 == 0) std::this_thread::sleep_for(std::chrono::microseconds(rng() % 2000));
