@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ViceAudio VERSION 0.1.0 LANGUAGES C CXX)
+project(ViceAudio VERSION 0.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -19,6 +19,9 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(va_miniaudio STATIC src/audio/miniaudio_impl.c)
+if(NOT MSVC)
+  target_compile_options(va_miniaudio PRIVATE -fwrapv) # dr_flac desborda enteros con archivos dañados: que el resultado esté definido
+endif()
 target_include_directories(va_miniaudio SYSTEM PUBLIC third_party/miniaudio)
 target_link_libraries(va_miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 if(UNIX)
@@ -27,7 +30,7 @@ endif()
 
 add_library(va_core STATIC
   src/core/text.cpp src/core/config.cpp src/core/library.cpp src/core/acoustics.cpp src/core/app.cpp
-  src/audio/dsp.cpp src/audio/engine.cpp)
+  src/audio/dsp.cpp src/audio/engine.cpp src/media/media_control.cpp)
 target_include_directories(va_core PUBLIC src)
 target_link_libraries(va_core PUBLIC va_miniaudio)
 if(MSVC)
@@ -60,6 +63,10 @@ add_test(NAME adapter COMMAND va_adapter_tests)
 add_executable(va_scene_tests tests/scene_tests.cpp)
 target_link_libraries(va_scene_tests PRIVATE va_scene)
 add_test(NAME scene COMMAND va_scene_tests)
+if(VA_SANITIZE)
+  add_executable(va_fuzz tests/fuzz_decoders.cpp)
+  target_link_libraries(va_fuzz PRIVATE va_miniaudio)
+endif()
 
 if(WIN32)
   # MSVC trae C++/WinRT en el SDK de Windows; con MinGW hay que indicar las cabeceras.

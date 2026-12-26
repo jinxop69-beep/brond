@@ -1,6 +1,6 @@
 # Guía de uso
 
-Vice Audio 0.1.0 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
+Vice Audio 0.2.0 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
 
 ## Requisitos
 
@@ -15,7 +15,15 @@ Vice Audio 0.1.0 es un prototipo que **todavía no se ha probado dentro del jueg
 3. Ejecuta `Instalar.cmd`. Busca LMB en `%LOCALAPPDATA%\AmericasLauncher\sources`; si no lo encuentra, te pide la carpeta `bin`.
 4. Copia tu música en `bin\plugins\ViceAudio\music`. Admite subcarpetas. M4A y WMA no están soportados.
 
-`Comprobar.cmd` muestra el estado sin cambiar nada.
+El instalador comprueba la suma SHA-256 de cada archivo antes de copiar. Si algo falla a mitad, deja todo como estaba.
+
+**Si ya tienes la 0.1.0**, ejecuta el `Instalar.cmd` nuevo sin desinstalar. Conserva tus ajustes y tu música, y guarda la versión anterior en `ViceAudio\respaldo`.
+
+| Archivo | Qué hace |
+|---|---|
+| `Comprobar.cmd` | Muestra el estado sin cambiar nada; avisa de otros mods de radio |
+| `Restaurar.cmd` | Revierte `vise.ini` y devuelve los ajustes de Vice Audio a su valor inicial. No desinstala |
+| `Desinstalar.cmd` | Lo quita todo |
 
 ## Controles
 
@@ -24,12 +32,45 @@ Vice Audio 0.1.0 es un prototipo que **todavía no se ha probado dentro del jueg
 | Abrir o cerrar el menú | F6 | LB + cruceta abajo |
 | Encender o apagar la emisora | F3 | Desde el menú |
 | Moverse y cambiar valores | Flechas | Cruceta |
+| Cambiar de página | Re Pág y Av Pág | LB y RB |
 | Aceptar | Intro | A |
 | Volver | Retroceso | B |
 
 En la fila "cambiar canción", izquierda y derecha son anterior y siguiente; aceptar es reproducir o pausar.
 
+El menú se cierra solo a los 12 segundos sin tocarlo. Se cambia en Ajustes.
+
 Al encender Vice Audio se apaga la radio del juego. Si luego sintonizas una emisora original, Vice Audio se apaga y te deja la tuya.
+
+## Listas
+
+La página Listas muestra toda tu música, cada subcarpeta de `music` y tus listas `.m3u` y `.m3u8`.
+
+- **Aceptar** usa la lista.
+- En las `.m3u8`, **derecha** añade la canción que suena e **izquierda** la quita. No borra ninguna canción.
+- "Nueva lista con esta canción" crea `Lista 1.m3u8`. Para cambiarle el nombre, renombra el archivo y elige "Volver a buscar música".
+
+Las direcciones web y las rutas de red dentro de una lista se ignoran por seguridad.
+
+## Emisora en la rueda
+
+La 0.2.0 usa una emisora original como interruptor, sin modificarla:
+
+1. Sintoniza en la rueda la emisora que quieras usar.
+2. En Ajustes, fila "Emisora en la rueda", pulsa derecha.
+3. Desde entonces, al sintonizarla suena Vice Audio. Las demás emisoras funcionan como siempre.
+
+En la rueda se siguen viendo el nombre y el icono originales. Mientras esté elegida no oirás esa emisora; para recuperarla, pulsa izquierda en la misma fila o desinstala el mod.
+
+## Misiones
+
+| "Callar en misiones" | Qué hace |
+|---|---|
+| Si hace falta | Calla en las cinemáticas y cuando la misión controla la radio |
+| Siempre | Calla durante toda la misión y devuelve la radio original |
+| Nunca | Solo calla en las cinemáticas |
+
+Al terminar, vuelve sola.
 
 ## Ray Reconstruction y XeSS Frame Generation 2x
 
@@ -41,7 +82,7 @@ Otro mod que obligue a VISE a activar su overlay puede desactivar Frame Generati
 
 ## Spotify
 
-Abre la aplicación oficial, elige "Spotify" en la fila Fuente y usa los mismos controles. Vice Audio envía reproducir, pausar, siguiente y anterior mediante los controles multimedia de Windows. No hay audio espacial ni control de volumen para Spotify, porque su sonido no pasa por el mod.
+Abre la aplicación oficial, pulsa reproducir una vez, elige "Spotify" en la fila Fuente y usa los mismos controles. Vice Audio envía reproducir, pausar, siguiente y anterior mediante los controles multimedia de Windows. No hay audio espacial ni control de volumen para Spotify, porque su sonido no pasa por el mod.
 
 ## Configuración
 
@@ -49,6 +90,10 @@ Abre la aplicación oficial, elige "Spotify" en la fila Fuente y usa los mismos 
 
 | Clave | Qué hace |
 |---|---|
+| `playlist` | Lista activa; vacío es toda la música |
+| `missions` | `auto`, `always` o `never` |
+| `wheel_carrier` | Emisora que enciende Vice Audio; `none` para ninguna |
+| `auto_hide` | Segundos hasta cerrar el menú; 0 para no cerrarlo |
 | `on_exit` | `world`: sigue sonando en el coche. `pause`: se detiene. `follow`: te acompaña |
 | `music_dir` | Otra carpeta de música |
 | `volume` | Volumen propio, de 0 a 1 |
@@ -56,14 +101,21 @@ Abre la aplicación oficial, elige "Spotify" en la fila Fuente y usa los mismos 
 | `closed_gain`, `closed_cutoff_hz` | Volumen y corte de agudos con el coche cerrado |
 | `window`, `native_notices` | Ventana propia y avisos del juego |
 | `menu`, `toggle`, `next`, `prev` | Teclas |
-| `wheel_station` | **Experimental.** Ocupa un hueco de la rueda de emisoras hasta reiniciar |
+| `wheel_station` | **No recomendado.** VISE sustituye una emisora original hasta reiniciar el juego |
 
 ## Límites conocidos
 
 - **El volumen de radio del juego no se sigue.** No he encontrado una función documentada para leerlo; Vice Audio tiene su propio volumen.
-- La rueda de emisoras viene desactivada: la función de VISE sustituye una emisora original y sus autores aún no la han probado en el juego.
+- No se puede añadir una emisora con nombre e icono propios sin sustituir una original o escribir en la memoria del juego.
 - No detecta sesiones en línea. Úsalo solo en modo historia.
+
+## Si algo va mal
+
+- **Errores repetidos:** el mod se aparta, devuelve la radio original y lo intenta de nuevo a los 10, 30 y 120 segundos. Después se apaga hasta reiniciar.
+- **Dos arranques que acaban mal:** el siguiente es en modo seguro, sin ventana, Spotify ni `wheel_station`.
+- **Otro mod de radio cargado** (AuxVI, Custom Radio, GTA6 FM, ViceRadio): Vice Audio se queda apagada y avisa. Usa solo uno.
+- **Nada funciona:** borra `bin\plugins\ViceAudio.asi`. Con eso basta para que el juego arranque sin el mod.
 
 ## Desinstalar
 
-Ejecuta `Desinstalar.cmd`, del paquete o de `bin\plugins\ViceAudio`. Borra el mod, su configuración y revierte `vise.ini`. Pregunta antes de borrar tu música.
+Ejecuta `Desinstalar.cmd`, del paquete o de `bin\plugins\ViceAudio`. Borra el mod, su configuración y revierte `vise.ini`. Pregunta antes de borrar tu música y tus listas.

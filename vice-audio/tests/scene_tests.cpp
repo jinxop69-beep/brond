@@ -15,7 +15,23 @@ int main() {
                 for (auto& c : s.cmds)
                     if (c.x < -1 || c.y < -1 || c.x + c.w > float(s.w) + 1 || c.y + c.h > float(s.h) + 8) { ++bad; std::printf("desborda %s\n", c.text.c_str()); }
             }
-    v.menu = true; v.toast = false; v.scale = 1;
+    // Desplazamiento: cualquier cursor, también entre dos filas, deja todo dentro y la fila elegida visible.
+    v.menu = true; v.toast = false; v.scale = 1; v.tabs = {"a", "b", "c"};
+    v.rows.clear();
+    for (int i = 0; i < 40; ++i) v.rows.push_back({"fila" + std::to_string(i), "v", -1, true});
+    for (float c = 0; c <= 39; c += 0.25f) {
+        v.selected = int(c);
+        const Scene s = build_scene(v, 2560, 1440, 1, 1, c);
+        int shown = 0; bool sel = false;
+        for (auto& d : s.cmds) {
+            if (d.text.rfind("fila", 0) == 0) { ++shown; sel |= d.text == "fila" + std::to_string(int(c)); }
+            if (d.x < -1 || d.y < -1 || d.x + d.w > float(s.w) + 1 || d.y + d.h > float(s.h) + 8) ++bad;
+        }
+        if (!sel || shown > kVisibleRows + 1) { ++bad; std::printf("desplazamiento %.2f: %d filas\n", c, shown); }
+    }
+    if (!(build_scene(v, 1920, 1080, 1, 1) == build_scene(v, 1920, 1080, 1, 1))) ++bad;
+    v.rows.clear(); build_scene(v, 1920, 1080, 1, 1);
+    v.rows.assign(6, {"Fila", "Valor", 0.5f, true});
     const int a = build_scene(v, 1920, 1080, 1, 1).h, b = build_scene(v, 3840, 2160, 1, 1).h;
     if (std::abs(b - 2 * a) > 1) ++bad;
     v.menu = false;

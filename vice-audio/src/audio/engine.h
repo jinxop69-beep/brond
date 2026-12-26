@@ -19,7 +19,17 @@ struct EngineStatus {
     bool has_track = false;
     std::string error; // vacío si todo va bien
     uint32_t serial = 0; // cambia con cada canción
+    std::string list;    // lista en uso
+    std::string note;    // resultado de la última orden sobre listas
+    uint32_t note_serial = 0;
 };
+
+struct ListInfo {
+    std::string name;
+    size_t count = 0;
+    bool editable = false, has_current = false;
+};
+using ListInfos = std::shared_ptr<const std::vector<ListInfo>>;
 
 // Radio local. Un hilo propio escanea, decodifica, funde canciones y abre el
 // dispositivo. render() corre en el hilo de audio y nunca bloquea ni reserva.
@@ -31,7 +41,12 @@ public:
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
-    void set_library(std::filesystem::path dir);
+    // list vacío o desconocido: toda la música.
+    void set_library(std::filesystem::path dir, std::string list = {});
+    void select_list(std::string name);
+    void edit_list(std::string name, bool add); // añade o quita la canción actual
+    void create_list();                         // lista nueva con la canción actual
+    ListInfos lists() const;                    // nunca nulo
     void set_shuffle(bool on);
     void set_crossfade_ms(int ms);
     void next();
@@ -44,6 +59,7 @@ public:
     void heartbeat();
     float audible_level() const { return spatial_.current_gain(); }
     EngineStatus status() const;
+    void status(EngineStatus& out) const; // reutiliza la memoria de out
     uint64_t underruns() const { return underruns_; }
     size_t buffered() const { return ring_.readable(); }
 
@@ -53,7 +69,7 @@ public:
 private:
     struct Deck;
     struct Device;
-    enum class Cmd { Next, Prev, Rescan };
+    enum class Cmd { Next, Prev };
     void run();
     void handle(Cmd c);
     std::unique_ptr<Deck> open_current(int direction);
@@ -61,6 +77,11 @@ private:
     bool produce();
     void post(std::function<void()> f, bool droppable = false);
     void update_device();
+    void load();
+    void apply_list();
+    void publish_lists();
+    void note(std::string text);
+    TrackList* find_list(const std::string& name);
 
     std::atomic<bool> playing_{false}, quit_{false};
     std::atomic<int64_t> beat_{0};
@@ -74,9 +95,13 @@ private:
     std::condition_variable cv_;
     std::deque<std::function<void()>> queue_;
     EngineStatus status_;
+    ListInfos lists_ = std::make_shared<std::vector<ListInfo>>();
 
     // Solo hilo de trabajo:
     std::filesystem::path dir_;
+    Library lib_;
+    std::string list_name_;
+    size_t cur_id_ = SIZE_MAX;
     Playlist list_;
     int crossfade_frames_ = 43200;
     std::unique_ptr<Deck> cur_, out_deck_;
@@ -84,7 +109,7 @@ private:
     std::vector<float> mix_, tmp_;
     std::unique_ptr<Device> device_;
     bool open_device_;
-    std::chrono::steady_clock::time_point idle_since_{}, retry_at_{};
+    std::chrono::steady_clock::time_point idle_since_{}, retry_at_{}, reopen_at_{};
     std::thread thread_;
 };
 

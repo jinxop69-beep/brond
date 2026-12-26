@@ -4,8 +4,8 @@ namespace va {
 
 void SpatialProcessor::process(float* io, size_t frames, float master) {
     constexpr size_t kBlock = 32;
-    // Constante de tiempo de 60 ms: ni chasquidos ni sensación de retardo.
-    static const float a = 1 - std::exp(-float(kBlock) / (0.060f * kRate));
+    // 60 ms en marcha: ni chasquidos ni sensación de retardo. Más largo al entrar y salir del coche.
+    const float a = 1 - std::exp(-float(kBlock) / (smooth_.load(std::memory_order_relaxed) * kRate));
     const float tg = gain_.load(std::memory_order_relaxed) * clamp01(master);
     const float tfc = std::log(cutoff_.load(std::memory_order_relaxed));
     const float tpan = pan_.load(std::memory_order_relaxed), tw = width_.load(std::memory_order_relaxed);

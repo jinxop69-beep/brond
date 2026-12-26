@@ -1,29 +1,67 @@
 #include "core/acoustics.h"
 
 namespace va {
+namespace {
+struct Opening { float nx, ny, x, y; }; // normal y posición aproximada en metros, ejes del coche
+constexpr Opening kSide[4] = {{-1, 0, -0.9f, 0.4f}, {1, 0, 0.9f, 0.4f}, {-1, 0, -0.9f, -0.6f}, {1, 0, 0.9f, -0.6f}};
+constexpr Opening kBoot = {0, -1, 0, -2.0f};
 
-float cabin_openness(const Cabin& c) {
+// 1 de frente a la abertura, 0,4 por detrás; sin orientación, el valor frontal.
+float facing(const Opening& o, float tx, float ty) {
+    if (tx == 0 && ty == 0) return 1;
+    return 0.7f + 0.3f * std::clamp(o.nx * tx + o.ny * ty, -1.0f, 1.0f);
+}
+// Raíz: los primeros grados de apertura son los que más se notan.
+float door_leak(const Cabin& c, size_t i) { return 0.55f * std::sqrt(clamp01(c.door[i])); }
+} // namespace
+
+float cabin_openness(const Cabin& c, float tx, float ty) {
     if (c.open_body) return 1;
     // Cada abertura deja pasar una fracción de lo que aún queda retenido.
     float sealed = 1;
-    for (int i = 0; i < 4; ++i) sealed *= 1 - 0.55f * std::sqrt(clamp01(c.door[size_t(i)]));
-    sealed *= 1 - 0.30f * clamp01(c.door[5]); // el maletero deja pasar menos; el capó, nada
-    for (int i = 0; i < std::clamp(c.open_windows, 0, 4); ++i) sealed *= 1 - 0.28f;
+    for (size_t i = 0; i < 4; ++i) {
+        const float f = facing(kSide[i], tx, ty);
+        sealed *= 1 - door_leak(c, i) * f;
+        if (c.window[i]) sealed *= 1 - 0.28f * f;
+    }
+    sealed *= 1 - 0.30f * clamp01(c.door[5]) * facing(kBoot, tx, ty); // el maletero deja pasar menos; el capó, nada
     sealed *= 1 - 0.90f * clamp01(c.roof);
     return clamp01(1 - sealed);
 }
 
-AcousticTarget interior(const Config&) { return {1, 20000, 0, 1}; }
+AcousticTarget interior(const Config&) { return {1, 20000, 0, 1, 0.06f}; }
 
-AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source) {
+AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward) {
     AcousticTarget t;
     if (!cfg.spatial) return t; // sin audio espacial el coche no se oye desde fuera
-    const Vec3 d = source - l.pos;
+    Vec3 d = source - l.pos;
     if (!d.finite() || !std::isfinite(l.yaw)) return t;
     const float dist = d.length();
     if (dist >= cfg.max_distance) return t;
 
-    const float open = cfg.use_doors_windows ? cabin_openness(cabin) : 0.5f;
+    // Oyente en ejes del coche. Un vector de morro casi vertical (coche volcado) no orienta nada.
+    float tx = 0, ty = 0;
+    const float fl = std::sqrt(forward.x * forward.x + forward.y * forward.y);
+    const bool oriented = forward.finite() && fl > 0.2f;
+    const float fx = oriented ? forward.x / fl : 0, fy = oriented ? forward.y / fl : 0;
+    const float away = std::sqrt(d.x * d.x + d.y * d.y);
+    if (oriented && away > 0.3f) {
+        tx = (-d.x * fy + d.y * fx) / away; // derecha del coche = (fy, -fx)
+        ty = (-d.x * fx - d.y * fy) / away;
+    }
+
+    const bool body = cfg.use_doors_windows;
+    const float open = body ? cabin_openness(cabin, tx, ty) : 0.5f;
+    if (body && oriented && !cabin.open_body) { // el sonido parece salir de la abertura, no del centro
+        float sx = 0, sy = 0, sum = 0.25f;
+        auto add = [&](const Opening& o, float leak) { sx += o.x * leak; sy += o.y * leak; sum += leak; };
+        for (size_t i = 0; i < 4; ++i) add(kSide[i], door_leak(cabin, i) + (cabin.window[i] ? 0.28f : 0));
+        add(kBoot, 0.30f * clamp01(cabin.door[5]));
+        sx /= sum; sy /= sum;
+        d.x += sx * fy + sy * fx;
+        d.y += -sx * fx + sy * fy;
+    }
+
     // Ley inversa con una ventana que llega exactamente a cero en max_distance.
     const float inv = cfg.min_distance / std::max(dist, cfg.min_distance);
     const float x = clamp01((dist - cfg.min_distance) / (cfg.max_distance - cfg.min_distance));
@@ -31,14 +69,17 @@ AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l
     t.gain = inv * window * lerp(cfg.closed_gain, cfg.open_gain, open);
 
     // Interpolación logarítmica: el oído percibe octavas. El aire absorbe agudos con la distancia.
-    const float hz = cfg.closed_cutoff_hz * std::pow(cfg.open_cutoff_hz / cfg.closed_cutoff_hz, open);
-    t.cutoff_hz = std::max(100.0f, hz * (1 - 0.6f * x));
+    float hz = cfg.closed_cutoff_hz * std::pow(cfg.open_cutoff_hz / cfg.closed_cutoff_hz, open) * (1 - 0.6f * x);
 
     const float flat = std::sqrt(d.x * d.x + d.y * d.y);
     if (flat > 0.05f) {
-        const float right = (d.x * std::cos(l.yaw) + d.y * std::sin(l.yaw)) / flat;
-        t.pan = right * 0.7f * clamp01(flat / 2.0f);
+        const float c = std::cos(l.yaw), s = std::sin(l.yaw), near = clamp01(flat / 2.0f);
+        t.pan = (d.x * c + d.y * s) / flat * 0.7f * near;
+        // Detrás de la cámara pierde algo de brillo: con dos altavoces es la única pista de "atrás".
+        const float ahead = (-d.x * s + d.y * c) / flat;
+        hz *= 1 - 0.25f * near * clamp01(-ahead);
     }
+    t.cutoff_hz = std::clamp(hz, 100.0f, 20000.0f);
     t.width = 0.35f * clamp01(1 - dist / 12);
     return t;
 }

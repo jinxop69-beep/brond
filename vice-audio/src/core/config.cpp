@@ -60,6 +60,10 @@ void Config::clamp() {
     fix(open_cutoff_hz, 100, 20000, d.open_cutoff_hz);
     fix(ui_scale, 0.6f, 2.0f, d.ui_scale);
     fix(ui_opacity, 0.3f, 1.0f, d.ui_opacity);
+    fix(ui_auto_hide, 0, 120, d.ui_auto_hide);
+    if (ui_auto_hide > 0) ui_auto_hide = std::max(ui_auto_hide, 3.0f);
+    playlist = sanitize_utf8(playlist, 200);
+    if (music_dir.size() >= 2 && music_dir.front() == '"' && music_dir.back() == '"') music_dir = music_dir.substr(1, music_dir.size() - 2);
 }
 
 Config Config::parse(std::string_view ini) {
@@ -96,6 +100,13 @@ Config Config::parse(std::string_view ini) {
         else if (key == "radio.music_dir") c.music_dir = val;
         else if (key == "radio.on_exit") c.exit_mode = lv == "pause" ? ExitMode::Pause : lv == "follow" ? ExitMode::Follow : ExitMode::World;
         else if (key == "radio.spotify") b(c.spotify_enabled);
+        else if (key == "radio.playlist") c.playlist = val;
+        else if (key == "radio.missions") c.missions = lv == "always" ? MissionMode::Always : lv == "never" ? MissionMode::Never : MissionMode::Auto;
+        else if (key == "radio.wheel_carrier") {
+            uint32_t v = 0;
+            if (lv.size() > 2 && lv[0] == '0' && lv[1] == 'x') std::from_chars(lv.data() + 2, lv.data() + lv.size(), v, 16);
+            c.wheel_carrier = v;
+        }
         else if (key == "radio.wheel_station") b(c.wheel_station);
         else if (key == "spatial.enabled") b(c.spatial);
         else if (key == "spatial.doors_windows") b(c.use_doors_windows);
@@ -110,6 +121,7 @@ Config Config::parse(std::string_view ini) {
         else if (key == "ui.scale") f(c.ui_scale);
         else if (key == "ui.opacity") f(c.ui_opacity);
         else if (key == "ui.animations") b(c.ui_animations);
+        else if (key == "ui.auto_hide") f(c.ui_auto_hide);
         else if (key == "input.menu") k(c.key_menu);
         else if (key == "input.toggle") k(c.key_toggle);
         else if (key == "input.next") k(c.key_next);
@@ -124,6 +136,8 @@ std::string Config::serialize() const {
     std::ostringstream o;
     o.imbue(std::locale::classic());
     auto b = [](bool v) { return v ? "true" : "false"; };
+    char carrier[16] = "none";
+    if (wheel_carrier) std::snprintf(carrier, sizeof carrier, "0x%08X", unsigned(wheel_carrier));
     o << "; Vice Audio. El menu del juego reescribe este archivo.\n[radio]\n"
       << "station_name = " << station_name << "\nactive = " << b(active)
       << "\n; local | spotify\nsource = " << (source == Source::Spotify ? "spotify" : "local") << "\nvolume = " << volume
@@ -132,12 +146,17 @@ std::string Config::serialize() const {
       << "\n; world: sigue sonando en el coche | pause | follow: te acompana\non_exit = "
       << (exit_mode == ExitMode::Pause ? "pause" : exit_mode == ExitMode::Follow ? "follow" : "world")
       << "\nspotify = " << b(spotify_enabled)
+      << "\n; lista elegida; vacio = toda la musica\nplaylist = " << playlist
+      << "\n; auto: calla en cinematicas y cuando el guion controla la radio | always: toda la mision | never\nmissions = "
+      << (missions == MissionMode::Always ? "always" : missions == MissionMode::Never ? "never" : "auto")
+      << "\n; emisora original que enciende Vice Audio al sintonizarla (se elige en el menu). No la modifica\nwheel_carrier = " << carrier
       << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
       << "\n\n[spatial]\nenabled = " << b(spatial) << "\ndoors_windows = " << b(use_doors_windows)
       << "\nmin_distance = " << min_distance << "\nmax_distance = " << max_distance << "\nclosed_gain = " << closed_gain
       << "\nopen_gain = " << open_gain << "\nclosed_cutoff_hz = " << closed_cutoff_hz << "\nopen_cutoff_hz = " << open_cutoff_hz
       << "\n\n[ui]\n; ventana externa: no intercepta DirectX\nwindow = " << b(ui_window) << "\nnative_notices = " << b(native_notices)
       << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
+      << "\n; segundos sin uso antes de cerrar el menu; 0 = nunca\nauto_hide = " << ui_auto_hide
       << "\n\n[input]\n; F1..F24, A..Z, 0..9, PageUp, PageDown, Home, End, Insert, Delete, MediaNext, MediaPrev, MediaPlay, none\nmenu = "
       << key_name(key_menu) << "\ntoggle = " << key_name(key_toggle) << "\nnext = " << key_name(key_next)
       << "\nprev = " << key_name(key_prev) << "\n; LB + cruceta abajo abre el menu\ngamepad = " << b(pad_enabled) << "\n";
@@ -166,9 +185,7 @@ bool Config::save(const fs::path& file) const {
         o.flush();
         if (!o) return false;
     }
-    fs::rename(tmp, file, ec);
-    if (ec) { std::error_code e2; fs::remove(tmp, e2); return false; }
-    return true;
+    return replace_file(tmp, file);
 }
 
 } // namespace va

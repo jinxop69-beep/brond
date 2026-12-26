@@ -7,10 +7,10 @@ namespace va {
 
 // Aberturas de la carrocería. Los valores desconocidos se dejan en "cerrado".
 struct Cabin {
-    std::array<float, 6> door{}; // 0..1: del. izq., del. der., tras. izq., tras. der., capó, maletero
-    int open_windows = 0;        // ventanillas laterales bajadas o rotas
-    float roof = 0;              // 1 = descapotado
-    bool open_body = false;      // sin techo: moto, buggy, lancha...
+    std::array<float, 6> door{};   // 0..1: del. izq., del. der., tras. izq., tras. der., capó, maletero
+    std::array<bool, 4> window{};  // true = bajada o rota; mismo orden que las puertas
+    float roof = 0;                // 1 = descapotado
+    bool open_body = false;        // sin techo: moto, buggy, lancha...
 };
 
 struct Listener {
@@ -21,13 +21,16 @@ struct Listener {
 struct AcousticTarget {
     float gain = 0;
     float cutoff_hz = 20000;
-    float pan = 0;   // -1 izquierda .. 1 derecha
-    float width = 1; // 1 estéreo original, 0 mono
+    float pan = 0;       // -1 izquierda .. 1 derecha
+    float width = 1;     // 1 estéreo original, 0 mono
+    float smooth = 0.06f; // constante de tiempo en segundos
 };
 
-// 0 cabina estanca, 1 completamente abierta.
-float cabin_openness(const Cabin& c);
+// 0 cabina estanca, 1 completamente abierta. toward: del coche al oyente, en ejes del coche
+// (x derecha, y delante); {0,0} si no se conoce. Una puerta abierta se oye más desde su lado.
+float cabin_openness(const Cabin& c, float toward_x = 0, float toward_y = 0);
 AcousticTarget interior(const Config& cfg);
-AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source);
+// forward: dirección del morro; {0,0,0} si no se conoce.
+AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward = {});
 
 } // namespace va

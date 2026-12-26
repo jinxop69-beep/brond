@@ -1,4 +1,6 @@
 #include "core/app.h"
+#include "core/recovery.h"
+#include "miniaudio.h"
 #include "core/text.h"
 #include <cstdio>
 #include <fstream>
@@ -88,6 +90,8 @@ static void test_config() {
     CHECK(Config::load(d / "a.ini", r));
     CHECK(r.serialize() == c.serialize());
     CHECK(!fs::exists(d / "a.ini.tmp"));
+    fs::create_directories(d / "ocupado/x"); // un destino que no se puede sustituir: falla sin dejar restos
+    CHECK(!c.save(d / "ocupado") && fs::exists(d / "ocupado/x") && !fs::exists(d / "ocupado.tmp"));
     auto bad = Config::parse("\xEF\xBB\xBF[radio]\r\nvolume=99\r\ncrossfade_ms=nan\r\nbasura\r\n=\r\n[spatial]\nmin_distance=80\nmax_distance=1\n[input]\nmenu=F99\n");
     CHECK(bad.volume == 1 && bad.max_distance > bad.min_distance && bad.key_menu == 0x75);
     CHECK(!Config::load(d / "no.ini", r) && r.volume == Config{}.volume);
@@ -154,7 +158,7 @@ static void test_acoustics() {
     Config c;
     Listener l; // mira a +y; derecha = +x
     Cabin closed, open;
-    open.door[0] = 1; open.open_windows = 2;
+    open.door[0] = 1; open.window[0] = open.window[1] = true;
     CHECK(cabin_openness(closed) == 0);
     CHECK(cabin_openness(open) > 0.6f && cabin_openness(open) < 1);
     Cabin hood; hood.door[4] = 1;
@@ -172,6 +176,32 @@ static void test_acoustics() {
     l.yaw = float(kPi) / 2; // mira a -x; +y queda a la derecha
     CHECK(exterior(c, closed, l, {0, 5, 0}).pan > 0.5f);
     CHECK(exterior(c, closed, l, {NAN, 0, 0}).gain == 0);
+    // La puerta del conductor se oye más desde su lado. Coche en el origen mirando a +y.
+    l.yaw = 0;
+    Cabin door; door.door[0] = 1;
+    auto from = [&](float x, float y) { Listener o; o.pos = {x, y, 0}; return exterior(c, door, o, {0, 0, 0}, {0, 1, 0}); };
+    CHECK(from(-6, 0).gain > from(6, 0).gain * 1.1f && from(-6, 0).cutoff_hz > from(6, 0).cutoff_hz * 1.3f);
+    Cabin boot; boot.door[5] = 1;
+    CHECK(cabin_openness(boot, 0, -1) > cabin_openness(boot, 0, 1));
+    // Girar el coche mueve la puerta con él.
+    Listener o; o.pos = {0, 6, 0};
+    CHECK(exterior(c, door, o, {0, 0, 0}, {1, 0, 0}).gain > exterior(c, door, o, {0, 0, 0}, {-1, 0, 0}).gain * 1.1f);
+    // Detrás del coche, la puerta izquierda abierta tira del sonido hacia la izquierda.
+    o.pos = {0, -4, 0};
+    CHECK(exterior(c, door, o, {0, 0, 0}, {0, 1, 0}).pan < -0.05f && std::fabs(exterior(c, closed, o, {0, 0, 0}, {0, 1, 0}).pan) < 1e-4f);
+    // Detrás de la cámara, algo más apagado.
+    CHECK(exterior(c, open, l, {0, -8, 0}).cutoff_hz < exterior(c, open, l, {0, 8, 0}).cutoff_hz * 0.8f);
+    // Datos absurdos: siempre dentro de rango.
+    std::mt19937 rng(3);
+    auto any = [&] { const float v[] = {0, 1, -1, 1e-20f, 1e20f, 1e38f, NAN, INFINITY, 3, -40}; return v[rng() % 10]; };
+    bool sane = true;
+    for (int i = 0; i < 20000; ++i) {
+        Cabin k; for (auto& d : k.door) d = any(); k.roof = any(); k.window[rng() % 4] = true;
+        Listener q; q.pos = {any(), any(), any()}; q.yaw = any();
+        auto t = exterior(c, k, q, {any(), any(), any()}, {any(), any(), any()});
+        sane &= t.gain >= 0 && t.gain <= 1 && t.cutoff_hz >= 60 && t.cutoff_hz <= 20000 && t.pan >= -1 && t.pan <= 1 && t.width >= 0 && t.width <= 1;
+    }
+    CHECK(sane);
 }
 
 static void test_filter() {
@@ -298,6 +328,7 @@ struct Rig {
     }
     void key(Nav n) { Input i; i.nav = n; run(0.05, i); }
     void select(int row) { while (app->view().selected != row) key(Nav::Down); }
+    void tab(int n) { while (app->view().tab != n) key(Nav::TabNext); }
     void enter(uint64_t id) { game.s.in_vehicle = true; game.s.vehicle = {id, 1}; }
     void leave(float x = 0) { game.s.in_vehicle = false; game.s.source_ok = true; game.s.source_pos = {x, 0, 0}; }
     static Input toggle() { Input i; i.toggle = true; return i; }
@@ -388,7 +419,7 @@ static void test_app_menu() {
     r.enter(1);
     r.run(0.1, Rig::menu());
     auto v = r.app->view();
-    CHECK(v.menu && v.rows.size() == 9 && r.game.holds > 0);
+    CHECK(v.menu && v.rows.size() == 6 && v.tabs.size() == 3 && r.game.holds > 0);
     r.key(Nav::Accept);
     CHECK(r.app->config().active);
     r.select(2);
@@ -410,7 +441,7 @@ static void test_app_menu() {
 
 static void test_app_spotify() {
     Rig r("app4");
-    r.ms = {true, false, {"Tema", "Grupo"}, 1, 100};
+    r.ms.available = r.ms.running = true; r.ms.track = {"Tema", "Grupo"}; r.ms.position = 1; r.ms.duration = 100;
     r.enter(1);
     r.run(0.1, Rig::toggle());
     CHECK(r.log.empty() && !r.media_on); // con música local Spotify ni se consulta
@@ -458,17 +489,250 @@ static void test_app_wheel() {
     CHECK(!r.app->config().active && r.game.s.game_radio_on);
 }
 
+// Archivos dañados por el mismo decodificador que usa el mod. En 0.1.0 el primer caso tumbaba el proceso.
+static void test_damaged(const fs::path& fixtures) {
+    auto d = tmp_dir("danados");
+    auto decode = [&](const std::string& data, const char* ext) {
+        const auto f = d / (std::string("x.") + ext);
+        std::ofstream(f, std::ios::binary) << data;
+        ma_decoder_config c = ma_decoder_config_init(ma_format_f32, 2, kRate);
+        ma_decoder dec;
+        if (ma_decoder_init_file(f.string().c_str(), &c, &dec) != MA_SUCCESS) return false;
+        static float b[8192];
+        ma_uint64 got = 0, total = 0;
+        while (total < kRate * 3 && ma_decoder_read_pcm_frames(&dec, b, 4096, &got) == MA_SUCCESS && got) total += got;
+        ma_decoder_uninit(&dec);
+        return true;
+    };
+    std::mt19937 rng(11);
+    for (const char* ext : {"ogg", "flac", "mp3"}) {
+        std::ifstream in(fixtures / (std::string("tone.") + ext), std::ios::binary);
+        const std::string ok((std::istreambuf_iterator<char>(in)), {});
+        CHECK(decode(ok, ext));
+        if (std::string(ext) == "ogg") {
+            const size_t at = ok.find("\x03vorbis") + 7; // longitud del fabricante y, tras él, número de comentarios
+            for (const char* v : {"\xFF\xFF\xFF\x7F", "\xFF\xFF\xFF\xFF", "\0\0\0\x10"}) {
+                std::string s = ok;
+                s.replace(at, 4, v, 4); decode(s, ext);
+                s = ok;
+                s.replace(at + 4 + uint8_t(ok[at]), 4, v, 4); decode(s, ext);
+            }
+        }
+        for (int i = 0; i < 250; ++i) {
+            std::string s = ok;
+            for (int k = 1 + int(rng() % 10); k > 0; --k) s[rng() % std::min<size_t>(s.size(), rng() % 3 ? 5000 : s.size())] = char(rng());
+            if (rng() % 5 == 0) s.resize(1 + rng() % s.size());
+            decode(s, ext);
+        }
+    }
+    CHECK(true); // llegar aquí es la prueba; con ASan también se detectan accesos fuera de rango y fugas
+}
+
+static void test_lists() {
+    auto d = tmp_dir("lists");
+    fs::create_directories(d / "Rock/Vivo");
+    auto out = tmp_dir("lists-fuera");
+    write_wav(d / "a.wav", 0.5, 220); write_wav(d / "Rock/b.wav", 0.5, 220); write_wav(d / "Rock/Vivo/c.wav", 0.5, 220);
+    write_wav(out / path_from_utf8("ñ.wav"), 0.5, 220);
+    std::ofstream(d / "Mix.m3u8", std::ios::binary) << "\xEF\xBB\xBF#EXTM3U\r\n#EXTINF:1,x\r\nRock\\b.wav\r\nhttp://ejemplo/x.mp3\r\n\\\\servidor\\x\\y.mp3\r\n//servidor/x/z.mp3\r\nno-existe.mp3\r\nnota.txt\r\n"
+        << path_to_utf8(out / path_from_utf8("ñ.wav")) << "\r\n";
+    std::ofstream(d / "Vieja.m3u", std::ios::binary) << "a.wav\ncanci\xF3n.mp3";
+    std::ofstream(d / "Rock.m3u8", std::ios::binary) << "a.wav\n";
+    std::atomic<bool> no{false};
+    auto lib = load_library(d, no);
+    CHECK(lib.lists.size() == 5);
+    CHECK(lib.lists[0].items.size() == 3 && lib.lists[1].name == "Rock" && lib.lists[1].items.size() == 2 && !lib.lists[1].editable);
+    CHECK(lib.lists[2].name == "Mix" && lib.lists[2].items.size() == 2 && lib.lists[2].editable);
+    CHECK(lib.lists[3].name == "Rock (lista)" && lib.lists[4].name == "Vieja" && !lib.lists[4].editable && lib.lists[4].items.size() == 1);
+    CHECK(lib.tracks.size() == 4 && lib.tracks[3].info.title == "ñ");
+    CHECK(read_m3u(d / "Mix.m3u8", d).size() == 3); // ni web ni red
+    // Añadir y quitar respetan el resto del archivo.
+    CHECK(m3u_add(d / "Mix.m3u8", lib.tracks[lib.lists[0].items[0]]));
+    CHECK(read_m3u(d / "Mix.m3u8", d).size() == 4);
+    CHECK(m3u_remove(d / "Mix.m3u8", d / "Rock/b.wav") && !m3u_remove(d / "Mix.m3u8", d / "Rock/b.wav"));
+    std::ifstream in(d / "Mix.m3u8", std::ios::binary);
+    const std::string s((std::istreambuf_iterator<char>(in)), {});
+    CHECK(s.find("http://ejemplo") != std::string::npos && s.find("servidor") != std::string::npos && s.find("b.wav") == std::string::npos && s.find("#EXTINF:1,x") == std::string::npos);
+    // Una lista gigantesca no se trunca al editarla.
+    { std::ofstream g(d / "Gorda.m3u8", std::ios::binary); g << std::string(5 << 20, '#'); }
+    CHECK(!m3u_add(d / "Gorda.m3u8", lib.tracks[0]) && fs::file_size(d / "Gorda.m3u8") == (5u << 20));
+    fs::remove(d / "Gorda.m3u8");
+
+    Engine e(false);
+    e.set_library(d, "Rock");
+    CHECK(wait_for([&] { return e.status().has_track; }));
+    CHECK(e.status().list == "Rock" && e.status().count == 2);
+    e.create_list();
+    CHECK(wait_for([&] { return e.lists()->size() == 6; }));
+    CHECK(fs::exists(d / "Lista 1.m3u8") && e.lists()->back().has_current && e.lists()->back().count == 1);
+    const auto serial = e.status().serial;
+    e.select_list("Lista 1");
+    CHECK(wait_for([&] { return e.status().list == "Lista 1"; }) && e.status().serial == serial); // la canción sigue sonando
+    e.edit_list("Lista 1", true);
+    CHECK(wait_for([&] { return e.status().note == "Ya estaba en Lista 1"; }));
+    e.edit_list("Rock", true);
+    CHECK(wait_for([&] { return e.status().note.find(".m3u8") != std::string::npos; }));
+    e.select_list("Vieja");
+    CHECK(wait_for([&] { return e.status().track.title == "a"; }));
+    e.edit_list("Lista 1", true);
+    CHECK(wait_for([&] { return e.lists()->back().count == 2; }));
+    e.edit_list("Lista 1", false);
+    CHECK(wait_for([&] { return e.lists()->back().count == 1; }) && read_m3u(d / "Lista 1.m3u8", d).size() == 1);
+    e.set_library(d, "ya no existe");
+    CHECK(wait_for([&] { return e.status().list == "Toda la música" && !e.status().scanning; }));
+}
+
+static void test_recovery() {
+    Breaker b;
+    double t = 0;
+    CHECK(!b.fail(t) && !b.fail(t) && !b.fail(t) && b.fail(t) && b.open(t + 9) && !b.open(t + 11));
+    for (int i = 0; i < 50; ++i) CHECK(!b.fail(t += 11)); // errores sueltos no cuentan
+    for (int k = 0; k < 3; ++k) for (int i = 0; i < 4; ++i) b.fail(t);
+    CHECK(b.dead() && b.open(1e9));
+    auto f = tmp_dir("guard") / "arranque.tmp";
+    CHECK(!StartGuard(f).safe_mode());
+    CHECK(!StartGuard(f).safe_mode());
+    CHECK(StartGuard(f).safe_mode());  // dos cierres inesperados
+    CHECK(!StartGuard(f).safe_mode()); // y una nueva oportunidad normal
+    StartGuard(f).stable();
+    CHECK(!fs::exists(f));
+    std::ofstream(f) << "basura";
+    CHECK(!StartGuard(f).safe_mode());
+#ifndef _WIN32 // Windows no deja mover un archivo abierto
+    // La música vuelve sola si la unidad desaparece y regresa.
+    auto d = tmp_dir("unidad");
+    write_wav(d / "a.wav", 0.4, 220);
+    Engine e(false);
+    e.set_crossfade_ms(0);
+    e.set_library(d); e.set_volume(1); e.set_target({1, 20000, 0, 1});
+    CHECK(wait_for([&] { return e.status().has_track; }));
+    fs::rename(d / "a.wav", d / "a.off");
+    e.set_playing(true);
+    pull(e, 21600);
+    CHECK(wait_for([&] { return !e.status().has_track && !e.status().error.empty(); }));
+    fs::rename(d / "a.off", d / "a.wav");
+    CHECK(wait_for([&] { return e.status().has_track; }, 8000));
+#endif
+    CHECK(spotify_match("Spotify.exe") == 2 && spotify_match("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") == 2);
+    CHECK(spotify_match("open.spotify.com-1234") == 1 && spotify_match("Chrome") == 0);
+}
+
+static void test_app_carrier() {
+    Rig r("app7");
+    r.enter(1);
+    auto tune = [&](uint32_t st) { r.game.s.station = st; r.game.s.game_radio_on = st != 0; };
+    tune(0xAA); r.run(5);
+    CHECK(!r.app->config().active);
+    r.run(0.1, Rig::menu());
+    r.tab(2); r.select(3); r.key(Nav::Right);
+    CHECK(r.app->config().wheel_carrier == 0xAA);
+    r.key(Nav::Back);
+    r.run(3);
+    CHECK(!r.app->config().active && r.game.radio_calls == 0); // elegirla no la enciende
+    tune(0xBB); r.run(1);
+    tune(0xAA); r.run(0.2);
+    tune(0xCC); r.run(1);
+    CHECK(!r.app->config().active); // pasar por encima no cuenta
+    tune(0xAA); r.run(1.5);
+    CHECK(r.app->config().active && !r.game.s.game_radio_on && r.app->engine().playing());
+    r.run(6);
+    tune(0xAA); r.run(2); // volver a elegirla: sigue siendo Vice Audio
+    CHECK(r.app->config().active && !r.game.s.game_radio_on);
+    r.run(6);
+    tune(0xBB); r.run(1); // otra emisora: manda el jugador
+    CHECK(!r.app->config().active && r.game.s.game_radio_on);
+    tune(0xAA); r.run(1.5);
+    r.run(0.1, Rig::toggle()); // apagarla devuelve la original sin reactivarse
+    r.game.s.station = 0xAA; r.run(3);
+    CHECK(!r.app->config().active && r.game.s.game_radio_on);
+    r.app->shutdown(); r.open();
+    CHECK(r.app->config().wheel_carrier == 0xAA);
+}
+
+static void test_app_missions() {
+    Rig r("app8");
+    auto& e = r.app->engine();
+    r.enter(1); r.game.s.game_radio_on = true;
+    r.run(0.5, Rig::toggle());
+    CHECK(e.playing());
+    r.game.s.mission = 1; r.run(5);
+    CHECK(e.playing()); // Auto: una misión normal no la calla
+    r.game.s.scripted_radio = true; r.game.s.game_radio_on = true; r.game.radio_calls = 0; r.run(4);
+    CHECK(!e.playing() && r.game.radio_calls == 0 && r.app->config().active); // el guion manda y no se le discute
+    r.game.s.scripted_radio = false; r.run(4);
+    CHECK(e.playing() && !r.game.s.game_radio_on); // vuelve sola
+    r.app->config_for_tests().missions = MissionMode::Always; r.run(4);
+    CHECK(!e.playing() && r.game.s.game_radio_on);
+    r.game.s.mission = 0; r.run(4);
+    CHECK(e.playing() && !r.game.s.game_radio_on);
+    r.app->config_for_tests().missions = MissionMode::Never; r.game.s.scripted_radio = true; r.run(1);
+    CHECK(e.playing());
+    r.game.s.scripted_radio = false;
+    // Apartarse ante errores: silencio y radio original.
+    r.app->stand_down();
+    CHECK(!e.playing() && r.game.s.game_radio_on);
+    r.game.s.game_radio_on = false; r.run(1);
+    r.app->set_conflict("otro.asi");
+    CHECK(!r.app->config().active);
+    r.run(0.5, Rig::toggle());
+    CHECK(r.app->config().active); // avisa, pero no lo impide
+    // Spotify: una cinemática la pausa; un fundido breve no.
+    Rig q("app9");
+    q.ms.available = true; q.app->config_for_tests().source = Source::Spotify;
+    q.enter(1); q.run(0.5, Rig::toggle());
+    CHECK(q.ms.playing);
+    q.game.s.blocked = true; q.run(0.5); CHECK(q.ms.playing);
+    q.run(1); CHECK(!q.ms.playing);
+    q.game.s.blocked = false; q.run(0.3); CHECK(q.ms.playing);
+    q.ms.can_next = false; q.run(0.1); const size_t n = q.log.size();
+    Input next; next.next = true; q.run(0.1, next);
+    CHECK(q.log.size() == n);
+}
+
+static void test_app_pages() {
+    Rig r("app10");
+    std::ofstream(r.dir / "music/Mia.m3u8") << "b.wav\n";
+    r.app->shutdown(); r.open();
+    r.enter(1); r.run(0.5, Rig::toggle());
+    r.run(0.1, Rig::menu());
+    r.key(Nav::TabNext);
+    auto v = r.app->view();
+    CHECK(v.tab == 1 && v.rows.size() == 4 && v.rows[0].mark && v.rows[1].label == "Mia" && v.rows[1].arrows);
+    r.select(1); r.key(Nav::Accept);
+    CHECK(wait_for([&] { auto s = r.app->engine().status(); return s.list == "Mia" && s.track.title == "b"; }));
+    r.run(2); CHECK(r.app->view().rows[1].mark && r.app->config().playlist == "Mia");
+    r.app->config_for_tests().ui_auto_hide = 6;
+    r.key(Nav::Down); r.run(5); CHECK(r.app->view().menu);
+    r.key(Nav::Up); r.run(5); CHECK(r.app->view().menu); // cada pulsación renueva el plazo
+    r.run(2); CHECK(!r.app->view().menu);
+    r.app->shutdown(); r.open();
+    CHECK(r.app->engine().status().list == "Mia");
+    r.app->config_for_tests().ui_window = false; r.game.holds = 0;
+    r.run(1, Rig::menu());
+    CHECK(!r.app->menu_open() && r.game.holds == 0); // sin ventana no se retienen los controles
+    // Todas las filas de todas las páginas responden a todo sin romperse.
+    r.app->config_for_tests().ui_window = true; r.app->config_for_tests().ui_auto_hide = 0;
+    std::mt19937 rng(5);
+    for (int i = 0; i < 3000; ++i) { if (!r.app->menu_open()) r.run(0.05, Rig::menu()); r.key(Nav(1 + rng() % 8)); }
+    r.app->shutdown();
+    CHECK(Config::load(r.dir / "vice-audio.ini", r.app->config_for_tests()));
+}
+
 int main(int argc, char** argv) {
     const fs::path fx = argc > 1 ? fs::path(argv[1]) : fs::path(__FILE__).parent_path() / "fixtures";
     const std::pair<const char*, std::function<void()>> all[] = {
         {"configuración", test_config}, {"texto", test_text}, {"etiquetas", test_tags}, {"lista", test_playlist},
         {"acústica", test_acoustics}, {"filtro", test_filter}, {"motor", test_engine}, {"formatos", [&] { test_formats(fx); }},
         {"app: radio", test_app_radio}, {"app: salir del coche", test_app_exit}, {"app: menú", test_app_menu},
-        {"app: Spotify", test_app_spotify}, {"app: rueda", test_app_wheel}};
+        {"app: Spotify", test_app_spotify}, {"app: rueda", test_app_wheel},
+        {"archivos dañados", [&] { test_damaged(fx); }}, {"listas", test_lists}, {"recuperación", test_recovery}, {"app: emisora de la rueda", test_app_carrier},
+        {"app: misiones y conflictos", test_app_missions}, {"app: páginas", test_app_pages}};
     for (auto& [n, f] : all) {
         const int before = failures;
+        const auto t0 = std::chrono::steady_clock::now();
         f();
-        std::printf("%s %s\n", failures == before ? "[ok]   " : "[FALLO]", n);
+        std::printf("%s %s (%.1f s)\n", failures == before ? "[ok]   " : "[FALLO]", n, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        std::fflush(stdout);
     }
     std::printf("%d comprobaciones, %d fallos\n", checks, failures);
     return failures ? 1 : 0;

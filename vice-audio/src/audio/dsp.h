@@ -12,7 +12,11 @@ constexpr uint32_t kRate = 48000;
 class Ring {
 public:
     explicit Ring(size_t frames_pow2) : mask_(frames_pow2 - 1), data_(new float[frames_pow2 * 2]()) {}
-    size_t readable() const { return w_.load(std::memory_order_acquire) - r_.load(std::memory_order_acquire); }
+    size_t readable() const {
+        // Primero r_: desde un tercer hilo, el orden inverso podía dar un número negativo enorme.
+        const size_t r = r_.load(std::memory_order_acquire);
+        return std::min(w_.load(std::memory_order_acquire) - r, mask_ + 1);
+    }
     size_t writable() const { return mask_ + 1 - readable(); }
     size_t write(const float* src, size_t frames) {
         const size_t w = w_.load(std::memory_order_relaxed), n = std::min(frames, writable());
@@ -39,15 +43,17 @@ class SpatialProcessor {
 public:
     void set_target(const AcousticTarget& t) { // cualquier hilo
         gain_.store(clamp01(t.gain), std::memory_order_relaxed);
-        cutoff_.store(std::clamp(t.cutoff_hz, 60.0f, 20000.0f), std::memory_order_relaxed);
-        pan_.store(std::clamp(t.pan, -1.0f, 1.0f), std::memory_order_relaxed);
+        const auto safe = [](float v, float lo, float hi, float def) { return std::isfinite(v) ? std::clamp(v, lo, hi) : def; };
+        cutoff_.store(safe(t.cutoff_hz, 60, 20000, 20000), std::memory_order_relaxed);
+        pan_.store(safe(t.pan, -1, 1, 0), std::memory_order_relaxed);
+        smooth_.store(safe(t.smooth, 0.02f, 1, 0.06f), std::memory_order_relaxed);
         width_.store(clamp01(t.width), std::memory_order_relaxed);
     }
     void process(float* io, size_t frames, float master);
     float current_gain() const { return level_.load(std::memory_order_relaxed); }
 
 private:
-    std::atomic<float> gain_{0}, cutoff_{20000}, pan_{0}, width_{1}, level_{0};
+    std::atomic<float> gain_{0}, cutoff_{20000}, pan_{0}, width_{1}, smooth_{0.06f}, level_{0};
     // Solo hilo de audio:
     float g_ = 0, log_fc_ = 9.9034876f, pan_now_ = 0, width_now_ = 1, last_l_ = 0, last_r_ = 0;
     float ic1_[2] = {0, 0}, ic2_[2] = {0, 0};

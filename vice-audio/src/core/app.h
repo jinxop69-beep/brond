@@ -10,6 +10,14 @@ namespace va {
 class App {
 public:
     App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, bool open_device = true);
+    // Otro mod de radio cargado: se apaga una vez y avisa. El jugador puede volver a encenderla.
+    void set_conflict(std::string name);
+    // Sin ventana no se abre un menú que retendría los controles sin verse.
+    void set_window(bool ok) { window_ok_ = ok; }
+    // Ante un fallo repetido: silencio y radio original de vuelta. Hilo de script.
+    void stand_down() noexcept;
+    // Trabajo de disco en el hilo de guardado.
+    void background(std::function<void()> f);
     ~App();
 
     void tick(double now, const Input& in); // hilo de script
@@ -19,14 +27,22 @@ public:
     const Config& config() const { return cfg_; }
     Config& config_for_tests() { return cfg_; }
     bool menu_open() const { return menu_; }
-    bool wants_overlay() const { return cfg_.ui_window && (menu_ || now_ < toast_until_); } // hilo de script
+    bool wants_overlay() const { return window() && (menu_ || now_ < toast_until_); } // hilo de script
     Engine& engine() { return engine_; }
 
 private:
     void set_active(bool on, bool restore_game_radio = true);
     void toggle_play();
     void skip(bool forward);
-    void activate(int row, int dir); // dir 0 = aceptar
+    enum class Id { Station, Track, Volume, SourceRow, Shuffle, Close, NewList, List, Exit, Spatial, Missions, Wheel, AutoHide, Rescan };
+    struct Item { Id id; std::string arg; };
+    void activate(const Item& it, int dir); // dir 0 = aceptar
+    void navigate(Nav n);
+    void build_items();
+    MenuRow row(const Item& it) const;
+    std::string help(const Item& it) const;
+    void say(std::string text) { hint_ = std::move(text); hint_until_ = now_ + 4; }
+    bool update_yield(const GameState& s, double now);
     void arbitrate_radio(const GameState& s, double now);
     void update_local(const GameState& s, double now);
     void update_spotify(const GameState& s);
@@ -50,13 +66,26 @@ private:
     bool was_in_vehicle_ = false, was_radio_on_ = false, silenced_radio_ = false;
     Wheel last_wheel_ = Wheel::Unavailable;
     double entered_at_ = -100, last_off_ = -100, silent_since_ = -1;
+    // Emisora de la rueda
+    uint32_t station_ = 0, last_station_ = 0;
+    double station_since_ = 0, restored_at_ = -100;
+    bool carrier_armed_ = false;
+    // Misiones
+    double yield_until_ = -1, moved_at_ = -100, blocked_since_ = -1;
+    bool yielding_ = false;
+    int mission_ = -1;
+    std::string conflict_;
+    uint32_t noted_ = 0, refused_ = 0;
     bool spotify_want_ = false;
     uint32_t noticed_serial_ = 0;
     std::string noticed_title_;
     double toast_until_ = -1, hint_until_ = -1;
     std::string hint_;
     bool menu_ = false;
-    int selected_ = 0;
+    int tab_ = 0, selected_ = 0;
+    double last_input_ = 0;
+    std::vector<Item> items_;
+    ListInfos lists_;
 
     bool dirty_ = false;
     double dirty_at_ = 0;
@@ -65,7 +94,10 @@ private:
 
     std::mutex save_mu_;
     std::condition_variable save_cv_;
-    std::unique_ptr<Config> to_save_;
+    std::deque<std::function<void()>> jobs_;
+    void queue_save();
+    bool window() const { return cfg_.ui_window && window_ok_; }
+    bool window_ok_ = true;
     bool save_quit_ = false, down_ = false;
     std::thread saver_;
 };

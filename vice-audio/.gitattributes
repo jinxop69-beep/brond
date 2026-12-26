@@ -1,0 +1,5 @@
+# Los archivos con suma SHA-256 publicada no pueden cambiar de saltos de línea.
+third_party/** -text
+installer/*.cmd -text
+installer/*.ps1 -text
+tests/fixtures/** -text

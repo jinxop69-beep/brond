@@ -18,6 +18,10 @@ Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su
 - Vice Audio no lee memoria del juego, no usa direcciones y no instala hooks. Solo llama a funciones de la ABI.
 - Los hashes proceden de `vise_natives.hpp` y corresponden a 1.0.2.1. Por eso el mod se niega a arrancar con otra versión.
 
+## Versiones comprobadas para 0.2.0
+
+VISE 1.0.1 (`7dfdc11`), LMB 0.9.0 (`8f4174a`), ViceHook `c6df5f9` y AuxVI 0.8.1 (`a2b58c1`) no habían cambiado desde el primer análisis. Las 27 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
+
 ## Ray Reconstruction y Frame Generation
 
 El overlay de VISE engancha la cadena de presentación de DirectX 12, y con él activo Frame Generation puede quedar desactivado. Decisiones:
@@ -32,7 +36,9 @@ El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstru
 
 | Requisito | Resultado |
 |---|---|
-| Rueda de emisoras | Posible según la API gameui, **experimental** y desactivado. Sustituye una emisora original |
+| Rueda de emisoras | Una emisora original, elegida por el jugador, sirve de interruptor. Solo se lee cuál está sintonizada |
+| Emisora con nombre propio en la rueda | No sin coste. La función de VISE sustituye una original hasta reiniciar; el método de ViceRadio escribe en la memoria del juego. Descartados por defecto |
+| Detectar misiones | `mission_flag_get` de VISE y la nativa de radio controlada por guion |
 | Volumen de radio del juego | **No conseguido.** Sin función documentada; volumen propio |
 | Audio dentro del mezclador del juego | No. Exigiría hooks. Se usa WASAPI compartido, así que la reverberación del juego no afecta a la música |
 | Puertas, ventanillas y techo | Nativas documentadas; faltan por confirmar los índices de ventanilla |
@@ -44,5 +50,5 @@ El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstru
 |---|---|
 | Cabeceras de VISE | MIT |
 | miniaudio 0.11.26 | Dominio público o MIT-0 |
-| stb_vorbis | Dominio público o MIT |
+| stb_vorbis 1.22, con correcciones propias | Dominio público o MIT |
 | C++/WinRT | MIT |

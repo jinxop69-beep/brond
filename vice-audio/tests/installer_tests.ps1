@@ -30,7 +30,7 @@ Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise')
 Check ($rc -eq 0 -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'mia') 'reinstalar conserva la configuracion'
 Correr (Join-Path $d 'ViceAudio-Setup.ps1') @('-Accion', 'Desinstalar', '-SinPreguntas')
 Check ($rc -eq 0) 'desinstala desde la copia instalada'; if ($rc) { $salida }
-Check ([IO.File]::ReadAllText($ini).Replace("`r", '') -eq $texto) 'vise.ini vuelve a su contenido'
+Check ([IO.File]::ReadAllText($ini) -ceq $texto) 'vise.ini vuelve a su contenido, byte a byte'
 $despues = Foto
 Check (-not (Compare-Object ($antes | Where-Object { $_ -notmatch 'vise.ini' }) ($despues | Where-Object { $_ -notmatch 'vise.ini' }))) 'no queda ningun resto'
 Check (-not (Test-Path -LiteralPath $d)) 'carpeta de datos borrada'
@@ -48,6 +48,48 @@ Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', 
 Check ($rc -eq 0 -and [IO.File]::ReadAllText($ini) -match '(?s)\[vise\].*safe') 'crea vise.ini si no existe'
 Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
 Check (-not (Test-Path -LiteralPath $ini)) 'y lo quita despues'
+
+# vise.ini en ANSI, con cambios posteriores del usuario
+$ansi = [Text.Encoding]::GetEncoding(28591)
+[IO.File]::WriteAllText($ini, "; configuraci$([char]0xF3)n`r`n[vise]`r`nframe_gen_compat=auto`r`ntick_hz=60", $ansi)
+$original = [IO.File]::ReadAllBytes($ini)
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', $bin)
+$t = [IO.File]::ReadAllText($ini, $ansi)
+Check ($t.Contains("configuraci$([char]0xF3)n") -and $t.Contains("safe`r`n") -and $t.EndsWith('tick_hz=60')) 'conserva acentos ANSI, saltos de linea y final de vise.ini'
+[IO.File]::AppendAllText($ini, "`r`nnueva=1")
+Correr $setup @('-Accion', 'Restaurar', '-SinPreguntas', '-Bin', $bin)
+$t = [IO.File]::ReadAllText($ini, $ansi)
+Check ($rc -eq 0 -and $t.Contains('auto') -and $t.Contains('nueva=1') -and (Test-Path -LiteralPath $asi)) 'restaurar deshace el ajuste, respeta otros cambios y no desinstala'
+Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
+[IO.File]::WriteAllBytes($ini, $original)
+
+# Un fallo a mitad de instalacion deja todo igual
+$antes = Foto
+$env:VICE_AUDIO_PRUEBA_FALLO = '1'
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', $bin)
+$env:VICE_AUDIO_PRUEBA_FALLO = $null
+Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto)) -and -not (Test-Path -LiteralPath $d)) 'un fallo a mitad se deshace por completo'
+
+# Actualizar desde 0.1.0: registro sin version, .asi antiguo y ajustes propios
+[void][IO.Directory]::CreateDirectory((Join-Path $d 'music'))
+[IO.File]::WriteAllText($asi, 'viejo'); [IO.File]::WriteAllText((Join-Path $d 'vice-audio.ini'), 'ajustes')
+[IO.File]::Copy($ini, "$ini.vice-audio.bak", $true)
+[IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini, $ansi).Replace('=auto', ' = safe'), $ansi)
+[IO.File]::WriteAllText((Join-Path $d 'instalacion.json'), '{"producto":"Vice Audio","asi":"x","viseIni":{"clave":"frame_gen_compat","antes":"auto","puesto":"safe","creado":false}}')
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', $bin)
+Check ($rc -eq 0 -and $salida -match '0\.2\.0, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
+Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'viejo') 'guarda la version anterior'
+[IO.File]::WriteAllText((Join-Path $bin 'plugins/spotify_radio.asi'), 'x')
+Correr $setup @('-Accion', 'Comprobar', '-Bin', $bin)
+Check ($salida -match 'Otro mod de radio: spotify_radio') 'avisa de otro mod de radio'
+Remove-Item -LiteralPath (Join-Path $bin 'plugins/spotify_radio.asi')
+Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
+Check ($rc -eq 0 -and [IO.File]::ReadAllText($ini, $ansi).Contains('auto') -and -not (Test-Path -LiteralPath $d)) 'desinstala tras actualizar y revierte vise.ini'
+
+$vacio = Join-Path $base 'vacio'; Copy-Item -LiteralPath $Paquete -Destination $vacio -Recurse
+[IO.File]::WriteAllText((Join-Path $vacio 'SHA256SUMS.txt'), '')
+Correr (Join-Path $vacio 'ViceAudio-Setup.ps1') @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
+Check ($rc -ne 0 -and -not (Test-Path -LiteralPath $asi)) 'rechaza una lista de sumas vacia'
 
 $mal = Join-Path $base 'paquete'; Copy-Item -LiteralPath $Paquete -Destination $mal -Recurse
 [IO.File]::AppendAllText((Join-Path $mal 'ViceAudio.asi'), 'x')

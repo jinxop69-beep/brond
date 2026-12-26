@@ -1,5 +1,6 @@
 // Punto de entrada del complemento .asi para VISE.
 #include "core/app.h"
+#include "core/recovery.h"
 #include "core/text.h"
 #include "plugin/input_win.h"
 #include "plugin/vise_adapter.h"
@@ -18,7 +19,11 @@ struct Mod {
     std::unique_ptr<Overlay> overlay; // se destruye antes que app
     vise_handle_t tick{};
     double now = 1;
-    int errors = 0;
+    Breaker breaker;
+    std::filesystem::path guard;
+    bool stable = false;
+    double next_conflict = 6; // los demás complementos pueden cargar después
+    int conflict_tries = 0;
 };
 std::unique_ptr<Mod> g_mod;
 
@@ -46,18 +51,48 @@ bool get_game_ui(vise_gameui_api_v1& out) {
     return f && f(&out, sizeof out) == 1;
 }
 
+// Mods conocidos que también manejan la radio del coche.
+std::string other_radio_mod() {
+    for (const wchar_t* n : {L"spotify_radio.asi", L"gta6-fm.asi", L"gta6-custom-radio.asi", L"viceradio.asi"})
+        if (GetModuleHandleW(n)) { const std::wstring w(n); return std::string(w.begin(), w.end()); }
+    return {};
+}
+
+void on_error(Mod& m, const char* what) noexcept {
+    try {
+        log(m.host, VISE_LOG_ERROR, what);
+        if (!m.breaker.fail(m.now)) return;
+        m.app->stand_down();
+        log(m.host, VISE_LOG_ERROR, m.breaker.dead() ? "Demasiados errores: apagado hasta reiniciar el juego" : "Errores repetidos: el mod se aparta y lo intentara de nuevo");
+    } catch (...) {
+    }
+}
+
 void VISE_CALL on_tick(void* user, double dt) {
     auto& m = *static_cast<Mod*>(user);
-    if (m.errors > 5) return; // tras fallos repetidos el mod se aparta
+    m.now += dt > 0 && dt < 1 ? dt : 0.016;
+    if (m.breaker.open(m.now)) return;
     try {
-        m.now += dt > 0 && dt < 1 ? dt : 0.016;
+        if (!m.stable && m.now > 60) {
+            m.stable = true;
+            m.app->background([g = m.guard] { std::error_code ec; std::filesystem::remove(g, ec); });
+        }
+        if (m.conflict_tries < 3 && m.now >= m.next_conflict) {
+            ++m.conflict_tries;
+            m.next_conflict = m.now + 20;
+            if (const auto n = other_radio_mod(); !n.empty()) {
+                m.conflict_tries = 3;
+                m.app->set_conflict(n);
+                log(m.host, VISE_LOG_WARN, "Otro mod de radio cargado (" + n + "); usa solo uno. Vice Audio queda apagada");
+            }
+        }
+        m.app->set_window(m.overlay && !m.overlay->failed());
         m.app->tick(m.now, m.input->poll(m.now, m.app->menu_open()));
         if (m.overlay && m.app->wants_overlay()) m.overlay->wake();
     } catch (const std::exception& e) {
-        if (++m.errors == 6) m.app->engine().set_playing(false);
-        log(m.host, VISE_LOG_ERROR, e.what());
+        on_error(m, e.what());
     } catch (...) {
-        if (++m.errors == 6) m.app->engine().set_playing(false);
+        on_error(m, "Error desconocido");
     }
 }
 } // namespace
@@ -83,12 +118,17 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         auto m = std::make_unique<Mod>();
         m->host = host;
         const auto data = plugin_dir() / L"ViceAudio";
+        std::error_code ec;
+        std::filesystem::create_directories(data, ec);
+        m->guard = data / "arranque.tmp";
+        const bool safe = StartGuard(m->guard).safe_mode();
+        if (safe) log(host, VISE_LOG_WARN, "Los dos ultimos arranques acabaron mal: modo seguro, sin ventana, Spotify ni rueda. El siguiente sera normal");
         Config cfg;
         Config::load(data / "vice-audio.ini", cfg);
-        m->game = std::make_unique<ViseAdapter>(host, get_game_ui, cfg.native_notices, cfg.wheel_station, cfg.station_name);
-        m->app = std::make_unique<App>(data, *m->game, cfg.spotify_enabled ? make_system_media_control() : nullptr);
+        m->game = std::make_unique<ViseAdapter>(host, get_game_ui, ViseAdapter::Options{cfg.native_notices, cfg.wheel_station && !safe, cfg.station_name});
+        m->app = std::make_unique<App>(data, *m->game, cfg.spotify_enabled && !safe ? make_system_media_control() : nullptr);
         m->input = std::make_unique<InputReader>(cfg);
-        if (cfg.ui_window) m->overlay = std::make_unique<Overlay>([a = m->app.get()] { return a->view(); });
+        if (cfg.ui_window && !safe) m->overlay = std::make_unique<Overlay>([a = m->app.get()] { return a->view(); });
         const vise_status_t st = host->register_tick(host->ctx, on_tick, m.get(), &m->tick);
         if (st != VISE_OK) return st;
         g_mod = std::move(m);
@@ -108,12 +148,16 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     g_mod->overlay.reset();
     g_mod->input.reset();
     g_mod->app->shutdown();
+    { std::error_code ec; std::filesystem::remove(g_mod->guard, ec); }
     g_mod.reset();
     log(host, VISE_LOG_INFO, "Cerrado");
 }
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID reserved) {
     // Si el proceso termina sin aviso, los hilos ya no existen: destruirlos aquí lo colgaría.
-    if (reason == DLL_PROCESS_DETACH && reserved) (void)g_mod.release();
+    if (reason == DLL_PROCESS_DETACH && reserved) {
+        if (g_mod) DeleteFileW(g_mod->guard.c_str()); // salida normal del juego, no un fallo
+        (void)g_mod.release();
+    }
     return TRUE;
 }

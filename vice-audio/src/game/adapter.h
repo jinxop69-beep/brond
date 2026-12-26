@@ -14,9 +14,13 @@ struct GameState {
     bool vehicle_has_radio = true;
     bool game_radio_on = false;
     Wheel wheel = Wheel::Unavailable;
+    uint32_t station = 0;        // emisora original sintonizada; 0 si está apagada o no se sabe
+    bool scripted_radio = false; // el guion controla la radio del coche
+    int mission = -1;            // 1 en misión, 0 fuera, -1 desconocido
     // Datos del vehículo emisor pedido a poll():
     bool source_ok = false; // existe, no está destruido ni hundido
     Vec3 source_pos;
+    Vec3 source_forward; // {0,0,0} si no se conoce
     Cabin cabin;
     Listener listener;
 };

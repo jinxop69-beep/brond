@@ -1,4 +1,6 @@
 #include "core/text.h"
+#include <chrono>
+#include <thread>
 
 namespace va {
 
@@ -88,4 +90,15 @@ std::string path_to_utf8(const std::filesystem::path& p) {
     }
 }
 
+
+bool replace_file(const std::filesystem::path& from, const std::filesystem::path& to) {
+    std::error_code ec;
+    for (int i = 0; i < 10; ++i) {
+        std::filesystem::rename(from, to, ec);
+        if (!ec) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    std::filesystem::remove(from, ec);
+    return false;
+}
 } // namespace va

@@ -8,6 +8,7 @@ struct MenuRow {
     std::string label, value;
     float bar = -1;       // 0..1 dibuja una barra
     bool arrows = false;  // izquierda/derecha cambia el valor
+    bool mark = false;    // punto verde: lista en uso
 };
 
 // Todo lo que la interfaz necesita. Se copia entera: la ventana no toca el estado del mod.
@@ -20,11 +21,13 @@ struct View {
     double position = 0, duration = 0;
     std::vector<MenuRow> rows;
     int selected = 0;
+    std::vector<std::string> tabs;
+    int tab = 0;
     float scale = 1, opacity = 0.86f;
     bool animations = true;
 };
 
-enum class Nav { None, Up, Down, Left, Right, Accept, Back };
+enum class Nav { None, Up, Down, Left, Right, Accept, Back, TabPrev, TabNext };
 
 struct Input {
     bool menu = false, toggle = false, next = false, prev = false; // flancos

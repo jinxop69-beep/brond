@@ -24,6 +24,7 @@ struct Engine::Deck {
     uint64_t played = 0;
     double duration = 0;
     TrackInfo info;
+    size_t id = SIZE_MAX;
 
     ~Deck() { if (open) ma_decoder_uninit(&dec); }
     bool load(const Track& t) {
@@ -35,6 +36,7 @@ struct Engine::Deck {
 #endif
         if (!open) return false;
         info = t.info;
+        id = t.id;
         duration = estimate_duration(t.path);
         ma_uint64 len = 0;
         if (duration <= 0 && lower_ascii(path_to_utf8(t.path.extension())) != ".mp3" // en MP3 obligaría a leerlo entero
@@ -128,8 +130,52 @@ void Engine::post(std::function<void()> f, bool droppable) {
     cv_.notify_one();
 }
 
-void Engine::set_library(std::filesystem::path dir) {
-    post([this, d = std::move(dir)] { dir_ = d; handle(Cmd::Rescan); });
+void Engine::set_library(std::filesystem::path dir, std::string list) {
+    post([this, d = std::move(dir), l = std::move(list)] { dir_ = d; list_name_ = l; load(); });
+}
+void Engine::select_list(std::string name) {
+    post([this, n = std::move(name)] {
+        if (!find_list(n)) return;
+        list_name_ = n;
+        const size_t before = cur_id_;
+        apply_list();
+        const Track* t = list_.current();
+        if (!t) note("La lista está vacía");
+        else if (!cur_ || t->id != before) begin(open_current(1)); // si la canción ya está en la lista, sigue sonando
+    }, true);
+}
+void Engine::edit_list(std::string name, bool add) {
+    post([this, n = std::move(name), add] {
+        TrackList* l = find_list(n);
+        if (!l || !cur_ || cur_id_ >= lib_.tracks.size()) return;
+        if (!l->editable) { note("Solo se pueden cambiar las listas .m3u8"); return; }
+        const auto at = std::find(l->items.begin(), l->items.end(), cur_id_);
+        const bool has = at != l->items.end();
+        if (has == add) { note(add ? "Ya estaba en " + n : "No estaba en " + n); return; }
+        const Track& t = lib_.tracks[cur_id_];
+        if (!(add ? m3u_add(l->file, t) : m3u_remove(l->file, t.path))) { note("No se pudo guardar " + n); return; }
+        if (add) l->items.push_back(cur_id_);
+        else std::erase(l->items, cur_id_);
+        note((add ? "Añadida a " : "Quitada de ") + n);
+        if (n == list_name_ && !l->items.empty()) apply_list();
+        else publish_lists();
+    }, true);
+}
+void Engine::create_list() {
+    post([this] {
+        if (!cur_ || cur_id_ >= lib_.tracks.size()) { note("Pon una canción para empezar la lista"); return; }
+        const auto f = free_list_name(dir_);
+        if (f.empty() || !m3u_add(f, lib_.tracks[cur_id_])) { note("No se pudo crear la lista"); return; }
+        TrackList l{path_to_utf8(f.stem()), f, {cur_id_}, true};
+        while (find_list(l.name)) l.name += " (lista)";
+        note("Creada " + l.name);
+        lib_.lists.push_back(std::move(l));
+        publish_lists();
+    }, true);
+}
+ListInfos Engine::lists() const {
+    std::lock_guard l(mu_);
+    return lists_;
 }
 void Engine::set_shuffle(bool on) { post([this, on] { list_.set_shuffle(on); }); }
 void Engine::set_crossfade_ms(int ms) {
@@ -147,6 +193,10 @@ void Engine::set_playing(bool on) {
 EngineStatus Engine::status() const {
     std::lock_guard l(mu_);
     return status_;
+}
+void Engine::status(EngineStatus& out) const {
+    std::lock_guard l(mu_);
+    out = status_;
 }
 
 void Engine::render(float* out, uint32_t frames) {
@@ -207,6 +257,8 @@ void Engine::begin(std::unique_ptr<Deck> d) {
     cur_->fill(size_t(crossfade_frames_) + kChunk);
     if (cur_->eof) fade_len_ = std::min(fade_len_, cur_->available() / 2); // canción más corta que el fundido
     if (!fade_len_) out_deck_.reset();
+    cur_id_ = cur_->id;
+    publish_lists();
     std::lock_guard l(mu_);
     status_.track = cur_->info;
     status_.duration = cur_->duration;
@@ -218,23 +270,62 @@ void Engine::begin(std::unique_ptr<Deck> d) {
     ++status_.serial;
 }
 
-void Engine::handle(Cmd c) {
-    if (c == Cmd::Rescan) {
-        { std::lock_guard l(mu_); status_.scanning = true; }
-        auto tracks = scan_library(dir_, quit_);
-        const bool empty = tracks.empty();
-        list_.set_tracks(std::move(tracks));
-        {
-            std::lock_guard l(mu_);
-            status_.scanning = false;
-            status_.count = list_.size();
-            status_.error = empty ? "No hay música en la carpeta" : "";
-            if (empty) { status_.has_track = false; status_.track = {}; }
-        }
-        if (empty) { cur_.reset(); out_deck_.reset(); }
-        else if (!cur_) begin(open_current(1));
-        return;
+TrackList* Engine::find_list(const std::string& name) {
+    for (auto& l : lib_.lists)
+        if (l.name == name) return &l;
+    return nullptr;
+}
+
+void Engine::note(std::string text) {
+    std::lock_guard l(mu_);
+    status_.note = std::move(text);
+    ++status_.note_serial;
+}
+
+void Engine::publish_lists() {
+    auto v = std::make_shared<std::vector<ListInfo>>();
+    for (auto& l : lib_.lists)
+        v->push_back({l.name, l.items.size(), l.editable, std::find(l.items.begin(), l.items.end(), cur_id_) != l.items.end()});
+    std::lock_guard l(mu_);
+    lists_ = std::move(v);
+}
+
+void Engine::apply_list() {
+    TrackList* l = find_list(list_name_);
+    if (!l && !lib_.lists.empty()) { l = &lib_.lists[0]; list_name_ = l->name; }
+    std::vector<Track> v;
+    if (l)
+        for (size_t i : l->items) v.push_back(lib_.tracks[i]);
+    list_.set_tracks(std::move(v));
+    publish_lists();
+    std::lock_guard g(mu_);
+    status_.list = list_name_;
+    status_.count = list_.size();
+    status_.index = list_.size() ? list_.position() + 1 : 0;
+}
+
+void Engine::load() {
+    { std::lock_guard l(mu_); status_.scanning = true; }
+    // Los identificadores cambian al volver a buscar: la canción que suena se reconoce por su ruta.
+    const std::filesystem::path playing = cur_id_ < lib_.tracks.size() ? lib_.tracks[cur_id_].path : std::filesystem::path{};
+    lib_ = load_library(dir_, quit_);
+    cur_id_ = SIZE_MAX;
+    for (auto& t : lib_.tracks)
+        if (!playing.empty() && t.path == playing) cur_id_ = t.id;
+    if (cur_) cur_->id = cur_id_;
+    apply_list();
+    const bool empty = list_.size() == 0;
+    {
+        std::lock_guard l(mu_);
+        status_.scanning = false;
+        status_.error = empty ? "No hay música en la carpeta" : "";
+        if (empty) { status_.has_track = false; status_.track = {}; }
     }
+    if (empty) { cur_.reset(); out_deck_.reset(); cur_id_ = SIZE_MAX; }
+    else if (!cur_) begin(open_current(1));
+}
+
+void Engine::handle(Cmd c) {
     if (!list_.size()) return;
     // "Anterior" reinicia la canción si ya lleva más de 3 s, como en cualquier reproductor.
     if (c == Cmd::Prev && cur_ && cur_->played > 3 * kRate) {
@@ -254,7 +345,7 @@ bool Engine::produce() {
         if (left <= std::min(size_t(crossfade_frames_), total / 2)) {
             list_.next();
             auto d = open_current(1);
-            if (!d) { cur_.reset(); return false; }
+            if (!d) { cur_.reset(); std::lock_guard l(mu_); status_.has_track = false; return false; }
             begin(std::move(d));
         }
     }
@@ -310,23 +401,31 @@ void Engine::run() {
         {
             std::unique_lock l(mu_);
             auto ready = [&] { return quit_ || !queue_.empty(); };
+            const bool stuck = playing_ && !cur_ && list_.size(); // unidad desconectada, archivos movidos...
             if (!ready()) {
                 if (playing_ && cur_) cv_.wait_for(l, std::chrono::milliseconds(open_device_ ? 40 : 1));
-                else if (device_) cv_.wait_for(l, std::chrono::seconds(1));
-                else cv_.wait(l, [&] { return ready() || (playing_ && cur_); });
+                else if (device_ || stuck) cv_.wait_for(l, std::chrono::seconds(1));
+                else cv_.wait(l, [&] { return ready() || (playing_ && (cur_ || list_.size())); });
             }
             if (quit_) break;
             if (!queue_.empty()) { job = std::move(queue_.front()); queue_.pop_front(); }
         }
         try {
             if (job) job();
+            if (playing_ && !cur_ && list_.size() && clock_type::now() >= reopen_at_) {
+                reopen_at_ = clock_type::now() + std::chrono::seconds(3);
+                begin(open_current(1));
+            }
             if (playing_ || ring_.readable() == 0)
                 while (!quit_ && produce()) {}
             update_device();
         } catch (const std::exception& e) {
             cur_.reset();
             out_deck_.reset();
+            list_.next(); // la canción que ha fallado no se reintenta de inmediato
+            reopen_at_ = clock_type::now() + std::chrono::seconds(3);
             std::lock_guard l(mu_);
+            status_.scanning = false;
             status_.error = e.what();
         }
     }

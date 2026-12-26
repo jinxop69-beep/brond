@@ -12,4 +12,7 @@ std::string latin1_to_utf8(std::string_view s);
 std::string utf16_to_utf8(std::string_view bytes, bool big_endian);
 std::filesystem::path path_from_utf8(std::string_view s);
 std::string path_to_utf8(const std::filesystem::path& p);
+// Sustituye to por from de una vez. Reintenta hasta medio segundo si otro programa tiene abierto el destino.
+// Si no lo consigue, borra from y conserva to. No llamar desde el hilo del juego.
+bool replace_file(const std::filesystem::path& from, const std::filesystem::path& to);
 } // namespace va

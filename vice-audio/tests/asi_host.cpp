@@ -30,6 +30,7 @@ static void tap(BYTE vk) {
     i.ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(1, &i, sizeof i); run(64);
 }
+static bool exists(const std::wstring& f) { return GetFileAttributesW(f.c_str()) != INVALID_FILE_ATTRIBUTES; }
 static HWND overlay() { return FindWindowW(L"ViceAudioOverlay", nullptr); }
 
 int wmain(int argc, wchar_t** argv) {
@@ -40,6 +41,8 @@ int wmain(int argc, wchar_t** argv) {
     RegisterClassW(&c);
     HWND game = CreateWindowW(L"Juego", L"Juego", WS_POPUP | WS_VISIBLE, 0, 0, 1920, 1080, nullptr, nullptr, c.hInstance, nullptr);
     SetForegroundWindow(game);
+    std::wstring guard = argv[1];
+    guard = guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"ViceAudio\\arranque.tmp";
     for (int round = 0; round < 2; ++round) { // cargar, descargar y volver a cargar
         HMODULE m = LoadLibraryW(argv[1]);
         CHECK(m != nullptr);
@@ -55,6 +58,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         CHECK(init(&w.api, &info) == VISE_OK);
         CHECK(info.abi_major == 1 && info.name.len == 10);
+        CHECK(exists(guard));
         CHECK(!overlay()); // la ventana no existe hasta que hace falta
         run(400);
         if (round == 0) {
@@ -69,9 +73,14 @@ int wmain(int argc, wchar_t** argv) {
             const LONG ex = o ? GetWindowLongW(o, GWL_EXSTYLE) : 0;
             CHECK((ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST)) == (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST));
             CHECK(GetForegroundWindow() == game);
+            tap(VK_NEXT); // página Listas
+            tap(VK_DOWN);
+            run(500);
             tap(VK_BACK);
             run(800);
             CHECK(!IsWindowVisible(overlay()));
+            DWORD_PTR ignored = 0; // oculta debe seguir atendiendo a Windows; en 0.1.0 no lo hacía
+            CHECK(overlay() && SendMessageTimeoutW(overlay(), WM_NULL, 0, 0, SMTO_BLOCK, 1000, &ignored));
             std::puts("marca: dentro"); std::fflush(stdout);
             run(2500);
             w.in_vehicle = false; w.car[0] = 6; // el coche queda a la derecha
@@ -79,12 +88,14 @@ int wmain(int argc, wchar_t** argv) {
             w.door_fl = 1;
             run(2000);
             w.car[0] = 100;
-            run(1500);
+            run(4500);
+            CHECK(!overlay()); // a los 10 s sin uso se destruye
         }
         const auto a = std::chrono::steady_clock::now();
         stop(&w.api);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
         std::printf("cierre: %.0f ms\n", ms);
+        CHECK(!exists(guard));
         CHECK(ms < 3000 && !w.tick && !overlay());
         CHECK(FreeLibrary(m));
     }

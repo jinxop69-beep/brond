@@ -1,13 +1,14 @@
 <#
-Vice Audio: instalar, desinstalar o comprobar.
+Vice Audio: instalar, desinstalar, restaurar la configuracion o comprobar.
 No descarga nada, no pide permisos de administrador, no toca archivos del juego ni partidas.
-  -Accion Instalar | Desinstalar | Comprobar
+  -Accion Instalar | Desinstalar | Restaurar | Comprobar
+                   Restaurar deshace el cambio de vise.ini y devuelve los ajustes de Vice Audio a su valor inicial
   -Bin "ruta"      carpeta donde esta vise_core.dll (la carpeta bin de LMB)
   -AjustarVise     pone frame_gen_compat = safe en vise.ini (con copia; se revierte al desinstalar)
   -BorrarMusica    al desinstalar, borra tambien la carpeta de musica
 #>
 param(
-    [ValidateSet('Instalar', 'Desinstalar', 'Comprobar')][string]$Accion = 'Instalar',
+    [ValidateSet('Instalar', 'Desinstalar', 'Restaurar', 'Comprobar')][string]$Accion = 'Instalar',
     [string]$Bin = '',
     [switch]$AjustarVise,
     [switch]$BorrarMusica,
@@ -15,6 +16,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
+$Version = '0.2.0'
 
 function Fallo([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
@@ -89,8 +91,25 @@ function Poner-Clave([string[]]$lineas, [string]$clave, $valor) {
     return , $r.ToArray()
 }
 
-function Leer-Lineas([string]$f) { return , [IO.File]::ReadAllLines($f) }
-function Escribir-Lineas([string]$f, [string[]]$l) { [IO.File]::WriteAllLines($f, $l, (New-Object Text.UTF8Encoding($false))) }
+# Latin-1 conserva cada byte tal cual: vise.ini puede estar en UTF-8 o en ANSI.
+$Bytes = [Text.Encoding]::GetEncoding(28591)
+function Leer-Lineas([string]$f) { return , @([IO.File]::ReadAllText($f, $Bytes) -split "`r?`n") }
+# Escribe en un temporal y sustituye: un corte de luz no deja el archivo a medias.
+function Escribir-Texto([string]$f, [string]$t, $enc) {
+    $tmp = "$f.va-tmp"
+    [IO.File]::WriteAllText($tmp, $t, $enc)
+    Move-Item -LiteralPath $tmp -Destination $f -Force
+}
+function Escribir-Lineas([string]$f, [string[]]$l) {
+    $fin = "`r`n"
+    if ((Test-Path -LiteralPath $f) -and -not [IO.File]::ReadAllText($f, $Bytes).Contains("`r`n")) { $fin = "`n" }
+    Escribir-Texto $f ($l -join $fin) $Bytes
+}
+function Campo($o, [string]$n) { if ($o -and $o.PSObject.Properties[$n]) { return $o.$n } return $null }
+function Leer-Registro {
+    if (-not (Test-Path -LiteralPath $registro)) { return $null }
+    try { return [IO.File]::ReadAllText($registro) | ConvertFrom-Json } catch { Write-Host '[!]  instalacion.json esta danado; se ignora'; return $null }
+}
 function Huella([string]$f) { return (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
 
 $destino = Buscar-Bin
@@ -103,13 +122,50 @@ if (Test-Path -LiteralPath $ini) {
 $asi = Join-Path $plugins 'ViceAudio.asi'
 $datos = Join-Path $plugins 'ViceAudio'
 $registro = Join-Path $datos 'instalacion.json'
+$respaldo = Join-Path $datos 'respaldo'
+$copiaIni = "$ini.vice-audio.bak"
+$propios = 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'Restaurar.cmd', 'Comprobar.cmd', 'LICENCIAS.txt'
+
+function Otros-Mods {
+    if (-not (Test-Path -LiteralPath $plugins)) { return @() }
+    return @(Get-ChildItem -LiteralPath $plugins -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^(spotify_radio|gta6-fm|gta6-custom-radio|viceradio)[^\\]*\.(asi|dll)$' } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+}
+
+# Deshace el cambio en vise.ini. Si nadie mas lo ha tocado, vuelve byte a byte a la copia.
+function Revertir-Vise($previo) {
+    $v = Campo $previo 'viseIni'
+    if ($v -and (Test-Path -LiteralPath $ini)) {
+        $huella = Campo $v 'huella'
+        if ($huella -and (Huella $ini) -eq $huella -and ($v.creado -or (Test-Path -LiteralPath $copiaIni))) {
+            if ($v.creado) { Remove-Item -LiteralPath $ini -Force } else { Copy-Item -LiteralPath $copiaIni -Destination $ini -Force }
+            Write-Host 'vise.ini: restaurado exactamente como estaba'
+        } else {
+            $l = Leer-Lineas $ini
+            if ((Leer-Clave $l $v.clave) -eq $v.puesto) { # solo si nadie ha cambiado despues esa clave
+                $n = Poner-Clave $l $v.clave $v.antes
+                if ($v.creado -and (($n | Where-Object { $_.Trim() }) -join '') -eq '[vise]') { Remove-Item -LiteralPath $ini -Force }
+                else { Escribir-Lineas $ini $n }
+                Write-Host 'vise.ini: valor anterior restaurado; se conservan tus otros cambios'
+            } else { Write-Host 'vise.ini: esa clave la ha cambiado otro programa; no se toca' }
+        }
+    }
+    if (Test-Path -LiteralPath $copiaIni) { Remove-Item -LiteralPath $copiaIni -Force }
+}
 
 function Informe {
     Write-Host "Carpeta: $destino"
     $exe = @(Get-ChildItem -LiteralPath $destino -Filter 'larp*.exe' -File -ErrorAction SilentlyContinue)
     if ($exe.Count) { Write-Host "[ok] LMB: $(($exe | ForEach-Object { $_.Name }) -join ', ')" } else { Write-Host '[?]  No veo larp.exe aqui; comprueba que es la carpeta bin de LMB' }
     if (Test-Path -LiteralPath (Join-Path $destino 'xinput1_4.dll')) { Write-Host '[ok] Cargador de VISE (xinput1_4.dll)' } else { Write-Host '[!]  Falta xinput1_4.dll: VISE no se cargara' }
-    if (Test-Path -LiteralPath $asi) { Write-Host '[ok] ViceAudio.asi instalado' } else { Write-Host '[ ]  ViceAudio.asi no instalado' }
+    if (Test-Path -LiteralPath $asi) {
+        $reg = Leer-Registro
+        $ver = Campo $reg 'version'; if (-not $ver) { $ver = 'anterior a 0.2.0' }
+        if (-not $reg) { Write-Host '[?]  ViceAudio.asi instalado a mano, sin registro' }
+        elseif ((Campo $reg 'asi') -eq (Huella $asi)) { Write-Host "[ok] ViceAudio.asi $ver, integro" }
+        else { Write-Host '[!]  ViceAudio.asi no coincide con el que se instalo: vuelve a instalar' }
+    } else { Write-Host '[ ]  ViceAudio.asi no instalado' }
+    foreach ($o in (Otros-Mods)) { Write-Host "[!]  Otro mod de radio: $o. Usa solo uno a la vez" }
     $xe = Join-Path (Join-Path $destino 'bin') 'xess'
     if (-not (Test-Path -LiteralPath $xe)) { $xe = Join-Path $destino 'xess' }
     foreach ($d in 'libxess_fg.dll', 'libxell.dll') {
@@ -128,71 +184,111 @@ Comprobar-Cerrado $destino
 if ($Accion -eq 'Instalar') {
     $sumas = Join-Path $PSScriptRoot 'SHA256SUMS.txt'
     if (-not (Test-Path -LiteralPath $sumas)) { Fallo 'Falta SHA256SUMS.txt; vuelve a extraer el paquete completo.' }
+    $vistos = @{}
     foreach ($l in (Leer-Lineas $sumas)) {
-        if ($l -match '^([0-9a-f]{64})\s+(.+)$') {
+        if ($l -match '^([0-9a-f]{64})\s+(.+?)\s*$') {
             $esperada = $Matches[1]; $nombre = $Matches[2]
             $f = Join-Path $PSScriptRoot $nombre
             if (-not (Test-Path -LiteralPath $f)) { Fallo "Falta $nombre en el paquete." }
             if ((Huella $f) -ne $esperada) { Fallo "$nombre esta danado o modificado." }
+            $vistos[$nombre] = $esperada
         }
     }
-    $previo = $null
-    if (Test-Path -LiteralPath $registro) { $previo = [IO.File]::ReadAllText($registro) | ConvertFrom-Json }
+    foreach ($f in @('ViceAudio.asi') + $propios) { if (-not $vistos.ContainsKey($f)) { Fallo "SHA256SUMS.txt no incluye $f; el paquete no es fiable." } }
+
+    $previo = Leer-Registro
     if (-not $AjustarVise -and -not $SinPreguntas) {
         $actual = $null
         if (Test-Path -LiteralPath $ini) { $actual = Leer-Clave (Leer-Lineas $ini) 'frame_gen_compat' }
         if ($actual -ne 'safe') { $AjustarVise = (Read-Host 'Para conservar XeSS Frame Generation conviene frame_gen_compat = safe en vise.ini (se guarda copia y se revierte al desinstalar). Cambiarlo? (S/n)') -notmatch '^[nN]' }
     }
-    $cambio = $null
-    if ($previo -and $previo.viseIni) { $cambio = $previo.viseIni }
-    New-Item -ItemType Directory -Force -Path $plugins, $datos, (Join-Path $datos 'music') | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ViceAudio.asi') -Destination $asi -Force
-    foreach ($f in 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'LICENCIAS.txt') { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination (Join-Path $datos $f) -Force }
-    if ($AjustarVise) {
-        $l = @()
-        if (Test-Path -LiteralPath $ini) {
-            $l = Leer-Lineas $ini
-            $copia = "$ini.vice-audio.bak"
-            if (-not (Test-Path -LiteralPath $copia)) { Copy-Item -LiteralPath $ini -Destination $copia }
-        }
-        $antes = Leer-Clave $l 'frame_gen_compat'
-        if ($antes -ne 'safe') {
-            if (-not $cambio) { $cambio = [pscustomobject]@{ clave = 'frame_gen_compat'; antes = $antes; puesto = 'safe'; creado = -not (Test-Path -LiteralPath $ini) } }
-            Escribir-Lineas $ini (Poner-Clave $l 'frame_gen_compat' 'safe')
-        }
+    $cambio = Campo $previo 'viseIni'
+
+    # Todo lo que se va a sustituir se guarda antes. Si algo falla, se deshace.
+    $habiaDatos = Test-Path -LiteralPath $datos
+    $habiaPlugins = Test-Path -LiteralPath $plugins
+    $guardado = @{}
+    foreach ($f in @($asi, $ini, $registro) + @($propios | ForEach-Object { Join-Path $datos $_ })) {
+        if (Test-Path -LiteralPath $f) { $guardado[$f] = [IO.File]::ReadAllBytes($f) } else { $guardado[$f] = $null }
     }
-    $j = [pscustomobject]@{ producto = 'Vice Audio'; asi = (Huella $asi); viseIni = $cambio } | ConvertTo-Json
-    [IO.File]::WriteAllText($registro, $j, (New-Object Text.UTF8Encoding($false)))
+    $habiaCopia = Test-Path -LiteralPath $copiaIni
+    try {
+        New-Item -ItemType Directory -Force -Path $plugins, $datos, (Join-Path $datos 'music') | Out-Null
+        if (Test-Path -LiteralPath $asi) { # la version anterior queda a mano
+            New-Item -ItemType Directory -Force -Path $respaldo | Out-Null
+            Copy-Item -LiteralPath $asi -Destination (Join-Path $respaldo 'ViceAudio.asi.anterior') -Force
+            $conf = Join-Path $datos 'vice-audio.ini'
+            if (Test-Path -LiteralPath $conf) { Copy-Item -LiteralPath $conf -Destination (Join-Path $respaldo 'vice-audio.ini.anterior') -Force }
+        }
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ViceAudio.asi') -Destination $asi -Force
+        foreach ($f in $propios) {
+            $o = Join-Path $PSScriptRoot $f; $d = Join-Path $datos $f
+            if ($o -ne $d) { Copy-Item -LiteralPath $o -Destination $d -Force }
+        }
+        if ((Huella $asi) -ne $vistos['ViceAudio.asi']) { throw 'La copia de ViceAudio.asi no coincide con el original.' }
+        if ($AjustarVise) {
+            $existe = Test-Path -LiteralPath $ini
+            $l = @()
+            if ($existe) { $l = Leer-Lineas $ini }
+            $antes = Leer-Clave $l 'frame_gen_compat'
+            if ($antes -ne 'safe') {
+                if ($existe -and -not $cambio) { Copy-Item -LiteralPath $ini -Destination $copiaIni -Force }
+                Escribir-Lineas $ini (Poner-Clave $l 'frame_gen_compat' 'safe')
+                if ($cambio) { $cambio = [pscustomobject]@{ clave = $cambio.clave; antes = $cambio.antes; puesto = 'safe'; creado = $cambio.creado; huella = '' } }
+                else { $cambio = [pscustomobject]@{ clave = 'frame_gen_compat'; antes = $antes; puesto = 'safe'; creado = -not $existe; huella = (Huella $ini) } }
+            }
+        }
+        $j = [pscustomobject]@{ producto = 'Vice Audio'; version = $Version; asi = (Huella $asi); viseIni = $cambio } | ConvertTo-Json
+        Escribir-Texto $registro $j (New-Object Text.UTF8Encoding($false))
+        if ($env:VICE_AUDIO_PRUEBA_FALLO) { throw 'Fallo provocado por las pruebas.' }
+    } catch {
+        $motivo = $_.Exception.Message
+        foreach ($f in $guardado.Keys) {
+            try {
+                if ($null -ne $guardado[$f]) { [IO.File]::WriteAllBytes($f, $guardado[$f]) }
+                elseif (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force }
+            } catch { Write-Host "No se pudo devolver $f a su estado: $($_.Exception.Message)" }
+        }
+        if (-not $habiaCopia -and (Test-Path -LiteralPath $copiaIni)) { Remove-Item -LiteralPath $copiaIni -Force }
+        if (-not $habiaDatos -and (Test-Path -LiteralPath $datos)) { Remove-Item -LiteralPath $datos -Recurse -Force } # recien creada: solo contiene lo nuestro
+        if (-not $habiaPlugins -and (Test-Path -LiteralPath $plugins) -and @(Get-ChildItem -LiteralPath $plugins -Force).Count -eq 0) { Remove-Item -LiteralPath $plugins -Force }
+        Fallo "$motivo Se ha dejado todo como estaba."
+    }
     Informe
     Write-Host ''
-    Write-Host "Listo. Copia tu musica (MP3, FLAC, WAV, OGG) en: $(Join-Path $datos 'music')" -ForegroundColor Green
+    Write-Host "Listo: Vice Audio $Version. Copia tu musica (MP3, FLAC, WAV, OGG) en: $(Join-Path $datos 'music')" -ForegroundColor Green
+    exit 0
+}
+
+if ($Accion -eq 'Restaurar') {
+    $previo = Leer-Registro
+    if (-not $previo) { Fallo 'Vice Audio no esta instalado aqui.' }
+    Revertir-Vise $previo
+    $j = [pscustomobject]@{ producto = 'Vice Audio'; version = (Campo $previo 'version'); asi = (Campo $previo 'asi'); viseIni = $null } | ConvertTo-Json
+    Escribir-Texto $registro $j (New-Object Text.UTF8Encoding($false))
+    $conf = Join-Path $datos 'vice-audio.ini'
+    if (Test-Path -LiteralPath $conf) {
+        New-Item -ItemType Directory -Force -Path $respaldo | Out-Null
+        Move-Item -LiteralPath $conf -Destination (Join-Path $respaldo 'vice-audio.ini.anterior') -Force
+        Write-Host 'Ajustes de Vice Audio: valores iniciales la proxima vez (copia en la carpeta respaldo)'
+    }
+    Write-Host 'Configuracion restaurada. El mod sigue instalado.' -ForegroundColor Green
     exit 0
 }
 
 # Desinstalar
-if (Test-Path -LiteralPath $registro) {
-    $previo = [IO.File]::ReadAllText($registro) | ConvertFrom-Json
-    if ($previo.viseIni -and (Test-Path -LiteralPath $ini)) {
-        $l = Leer-Lineas $ini
-        if ((Leer-Clave $l $previo.viseIni.clave) -eq $previo.viseIni.puesto) { # solo si nadie lo ha cambiado despues
-            $n = Poner-Clave $l $previo.viseIni.clave $previo.viseIni.antes
-            if ($previo.viseIni.creado -and (($n | Where-Object { $_.Trim() }) -join '') -eq '[vise]') { Remove-Item -LiteralPath $ini -Force }
-            else { Escribir-Lineas $ini $n }
-            Write-Host 'vise.ini: valor anterior restaurado'
-        }
-    }
-    if (Test-Path -LiteralPath "$ini.vice-audio.bak") { Remove-Item -LiteralPath "$ini.vice-audio.bak" -Force }
-}
+Revertir-Vise (Leer-Registro)
 if (Test-Path -LiteralPath $asi) { Remove-Item -LiteralPath $asi -Force; Write-Host 'Borrado ViceAudio.asi' }
 if (Test-Path -LiteralPath $datos) {
-    foreach ($f in 'vice-audio.ini', 'vice-audio.ini.tmp', 'instalacion.json', 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'LICENCIAS.txt') {
+    foreach ($f in @('vice-audio.ini', 'vice-audio.ini.tmp', 'arranque.tmp', 'instalacion.json', 'instalacion.json.va-tmp', 'respaldo\ViceAudio.asi.anterior', 'respaldo\vice-audio.ini.anterior') + $propios) {
         $r = Join-Path $datos $f
         if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Force }
     }
+    if ((Test-Path -LiteralPath $respaldo) -and @(Get-ChildItem -LiteralPath $respaldo -Force).Count -eq 0) { Remove-Item -LiteralPath $respaldo -Force }
     $musica = Join-Path $datos 'music'
     if (Test-Path -LiteralPath $musica) {
         $tiene = @(Get-ChildItem -LiteralPath $musica -Force).Count -gt 0
-        if ($tiene -and -not $BorrarMusica -and -not $SinPreguntas) { $BorrarMusica = (Read-Host "Borrar tambien tu musica de '$musica'? (s/N)") -match '^[sS]' }
+        if ($tiene -and -not $BorrarMusica -and -not $SinPreguntas) { $BorrarMusica = (Read-Host "Borrar tambien tu musica y tus listas de '$musica'? (s/N)") -match '^[sS]' }
         if (-not $tiene -or $BorrarMusica) { Remove-Item -LiteralPath $musica -Recurse -Force }
         else { Write-Host "Tu musica se conserva en: $musica" }
     }

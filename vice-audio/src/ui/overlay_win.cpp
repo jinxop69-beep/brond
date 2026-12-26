@@ -2,6 +2,7 @@
 #include "ui/scene.h"
 #include <atomic>
 #include <chrono>
+#include <stdexcept>
 #include <thread>
 #include <windows.h>
 #include <objidl.h>
@@ -89,7 +90,7 @@ struct GdiplusSession {
 struct Overlay::Impl {
     std::function<View()> source;
     HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    std::atomic<bool> quit{false}, busy{false};
+    std::atomic<bool> quit{false}, busy{false}, failed{false};
     std::thread thread;
 
     HWND hwnd = nullptr;
@@ -99,6 +100,8 @@ struct Overlay::Impl {
     int bw = 0, bh = 0;
     void* bits = nullptr;
     bool visible = false;
+    Scene drawn;
+    POINT drawn_at{};
 
     void free_bitmap() {
         if (dc && old) SelectObject(dc, old);
@@ -125,7 +128,12 @@ struct Overlay::Impl {
     void hide() {
         if (visible) ShowWindow(hwnd, SW_HIDE);
         visible = false;
+        drawn = {};
         free_bitmap();
+    }
+    void destroy_window() {
+        if (hwnd) DestroyWindow(hwnd);
+        hwnd = nullptr;
     }
     static HWND game_window() {
         const HWND f = GetForegroundWindow();
@@ -134,6 +142,7 @@ struct Overlay::Impl {
         return pid == GetCurrentProcessId() ? f : nullptr;
     }
     void present(const Scene& s, POINT origin) {
+        if (visible && s == drawn && origin.x == drawn_at.x && origin.y == drawn_at.y) return; // nada nuevo que enseñar
         if (!surface(s.w, s.h)) return;
         {
             Gdiplus::Bitmap target(bw, bh, bw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
@@ -147,6 +156,8 @@ struct Overlay::Impl {
         // LMB se pone en primer plano él mismo: hay que reafirmar el orden.
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (visible ? 0 : SWP_SHOWWINDOW));
         visible = true;
+        drawn = s;
+        drawn_at = origin;
     }
 
     void run() {
@@ -165,11 +176,21 @@ struct Overlay::Impl {
         std::unique_ptr<GdiplusSession> gdi;
         using clk = std::chrono::steady_clock;
         const auto t0 = clk::now();
-        float appear = 0;
+        float appear = 0, cursor = -1;
+        int tab = -1;
         View last;
         double last_t = 0, last_draw = -1;
         while (!quit) {
-            if (!busy) WaitForSingleObject(event, INFINITE); // reposo total: ni ventana ni temporizador
+            if (!busy && !hwnd) {
+                WaitForSingleObject(event, INFINITE); // reposo total: ni ventana ni temporizador
+                last_t = std::chrono::duration<double>(clk::now() - t0).count() - 0.016;
+            } else if (!busy) {
+                // Con la ventana creada hay que atender sus mensajes: si no, los avisos generales
+                // de Windows se quedarían esperándola. A los 10 s sin uso se destruye.
+                const DWORD r = MsgWaitForMultipleObjects(1, &event, FALSE, 10000, QS_ALLINPUT);
+                if (r == WAIT_TIMEOUT) { destroy_window(); gdi.reset(); continue; }
+                last_t = std::chrono::duration<double>(clk::now() - t0).count() - 0.016;
+            }
             else MsgWaitForMultipleObjects(1, &event, FALSE, 33, QS_ALLINPUT);
             if (quit) break;
             MSG m;
@@ -184,6 +205,10 @@ struct Overlay::Impl {
             const float speed = last.animations ? dt / 0.18f : 1.0f;
             appear = clamp01(appear + (show ? speed : -speed));
             busy = show || appear > 0;
+            const float want = float(last.selected);
+            if (tab != last.tab || cursor < 0 || !last.animations || appear <= 0) cursor = want;
+            else cursor = std::fabs(want - cursor) < 0.01f ? want : cursor + (want - cursor) * std::min(1.0f, dt * 18);
+            tab = last.tab;
             const HWND game = game_window();
             if (!busy || !game) { hide(); continue; }
             if (!hwnd) { // se crea la primera vez que hace falta
@@ -194,26 +219,28 @@ struct Overlay::Impl {
                                        wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, self, nullptr);
                 if (!hwnd) break;
             }
-            // 30 fps durante la entrada, 12 fps con el menú quieto.
-            if (appear >= 1 && show && t - last_draw < 0.08) continue;
+            // 30 fps mientras algo se mueve, 12 fps con el menú quieto.
+            if (appear >= 1 && show && cursor == want && t - last_draw < 0.08) continue;
             RECT rc{};
             POINT origin{0, 0};
             GetClientRect(game, &rc);
             ClientToScreen(game, &origin);
-            const Scene s = build_scene(last, rc.right, rc.bottom, t, appear);
+            const Scene s = build_scene(last, rc.right, rc.bottom, t, appear, cursor);
             if (s.w > 0 && s.h > 0) present(s, origin);
             last_draw = t;
         }
         free_bitmap();
-        if (hwnd) DestroyWindow(hwnd);
+        destroy_window();
         UnregisterClassW(wc.lpszClassName, self);
     }
 };
 
 Overlay::Overlay(std::function<View()> source) : p_(std::make_unique<Impl>()) {
+    if (!p_->event) throw std::runtime_error("No se pudo crear la ventana de Vice Audio");
     p_->source = std::move(source);
     p_->thread = std::thread([i = p_.get()] {
         try { i->run(); } catch (...) {} // un fallo de dibujo nunca llega al juego
+        i->failed = !i->quit;
     });
 }
 
@@ -223,6 +250,8 @@ Overlay::~Overlay() {
     p_->thread.join();
     CloseHandle(p_->event);
 }
+
+bool Overlay::failed() const { return p_->failed; }
 
 void Overlay::wake() { if (!p_->busy) SetEvent(p_->event); }
 

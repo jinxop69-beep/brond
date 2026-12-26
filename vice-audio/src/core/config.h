@@ -16,7 +16,11 @@ struct Config {
     std::string music_dir; // vacío: <datos>/music
     ExitMode exit_mode = ExitMode::World;
     bool spotify_enabled = true;
-    // Experimental: ocupa un hueco de la rueda mediante la API gameui de VISE.
+    std::string playlist; // vacío: toda la música
+    MissionMode missions = MissionMode::Auto;
+    // Emisora original que enciende Vice Audio al sintonizarla en la rueda. 0 = ninguna. No la modifica.
+    uint32_t wheel_carrier = 0;
+    // Experimental: VISE sustituye un hueco de la rueda hasta reiniciar el juego.
     bool wheel_station = false;
 
     // [spatial]
@@ -35,6 +39,7 @@ struct Config {
     float ui_scale = 1.0f;
     float ui_opacity = 0.86f;
     bool ui_animations = true;
+    float ui_auto_hide = 12; // segundos sin tocar nada; 0 = no se cierra solo
 
     // [input] códigos de tecla virtual de Windows; 0 = sin asignar
     int key_menu = 0x75;   // F6

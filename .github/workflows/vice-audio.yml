@@ -5,6 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        modo: [VA_SANITIZE, VA_TSAN]
+    defaults:
+      run:
+        working-directory: vice-audio
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd third_party && sha256sum --check SHA256SUMS.txt
+      - run: cmake -S . -B build -D${{ matrix.modo }}=ON
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - if: matrix.modo == 'VA_SANITIZE'
+        run: |
+          for e in ogg flac mp3; do build/va_fuzz tests/fixtures/tone.$e $e $RANDOM /tmp 20 & p+=($!); done
+          for i in "${p[@]}"; do wait $i; done
+        env:
+          ASAN_OPTIONS: allocator_may_return_null=1:max_allocation_size_mb=1024
   windows:
     runs-on: windows-latest
     timeout-minutes: 20

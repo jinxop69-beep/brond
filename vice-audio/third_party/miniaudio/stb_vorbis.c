@@ -791,6 +791,7 @@ struct stb_vorbis
    unsigned int setup_memory_required;
    unsigned int temp_memory_required;
    unsigned int setup_temp_memory_required;
+   void *temp_live[8]; // VICE AUDIO: reservas temporales sin liberar
 
    char *vendor;
    int comment_list_length;
@@ -947,8 +948,10 @@ static void *make_block_array(void *mem, int count, int size)
    return p;
 }
 
-static void *setup_malloc(vorb *f, int sz)
+static void *setup_malloc(vorb *f, size_t want) // VICE AUDIO: size_t, un int truncaba productos enormes
 {
+   int sz = (int) want;
+   if (want > ((size_t) 1 << 28)) return NULL; // VICE AUDIO: tamano desbordado o absurdo
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer) {
@@ -957,7 +960,7 @@ static void *setup_malloc(vorb *f, int sz)
       f->setup_offset += sz;
       return p;
    }
-   return sz ? malloc(sz) : NULL;
+   return sz ? calloc(1, sz) : NULL; // VICE AUDIO: a cero, vorbis_deinit recorre lo que quede a medias
 }
 
 static void setup_free(vorb *f, void *p)
@@ -966,15 +969,29 @@ static void setup_free(vorb *f, void *p)
    free(p);
 }
 
-static void *setup_temp_malloc(vorb *f, int sz)
+// VICE AUDIO: reservas temporales pendientes; vorbis_deinit libera las que deje un error a medias.
+static void setup_temp_forget(vorb *f, void *p)
 {
+   int i;
+   for (i=0; i < 8; ++i)
+      if (f->temp_live[i] == p) { f->temp_live[i] = NULL; return; }
+}
+
+static void *setup_temp_malloc(vorb *f, size_t want)
+{
+   int i, sz = (int) want;
+   void *p;
+   if (want > ((size_t) 1 << 28)) return NULL;
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    if (f->alloc.alloc_buffer) {
       if (f->temp_offset - sz < f->setup_offset) return NULL;
       f->temp_offset -= sz;
       return (char *) f->alloc.alloc_buffer + f->temp_offset;
    }
-   return malloc(sz);
+   p = sz ? calloc(1, sz) : NULL;
+   for (i=0; p && i < 8; ++i)
+      if (!f->temp_live[i]) { f->temp_live[i] = p; break; }
+   return p;
 }
 
 static void setup_temp_free(vorb *f, void *p, int sz)
@@ -983,6 +1000,7 @@ static void setup_temp_free(vorb *f, void *p, int sz)
       f->temp_offset += (sz+7)&~7;
       return;
    }
+   setup_temp_forget(f, p);
    free(p);
 }
 
@@ -3648,38 +3666,10 @@ static int start_decoder(vorb *f)
    if (get8_packet(f) != VORBIS_packet_comment)            return error(f, VORBIS_invalid_setup);
    for (i=0; i < 6; ++i) header[i] = get8_packet(f);
    if (!vorbis_validate(header))                    return error(f, VORBIS_invalid_setup);
-   //file vendor
-   len = get32_packet(f);
-   f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
-   if (f->vendor == NULL)                           return error(f, VORBIS_outofmem);
-   for(i=0; i < len; ++i) {
-      f->vendor[i] = get8_packet(f);
-   }
-   f->vendor[len] = (char)'\0';
-   //user comments
-   f->comment_list_length = get32_packet(f);
+   // VICE AUDIO: el mod lee las etiquetas por su cuenta. No se reservan ni guardan aqui.
+   f->vendor = NULL;
    f->comment_list = NULL;
-   if (f->comment_list_length > 0)
-   {
-      f->comment_list = (char**) setup_malloc(f, sizeof(char*) * (f->comment_list_length));
-      if (f->comment_list == NULL)                  return error(f, VORBIS_outofmem);
-   }
-
-   for(i=0; i < f->comment_list_length; ++i) {
-      len = get32_packet(f);
-      f->comment_list[i] = (char*)setup_malloc(f, sizeof(char) * (len+1));
-      if (f->comment_list[i] == NULL)               return error(f, VORBIS_outofmem);
-
-      for(j=0; j < len; ++j) {
-         f->comment_list[i][j] = get8_packet(f);
-      }
-      f->comment_list[i][len] = (char)'\0';
-   }
-
-   // framing_flag
-   x = get8_packet(f);
-   if (!(x & 1))                                    return error(f, VORBIS_invalid_setup);
-
+   f->comment_list_length = 0;
 
    skip(f, f->bytes_in_seg);
    f->bytes_in_seg = 0;
@@ -3808,6 +3798,7 @@ static int start_decoder(vorb *f)
             if (!c->codeword_lengths)           return error(f, VORBIS_outofmem);
             c->codewords = (uint32 *) setup_temp_malloc(f, sizeof(*c->codewords) * c->sorted_entries);
             if (!c->codewords)                  return error(f, VORBIS_outofmem);
+            setup_temp_forget(f, c->codewords); // ya la libera el libro
             values = (uint32 *) setup_temp_malloc(f, sizeof(*values) * c->sorted_entries);
             if (!values)                        return error(f, VORBIS_outofmem);
          }
@@ -3857,6 +3848,7 @@ static int start_decoder(vorb *f)
             if (values < 0) return error(f, VORBIS_invalid_setup);
             c->lookup_values = (uint32) values;
          } else {
+            if ((double) c->entries * c->dimensions > (1 << 26)) return error(f, VORBIS_invalid_setup); // VICE AUDIO: desbordaba
             c->lookup_values = c->entries * c->dimensions;
          }
          if (c->lookup_values == 0) return error(f, VORBIS_invalid_setup);
@@ -4209,6 +4201,8 @@ static void vorbis_deinit(stb_vorbis *p)
 {
    int i,j;
 
+   for (i=0; i < 8; ++i)
+      setup_free(p, p->temp_live[i]);
    setup_free(p, p->vendor);
    for (i=0; i < p->comment_list_length; ++i) {
       setup_free(p, p->comment_list[i]);

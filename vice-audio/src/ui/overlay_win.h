@@ -13,6 +13,7 @@ public:
     explicit Overlay(std::function<View()> source);
     ~Overlay();
     void wake(); // llamar cuando haya algo que mostrar; barato
+    bool failed() const; // no se pudo crear la ventana
 private:
     struct Impl;
     std::unique_ptr<Impl> p_;

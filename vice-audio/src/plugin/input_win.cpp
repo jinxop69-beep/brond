@@ -16,7 +16,7 @@ LmbPage* lmb_page() {
     return at->magic == 0x5A524F58 && at->version == 1 ? at : nullptr;
 }
 
-enum : uint32_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kLB = 64 };
+enum : uint32_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kLB = 64, kRB = 128 };
 } // namespace
 
 InputReader::InputReader(const Config& c) : menu_(c.key_menu), toggle_(c.key_toggle), next_(c.key_next), prev_(c.key_prev), pad_on_(c.pad_enabled) {
@@ -49,7 +49,7 @@ uint32_t InputReader::pad() {
     if (LmbPage* p = lmb_page()) { // botones que LMB ya ha leído (formato GameInput)
         const auto b = uint32_t(p->buttons);
         r = (b & 0x40 ? kUp : 0) | (b & 0x80 ? kDown : 0) | (b & 0x100 ? kLeft : 0) | (b & 0x200 ? kRight : 0)
-            | (b & 0x4 ? kA : 0) | (b & 0x8 ? kB : 0) | (b & 0x400 ? kLB : 0);
+            | (b & 0x4 ? kA : 0) | (b & 0x8 ? kB : 0) | (b & 0x400 ? kLB : 0) | (b & 0x800 ? kRB : 0);
         return r;
     }
     if (!get_state_) return 0;
@@ -65,7 +65,7 @@ uint32_t InputReader::pad() {
     const WORD b = s.Gamepad.wButtons;
     return (b & XINPUT_GAMEPAD_DPAD_UP ? kUp : 0) | (b & XINPUT_GAMEPAD_DPAD_DOWN ? kDown : 0) | (b & XINPUT_GAMEPAD_DPAD_LEFT ? kLeft : 0)
         | (b & XINPUT_GAMEPAD_DPAD_RIGHT ? kRight : 0) | (b & XINPUT_GAMEPAD_A ? kA : 0) | (b & XINPUT_GAMEPAD_B ? kB : 0)
-        | (b & XINPUT_GAMEPAD_LEFT_SHOULDER ? kLB : 0);
+        | (b & XINPUT_GAMEPAD_LEFT_SHOULDER ? kLB : 0) | (b & XINPUT_GAMEPAD_RIGHT_SHOULDER ? kRB : 0);
 }
 
 void InputReader::lmb_hold(bool open) {
@@ -86,6 +86,7 @@ Input InputReader::poll(double now, bool open) {
     if (pid != GetCurrentProcessId()) {
         lmb_hold(false);
         pad_prev_ = 0xFFFFFFFF; // al volver, lo ya pulsado no cuenta como flanco
+        std::fill(std::begin(down_), std::end(down_), true);
         held_ = Nav::None;
         return in;
     }
@@ -101,12 +102,17 @@ Input InputReader::poll(double now, bool open) {
     if (open) waiting_release_ = true;
     else if (!p) waiting_release_ = false;
     lmb_hold(open || waiting_release_);
-    if (!open) { held_ = Nav::None; return in; }
-    if (in.menu) return in;
-
     static constexpr struct { int vk; uint32_t pad; Nav nav; } map[] = {
         {VK_UP, kUp, Nav::Up}, {VK_DOWN, kDown, Nav::Down}, {VK_LEFT, kLeft, Nav::Left},
-        {VK_RIGHT, kRight, Nav::Right}, {VK_RETURN, kA, Nav::Accept}, {VK_BACK, kB, Nav::Back}};
+        {VK_RIGHT, kRight, Nav::Right}, {VK_RETURN, kA, Nav::Accept}, {VK_BACK, kB, Nav::Back},
+        {VK_PRIOR, kLB, Nav::TabPrev}, {VK_NEXT, kRB, Nav::TabNext}};
+    if (!open) { // se siguen leyendo: si no, la primera pulsación al volver a abrir se perdería
+        for (const auto& m : map) key(m.vk);
+        held_ = Nav::None;
+        return in;
+    }
+    if (in.menu) return in;
+
     Nav cur = Nav::None;
     for (const auto& m : map) {
         const bool k = key(m.vk);
@@ -115,7 +121,7 @@ Input InputReader::poll(double now, bool open) {
     }
     if (in.nav != Nav::None) { held_ = in.nav; repeat_at_ = now + 0.40; }
     else if (cur == Nav::None || cur != held_) held_ = Nav::None;
-    else if (now >= repeat_at_ && held_ != Nav::Accept && held_ != Nav::Back) { in.nav = held_; repeat_at_ = now + 0.09; }
+    else if (now >= repeat_at_ && held_ != Nav::Accept && held_ != Nav::Back && held_ != Nav::TabPrev && held_ != Nav::TabNext) { in.nav = held_; repeat_at_ = now + 0.09; }
     return in;
 }
 

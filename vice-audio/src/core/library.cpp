@@ -1,8 +1,10 @@
 #include "core/library.h"
 #include "core/text.h"
 #include <cstring>
+#include <map>
 #include <fstream>
 #include <numeric>
+#include <unordered_map>
 
 namespace va {
 namespace fs = std::filesystem;
@@ -237,6 +239,167 @@ std::vector<Track> scan_library(const fs::path& dir, const std::atomic<bool>& ca
     } catch (...) {
     }
     return out;
+}
+
+// Clave para comparar rutas: normalizada y, en Windows, sin distinguir mayúsculas ASCII.
+static std::string path_key(const fs::path& p) {
+    std::string s = path_to_utf8(p.lexically_normal());
+    std::replace(s.begin(), s.end(), '\\', '/');
+#ifdef _WIN32
+    s = lower_ascii(s);
+#endif
+    return s;
+}
+
+constexpr size_t kMaxList = 4 << 20; // 4 MB: unas 40 000 canciones
+
+static std::vector<std::string> read_lines(const fs::path& file) {
+    std::error_code ec;
+    const auto size = fs::file_size(file, ec);
+    std::vector<std::string> out;
+    if (ec || size > kMaxList) return out;
+    std::ifstream in(file, std::ios::binary);
+    std::string s(size_t(size), '\0');
+    in.read(s.data(), std::streamsize(s.size()));
+    s.resize(size_t(in.gcount()));
+    if (s.compare(0, 3, "\xEF\xBB\xBF") == 0) s.erase(0, 3);
+    for (size_t at = 0; at < s.size();) {
+        const size_t nl = std::min(s.find('\n', at), s.size());
+        std::string l = s.substr(at, nl - at);
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (sanitize_utf8(l, l.size() * 3) != l) l = latin1_to_utf8(l); // .m3u antiguo
+        out.push_back(std::move(l));
+        at = nl + 1;
+    }
+    return out;
+}
+
+static bool write_lines(const fs::path& file, const std::vector<std::string>& lines) {
+    fs::path tmp = file;
+    tmp += ".tmp";
+    std::error_code ec;
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        for (auto& l : lines) o << l << "\r\n";
+        o.flush();
+        if (!o) { o.close(); fs::remove(tmp, ec); return false; }
+    }
+    return replace_file(tmp, file);
+}
+
+static fs::path entry_path(const std::string& raw, const fs::path& file, const fs::path& root) {
+    std::string l = trim(raw);
+    if (l.empty() || l[0] == '#' || l.find("://") != std::string::npos) return {};
+#ifndef _WIN32
+    std::replace(l.begin(), l.end(), '\\', '/');
+#endif
+    fs::path p = path_from_utf8(l);
+    if (!p.is_absolute()) p = file.parent_path() / p;
+    // Abrir una ruta de red envía credenciales de Windows a ese equipo: solo si la música ya está ahí.
+    const std::string r = path_key(p.root_name()), own = path_key(root.root_name());
+    const auto net = [](const std::string& x) { return x.compare(0, 2, "\\\\") == 0 || x.compare(0, 2, "//") == 0; };
+    if ((net(l) || net(r)) && (!net(own) || r != own)) return {};
+    return is_supported_audio(p) ? p.lexically_normal() : fs::path{};
+}
+
+std::vector<fs::path> read_m3u(const fs::path& file, const fs::path& root) {
+    std::vector<fs::path> out;
+    for (auto& l : read_lines(file)) {
+        if (out.size() >= 20000) break;
+        try {
+            if (auto p = entry_path(l, file, root); !p.empty()) out.push_back(std::move(p));
+        } catch (...) { // una línea ilegible no invalida la lista
+        }
+    }
+    return out;
+}
+
+bool m3u_add(const fs::path& file, const Track& t) {
+    try {
+        std::error_code ec;
+        std::vector<std::string> lines;
+        if (fs::exists(file, ec)) {
+            if (fs::file_size(file, ec) > kMaxList || ec) return false; // demasiado grande: no se reescribe a medias
+            lines = read_lines(file);
+        } else lines.push_back("#EXTM3U");
+        fs::path rel = t.path.lexically_relative(file.parent_path());
+        if (rel.empty() || *rel.begin() == "..") rel = t.path;
+        lines.push_back("#EXTINF:-1," + (t.info.artist.empty() ? "" : t.info.artist + " - ") + t.info.title);
+        lines.push_back(path_to_utf8(rel));
+        return write_lines(file, lines);
+    } catch (...) { return false; }
+}
+
+bool m3u_remove(const fs::path& file, const fs::path& track) {
+    try {
+        const std::string key = path_key(track);
+        std::vector<std::string> out;
+        bool found = false;
+        for (auto& l : read_lines(file)) {
+            const auto p = entry_path(l, file, file);
+            if (!p.empty() && path_key(p) == key) {
+                found = true;
+                if (!out.empty() && out.back().compare(0, 8, "#EXTINF:") == 0) out.pop_back();
+            } else out.push_back(std::move(l));
+        }
+        return found && write_lines(file, out);
+    } catch (...) { return false; }
+}
+
+fs::path free_list_name(const fs::path& dir) {
+    std::error_code ec;
+    for (int i = 1; i < 1000; ++i)
+        if (auto p = dir / ("Lista " + std::to_string(i) + ".m3u8"); !fs::exists(p, ec)) return p;
+    return {};
+}
+
+Library load_library(const fs::path& dir, const std::atomic<bool>& cancel) {
+    Library lib;
+    lib.tracks = scan_library(dir, cancel);
+    std::unordered_map<std::string, size_t> index;
+    TrackList all;
+    all.name = "Toda la música";
+    std::map<std::string, std::vector<size_t>> folders;
+    for (size_t i = 0; i < lib.tracks.size(); ++i) {
+        lib.tracks[i].id = i;
+        index.emplace(path_key(lib.tracks[i].path), i);
+        all.items.push_back(i);
+        const auto rel = lib.tracks[i].path.lexically_relative(dir);
+        if (std::distance(rel.begin(), rel.end()) > 1) folders[path_to_utf8(*rel.begin())].push_back(i);
+    }
+    lib.lists.push_back(std::move(all));
+    for (auto& [n, v] : folders) lib.lists.push_back({sanitize_utf8(n, 120), {}, std::move(v), false});
+    try {
+        std::error_code ec;
+        std::vector<fs::path> files;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end && files.size() < 200; it.increment(ec)) {
+            const std::string e = lower_ascii(path_to_utf8(it->path().extension()));
+            std::error_code e2;
+            if ((e == ".m3u" || e == ".m3u8") && it->is_regular_file(e2) && !it->is_symlink(e2)) files.push_back(it->path());
+        }
+        std::sort(files.begin(), files.end());
+        for (auto& f : files) {
+            if (cancel) break;
+            TrackList l;
+            l.name = sanitize_utf8(path_to_utf8(f.stem()), 120);
+            while (std::any_of(lib.lists.begin(), lib.lists.end(), [&](auto& x) { return x.name == l.name; })) l.name += " (lista)";
+            l.file = f;
+            l.editable = lower_ascii(path_to_utf8(f.extension())) == ".m3u8";
+            for (auto& p : read_m3u(f, dir)) {
+                if (cancel) break;
+                auto [it, fresh] = index.emplace(path_key(p), lib.tracks.size());
+                if (fresh) { // canción propia fuera de la carpeta de música
+                    std::error_code e2;
+                    if (!fs::is_regular_file(p, e2)) { index.erase(it); continue; }
+                    lib.tracks.push_back({p, read_tags(p), lib.tracks.size()});
+                }
+                l.items.push_back(it->second);
+            }
+            lib.lists.push_back(std::move(l));
+        }
+    } catch (...) {
+    }
+    return lib;
 }
 
 void Playlist::set_tracks(std::vector<Track> tracks) {

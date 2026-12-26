@@ -24,7 +24,8 @@ constexpr uint32_t joaat(std::string_view s) {
 // Selección de acciones del menú oficial de VISE (vise-menu, MIT): dirección, mirada y pausa siguen libres.
 constexpr uint32_t kHeld[] = {
     joaat("INPUT_GAME_MENU_UP"), joaat("INPUT_GAME_MENU_DOWN"), joaat("INPUT_GAME_MENU_LEFT"), joaat("INPUT_GAME_MENU_RIGHT"),
-    joaat("INPUT_GAME_MENU_ACCEPT"), joaat("INPUT_GAME_MENU_CANCEL"), joaat("INPUT_FRONTEND_UP"), joaat("INPUT_FRONTEND_DOWN"),
+    joaat("INPUT_GAME_MENU_ACCEPT"), joaat("INPUT_GAME_MENU_CANCEL"), joaat("INPUT_GAME_MENU_TAB_LEFT"), joaat("INPUT_GAME_MENU_TAB_RIGHT"),
+    joaat("INPUT_FRONTEND_UP"), joaat("INPUT_FRONTEND_DOWN"),
     joaat("INPUT_FRONTEND_LEFT"), joaat("INPUT_FRONTEND_RIGHT"), joaat("INPUT_FRONTEND_ACCEPT"), joaat("INPUT_FRONTEND_CANCEL"),
     joaat("INPUT_PHONE"), joaat("INPUT_CELLPHONE_CANCEL"), joaat("INPUT_JUMP"), joaat("INPUT_SPRINT"), joaat("INPUT_RELOAD"),
     joaat("INPUT_OPEN_WHEEL_MENU"), joaat("INPUT_CONTEXT"), joaat("INPUT_VEH_HORN"), joaat("INPUT_VEH_HANDBRAKE")};
@@ -48,8 +49,8 @@ ViseAdapter::Compat ViseAdapter::check(const vise_host_api_v1* h, std::string& b
     return build.find("1.0.2.1") != std::string::npos ? Compat::Ok : Compat::UnknownBuild;
 }
 
-ViseAdapter::ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, bool notices, bool wheel, std::string station)
-    : host_(host), get_ui_(std::move(ui)), want_notices_(notices), want_wheel_(wheel), station_(std::move(station)) {}
+ViseAdapter::ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, Options o)
+    : host_(host), get_ui_(std::move(ui)), want_notices_(o.notices), want_wheel_(o.wheel), station_(std::move(o.station)) {}
 
 void ViseAdapter::log(vise_log_level_t l, std::string_view m) const {
     const std::string s = "[Vice Audio] " + std::string(m);
@@ -86,11 +87,21 @@ template <class R, class... A> R ViseAdapter::call(uint64_t hash, A... a) {
     else if constexpr (std::is_same_v<R, uint32_t>) return uint32_t(c.return_u64());
 }
 
+template <class R, class... A> R ViseAdapter::maybe(int slot, R def, uint64_t hash, A... a) {
+    if (failed_ || optional_fails_[slot] >= 3) return def;
+    const R r = call<R>(hash, a...);
+    if (!failed_) { optional_fails_[slot] = 0; return r; }
+    failed_ = false;
+    ++optional_fails_[slot];
+    return def;
+}
+
 void ViseAdapter::poll_ui(double now) {
-    if (ui_ready_ || !get_ui_ || (!want_notices_ && !want_wheel_) || now < next_ui_try_) return;
+    if (ui_ready_ || !get_ui_ || now < next_ui_try_) return;
     next_ui_try_ = now + 2;
     vise_gameui_api_v1 t{};
-    if (!get_ui_(t) || t.version != VISE_GAMEUI_API_VERSION || t.size < sizeof t || !t.available) return;
+    if (!get_ui_(t) || t.version != VISE_GAMEUI_API_VERSION || t.available == 0
+        || t.size < offsetof(vise_gameui_api_v1, mission_flag_get) + sizeof t.mission_flag_get) return; // tabla más antigua: sin gameui
     ui_ = t;
     ui_ready_ = true;
     if (!want_wheel_ || !ui_.radio_station_add || !ui_.text_key) return;
@@ -116,7 +127,7 @@ Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
         if (d == 4) continue; // el capó no afecta
         c.door[size_t(d)] = call<bool>(n::VEHICLE::_IS_VEHICLE_DOOR_BROKEN, v, d) ? 1.0f
                                                                                   : clamp01(call<float>(n::VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO, v, d));
-        if (d < 4 && !call<bool>(n::VEHICLE::IS_VEHICLE_WINDOW_INTACT, v, d)) ++c.open_windows;
+        if (d < 4) c.window[size_t(d)] = !call<bool>(n::VEHICLE::IS_VEHICLE_WINDOW_INTACT, v, d);
     }
     if (call<bool>(n::VEHICLE::IS_VEHICLE_A_CONVERTIBLE, v, false)) {
         const int st = call<int32_t>(n::VEHICLE::GET_CONVERTIBLE_ROOF_STATE, v);
@@ -127,29 +138,40 @@ Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
 }
 
 GameState ViseAdapter::poll(double now, const Handle& source, bool need_source) {
+    GameState s;
+    if (now < retry_at_) return s;
     failed_ = false;
     poll_ui(now);
-    GameState s;
     const auto ped = call<vise::NativeHandle>(n::PLAYER::PLAYER_PED_ID);
-    if (failed_ || !ped.valid()) return s;
+    if (failed_) { // VISE no responde: se espacian los intentos hasta 0,8 s
+        retry_at_ = now + 0.05 * double(1 << std::min(fails_++, 4));
+        return s;
+    }
+    fails_ = 0;
+    if (!ped.valid()) return s;
 
     if (now >= next_slow_) { // 10 Hz: nada de esto necesita cada fotograma
         next_slow_ = now + 0.1;
         slow_ = {};
         if (!call<bool>(n::ENTITY::DOES_ENTITY_EXIST, ped)) return s;
-        slow_.blocked = call<bool>(n::CAMERA::IS_SCREEN_FADED_OUT) || call<bool>(n::ANIMSCENE::_IS_CUTSCENE_PLAYING);
+        slow_.blocked = maybe<bool>(0, false, n::CAMERA::IS_SCREEN_FADED_OUT) || maybe<bool>(1, false, n::ANIMSCENE::_IS_CUTSCENE_PLAYING);
         // "In any vehicle" (y no "using"): durante la animación de entrada aún se oye desde fuera.
-        slow_.in_vehicle = call<bool>(n::PED::IS_PED_IN_ANY_VEHICLE, ped, false);
+        slow_.in_vehicle = call<bool>(n::PED::IS_PED_IN_ANY_VEHICLE, ped, false, false, false);
         if (slow_.in_vehicle) {
             const auto v = call<vise::NativeHandle>(n::PED::GET_VEHICLE_PED_IS_USING, ped, false);
             slow_.vehicle = {v.lo, v.hi};
             slow_.in_vehicle = v.valid();
             slow_.vehicle_has_radio = call<bool>(n::AUDIO::DOES_PLAYER_VEH_HAVE_RADIO);
             slow_.game_radio_on = call<bool>(n::AUDIO::_GET_LOCAL_PLAYER_RADIO_IS_ON);
-            if (station_id_) {
-                const uint32_t h = call<uint32_t>(n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
-                slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
-            }
+            const uint32_t h = maybe<uint32_t>(2, 0u, n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
+            slow_.station = slow_.game_radio_on && h != kRadioOff ? h : 0;
+            if (station_id_) slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
+        }
+        slow_.scripted_radio = maybe<bool>(3, false, n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE);
+        if (ui_ready_ && ui_.mission_flag_get && mission_fails_ < 3) {
+            int32_t on = 0;
+            if (ui_.mission_flag_get(ui_.ctx, &on) == VISE_OK) { slow_.mission = on != 0; mission_fails_ = 0; }
+            else ++mission_fails_;
         }
         slow_.ready = !failed_;
     }
@@ -169,8 +191,11 @@ GameState ViseAdapter::poll(double now, const Handle& source, bool need_source) 
         cabin_ = read_cabin(v);
         failed_ = false;
         source_alive_ = !call<bool>(n::ENTITY::IS_ENTITY_DEAD, v)
-            && call<float>(n::ENTITY::GET_ENTITY_SUBMERGED_LEVEL, v) < 0.6f && !failed_;
+            && maybe<float>(4, 0.0f, n::ENTITY::GET_ENTITY_SUBMERGED_LEVEL, v) < 0.6f && !failed_;
+        const auto f = maybe<vise::Vec3>(5, vise::Vec3{}, n::ENTITY::GET_ENTITY_FORWARD_VECTOR, v);
+        forward_ = {f.x, f.y, f.z};
     }
+    s.source_forward = forward_;
     s.cabin = cabin_;
     s.source_ok = source_alive_;
     s.source_pos = {p.x, p.y, p.z};

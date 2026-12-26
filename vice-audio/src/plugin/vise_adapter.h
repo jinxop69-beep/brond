@@ -17,7 +17,8 @@ public:
     static bool host_usable(const vise_host_api_v1* h);
     static Compat check(const vise_host_api_v1* h, std::string& build);
 
-    ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, bool native_notices, bool wheel, std::string station);
+    struct Options { bool notices = true, wheel = false; std::string station = "Vice Audio"; };
+    ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, Options o);
 
     GameState poll(double now, const Handle& source, bool need_source) override;
     void set_game_radio(bool on) override;
@@ -26,6 +27,8 @@ public:
 
 private:
     template <class R, class... A> R call(uint64_t hash, A... a);
+    // Consulta prescindible: si falla devuelve def, no invalida el estado y al tercer fallo no se repite.
+    template <class R, class... A> R maybe(int slot, R def, uint64_t hash, A... a);
     void poll_ui(double now);
     Cabin read_cabin(vise::NativeHandle v);
     void log(vise_log_level_t l, std::string_view m) const;
@@ -38,10 +41,15 @@ private:
     uint32_t station_id_ = 0, station_hash_ = 0;
     double next_ui_try_ = 0, next_cabin_ = 0, next_slow_ = 0;
     bool failed_ = false; // hubo un error en la consulta actual
+    int fails_ = 0;        // consultas fallidas seguidas
+    double retry_at_ = 0;
+    int optional_fails_[8] = {};
+    int mission_fails_ = 0;
     uint32_t logged_errors_ = 0;
     GameState slow_;      // últimos valores de lo que se consulta 10 veces por segundo
     Handle cabin_of_;
     Cabin cabin_;
+    Vec3 forward_;
     bool source_alive_ = false;
 };
 

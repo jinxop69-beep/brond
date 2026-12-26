@@ -31,5 +31,7 @@ struct TrackInfo {
 enum class Source { Local, Spotify };
 // Qué ocurre al bajarse del vehículo.
 enum class ExitMode { World, Pause, Follow };
+// Cuándo callar en misiones: Auto = cinemáticas y radio controlada por el guion; Always = toda la misión.
+enum class MissionMode { Auto, Always, Never };
 
 } // namespace va

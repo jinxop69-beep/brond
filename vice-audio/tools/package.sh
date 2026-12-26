@@ -7,6 +7,9 @@ find "$build" -name ViceAudio.asi -exec cp {} "$out/" \; -quit
 find "$build" -name vice-audio-lab.exe -exec cp {} "$out/" \; -quit
 cp "$root"/installer/*.ps1 "$root"/installer/*.cmd "$out/"
 cp "$root/docs/GUIA.md" "$out/LEEME.md"
+cp "$root/CHANGELOG.md" "$out/CAMBIOS.md"
+cp "$root/docs/PRUEBAS.md" "$root/docs/ESTADO.md" "$out/"
+(cd "$root/third_party" && sha256sum --check --quiet SHA256SUMS.txt) # dependencias intactas
 {
   echo "Vice Audio incluye codigo de terceros con estas licencias."
   for f in "VISE SDK|vise-sdk/LICENSE" "miniaudio|miniaudio/LICENSE" "C++/WinRT|cppwinrt/LICENSE"; do
@@ -18,5 +21,5 @@ cp "$root/docs/GUIA.md" "$out/LEEME.md"
     printf '\n===== Entorno de ejecucion mingw-w64 (enlazado) =====\nlibgcc y libstdc++: GPL-3 con GCC Runtime Library Exception.\n\n'; cat "$m"
   fi
 } > "$out/LICENCIAS.txt"
-(cd "$out" && sha256sum -- ViceAudio.asi vice-audio-lab.exe ViceAudio-Setup.ps1 Desinstalar.cmd LICENCIAS.txt | sed 's/ \*/  /' > SHA256SUMS.txt)
+(cd "$out" && find . -type f ! -name SHA256SUMS.txt -printf '%P\0' | sort -z | xargs -0 sha256sum -- | sed 's/ \*/  /' > SHA256SUMS.txt)
 ls -la "$out"
