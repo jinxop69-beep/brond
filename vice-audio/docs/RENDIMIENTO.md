@@ -8,7 +8,7 @@
 |---|---|---|
 | Lógica del mod en Linux, media de seis tandas | 0,94 µs por fotograma | 1,04 µs por fotograma |
 | `.asi` en Wine, mediana | 104 µs | De 94 a 114 µs |
-| `.asi` en Windows (equipo compartido) | – | Mediana 9,5 µs; media 14 µs |
+| `.asi` en Windows (equipo compartido) | – | Medianas de 9,5 y 37 µs; medias de 14 y 42 µs |
 | Memoria tras 3 horas simuladas a 144 fps | Sin crecer | Sin crecer |
 
 La diferencia, una décima de microsegundo, es lo que cuesta publicar el estado para otros mods. Un fotograma a 144 Hz dura 6900 µs. El dibujo y la ventana no han cambiado.
