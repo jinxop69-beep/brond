@@ -56,6 +56,7 @@ int wmain(int argc, wchar_t** argv) {
     const auto claim = reinterpret_cast<uint32_t (*)()>(reinterpret_cast<void*>(GetProcAddress(core, "fake_claim")));
     std::wstring guard = argv[1];
     guard = guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"ViceAudio\\arranque.tmp";
+    DeleteFileW((guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"sesion.txt").c_str()); // si no, seguiría por donde acabó la prueba anterior
     w.in_tick = false;
     for (int round = 0; round < 3; ++round) { // cargar, descargar y volver a cargar
         if (round == 2) { // el mismo complemento, con el nombre de otro mod y en plugins\, hace de rival

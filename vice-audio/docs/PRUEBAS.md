@@ -54,7 +54,7 @@ El número de comprobaciones varía un poco: algunas se repiten según el tiempo
 | Sonido espacial local | Medida en la señal, y grabada en Wine | Sin fallos ni cambios |
 | Volumen de Spotify | Simulada, provocando fallos; y en el mezclador real, sin ellos | Cinco errores; corregidos |
 
-Dos pruebas fallaron una vez durante el repaso, y en ambas el error era de la prueba. Una miraba la cola a mitad de llenarse; la otra no contaba con que el aviso de una canción nueva alarga la vida de la ventana.
+Dos pruebas fallaron a veces durante el repaso, y en ambas el error era de la prueba. Una miraba la cola a mitad de llenarse; la otra seguía la canción donde la dejó la ejecución anterior, y a veces el aviso de canción nueva salía justo al mirar la ventana. Lo reproduje fijando el segundo de inicio y ahora empieza siempre desde cero.
 
 ### Pruebas nuevas de 0.5.0
 
