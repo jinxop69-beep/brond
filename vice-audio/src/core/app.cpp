@@ -397,8 +397,8 @@ std::string App::help(Setting id) const {
     case Setting::SourceRow: return sp ? "Elige allí la canción o la playlist; aquí la controlas" : "";
     case Setting::Crossfade: return sp ? "Solo para tu música; en Spotify se ajusta allí" : "Entre una canción y la siguiente";
     case Setting::Exit: return "Qué hace la música si bajas sin auriculares";
-    case Setting::Volume: return sp && mixer_on() ? "Sobre el que tenga Spotify en Windows; al apagar se devuelve" : "";
-    case Setting::SpotifySound: return "Usa el mezclador de Windows: distancia, lado y fundidos, sin filtros";
+    case Setting::Volume: return sp && mixer_on() ? "Al apagar, vuelve el que tenías en Windows" : "";
+    case Setting::SpotifySound: return "Distancia, lado y fundidos con el volumen de Windows";
     case Setting::RoomEcho: return "Si tú y el coche estáis en el mismo garaje";
     case Setting::Spatial: return sp && !mixer_on() ? "Con Spotify necesita \"Spotify en el mundo\"" : "El sonido sale del coche: distancia, dirección y puertas";
     case Setting::CabinSound: return sp ? "Solo para tu música" : "Con ventanillas o techo abiertos se escapan los graves";
@@ -587,7 +587,7 @@ void App::update_links() { // lo leído del portapapeles; solo se conserva si es
     if (failed) say("Windows no encuentra la aplicación de Spotify");
     if (!t) return;
     auto l = parse_link(*t);
-    if (!l) { say("Copia antes el enlace en Spotify: Compartir, Copiar enlace"); return; }
+    if (!l) { say("Copia antes un enlace: Compartir, Copiar enlace"); return; }
     for (auto& o : links_) if (o.uri() == l->uri()) { say("Ya está guardado como " + o.name); return; }
     if (links_.size() >= kMaxLinks) { say("Quita antes alguno: caben " + std::to_string(kMaxLinks)); return; }
     int n = 1;

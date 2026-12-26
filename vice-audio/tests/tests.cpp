@@ -1948,9 +1948,9 @@ struct Mixer {
     std::mutex mu;
     Levels v{0.8f, 1, 1};
     bool open = true, broken = false;
-    int reads = 0, writes = 0;
-    float lowest = 1, highest = 0;
-    bool unnoted = false; // se escribió algo distinto sin haberlo apuntado antes
+    std::atomic<int> reads{0}, writes{0};
+    std::atomic<float> lowest{1}, highest{0};
+    std::atomic<bool> unnoted{false}; // se escribió algo distinto sin haberlo apuntado antes
     fs::path note;
     Levels now() { std::lock_guard l(mu); return v; }
 };
@@ -1966,7 +1966,7 @@ struct MixerBackend : LevelBackend {
         std::lock_guard l(m->mu); ++m->writes;
         if (m->broken) throw 1;
         if (!fs::exists(m->note)) m->unnoted = true;
-        m->v = x; m->lowest = std::min(m->lowest, x.volume); m->highest = std::max(m->highest, x.volume);
+        m->v = x; m->lowest = std::min(m->lowest.load(), x.volume); m->highest = std::max(m->highest.load(), x.volume);
     }
 };
 

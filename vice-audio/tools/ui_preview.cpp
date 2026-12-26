@@ -164,7 +164,8 @@ int wmain(int argc, wchar_t** argv) {
     menu(); tab(3); shot("spotify-sonando");
     tab(0); shot("spotify-inicio");
     tab(2); on("Accesos"); key(Nav::Accept); shot("spotify-accesos");
-    tab(1); for (char c : std::string("playa")) { Input i; i.typed = c; run(i); } key(Nav::Accept); shot("spotify-buscar");
+    tab(1); for (int i = 0; i < 9; ++i) { Input b; b.typed = '\b'; if (!app.view().text.empty()) run(b); }
+    for (char c : std::string("playa")) { Input i; i.typed = c; run(i); } key(Nav::Accept); shot("spotify-buscar");
     tab(4); on("Spotify en el mundo"); shot("spotify-ajustes");
     app.shutdown();
     fs::remove_all(data, ec);

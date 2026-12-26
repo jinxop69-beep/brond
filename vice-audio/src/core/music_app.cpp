@@ -193,7 +193,13 @@ MusicApp::Content MusicApp::content(const Page& p) {
             e.help = "A: reproducir o pausar";
             v.push_back(std::move(e));
         }
+        if (sp) {
+            v.push_back(title("Accesos de Spotify"));
+            for (size_t i = 0; i < h_.links().size() && i < 4; ++i) v.push_back(link_entry(h_.links()[i]));
+            v.push_back(go(Icon::List, h_.links().empty() ? "Añadir playlists" : "Ver todos", {Kind::Links, {}, {}, {}, 0}));
+        }
         if (ready) {
+            if (sp) v.push_back(title("Tu música"));
             const TrackList* f = lib->favorites();
             half(Icon::HeartFull, "Favoritos", {Kind::Tracks, f ? f->name : kFavorites, {}, {}, 0}, songs(f ? f->items.size() : 0));
             half(Icon::Clock, "Historial", {Kind::History, {}, {}, {}, 0}, songs(h->size()));
@@ -212,11 +218,6 @@ MusicApp::Content MusicApp::content(const Page& p) {
             if (!n) v.push_back(title("Escuchado hace poco"));
             v.push_back(song_entry(lib, id, ""));
             if (++n == 4) break;
-        }
-        if (sp) {
-            v.push_back(title("Accesos de Spotify"));
-            for (size_t i = 0; i < h_.links().size() && i < 4; ++i) v.push_back(link_entry(h_.links()[i]));
-            v.push_back(go(Icon::List, h_.links().empty() ? "Añadir playlists" : "Ver todos", {Kind::Links, {}, {}, {}, 0}));
         }
         v.push_back(title("Radio"));
         setting(Setting::Station, Icon::Car);
