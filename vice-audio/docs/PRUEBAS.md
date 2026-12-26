@@ -11,24 +11,39 @@ El mundo simulado responde como dice la documentación de VISE. Si una función 
 
 ## Automáticas
 
-Ejecutadas el 26 de diciembre de 2026 sobre 0.2.1.
+Ejecutadas el 26 de diciembre de 2026 sobre 0.3.0.
 
 | Prueba | Linux | Wine 9 | Windows (GitHub Actions, MSVC) |
 |---|---|---|---|
-| Núcleo: 664 comprobaciones en Linux, 663 en Wine | Pasa | Pasa | Pasa |
+| Núcleo: unas 1640 comprobaciones | Pasa | Pasa | Pasa |
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
-| Adaptador de VISE, 630 comprobaciones: argumentos, errores, versión no admitida, cargas | Pasa | Pasa | Pasa |
-| Menú dentro de pantalla de 800×600 a 3840×2160 | Pasa | Pasa | Pasa |
-| `.asi` cargado tres veces seguidas, 53 comprobaciones | – | Pasa | Pasa |
-| **Controles multimedia reales de Windows**, 16 comprobaciones | – | No disponibles | Pasa |
+| Adaptador de VISE, 11 129 comprobaciones: argumentos, errores, cargas, vestuario, radio a pie y móvil | Pasa | Pasa | Pasa |
+| Menú y Vice Music dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
+| `.asi` cargado tres veces seguidas, @ASI@ comprobaciones | – | Pasa | Pasa |
+| **Controles multimedia reales de Windows**, @SMTC@ comprobaciones | – | No disponibles | Pasa |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
-| Instalador, 35 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
-| Nativas contra la tabla de VISE | 29 de 29 | – | – |
+| Instalador, @INST@ comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
+| Nativas contra la tabla de VISE | 38 de 38 | – | – |
 | Dos compilaciones en carpetas distintas dan el mismo archivo | – | – | Pasa |
 
 El número de comprobaciones del núcleo varía un poco: algunas se repiten según el tiempo que tarden los hilos, y Windows no permite mover un archivo abierto.
 
-### Pruebas nuevas por corrección
+### Pruebas nuevas de 0.3.0
+
+| Función | Cómo se prueba |
+|---|---|
+| Detectar los auriculares | Vestuario simulado con 700 prendas y dos personajes: puestos, quitados, recién comprados, sin inventario y con datos incompletos |
+| Decidir por dónde suena | Las 120 combinaciones de situación, auriculares, salida y natación |
+| Del coche a los oídos | La canción no se reinicia, no hay chasquidos y queda centrada |
+| Órdenes duplicadas | 20 cambios seguidos entre coche y auriculares: ninguna orden a Spotify |
+| Pausa manual | Se quitan los auriculares, se los pone y nada: sigue en pausa |
+| Radio original a pie y en coche | Cada una se devuelve en su sitio, también tras recargar el `.asi` |
+| Vice Music | Todos los controles, 3000 pulsaciones al azar, cierre al guardar el móvil, cinemática y carga; en el `.asi`, posición exacta sobre un móvil simulado |
+| Carátulas | MP3 y FLAC correctos, 1500 dañados e imágenes de tamaño absurdo; en Windows, la miniatura entregada por el sistema |
+| LMB independiente | Carpeta indicada, Descargas, preferencia de GPU y Modo Juego; LMB sin VISE |
+| Conflictos | TheBigRadVIo en tres carpetas distintas |
+
+### Pruebas de las correcciones de 0.2.1
 
 | Corrección | Cómo se prueba |
 |---|---|
@@ -47,16 +62,16 @@ La prueba del `.asi`, ejecutada con el archivo de la 0.2.0, falla en 6 puntos: n
 
 La prueba con los controles de Windows usa un reproductor mudo propio que se presenta como `Spotify.exe`. **Demuestra que las órdenes llegan y se obedecen por la vía oficial de Windows, no cómo responde la aplicación de Spotify.**
 
-**Fuzzing** (archivos dañados al azar, con detector de memoria). Los decodificadores no han cambiado desde 0.2.0:
+**Fuzzing** (archivos dañados al azar, con detector de memoria). En 0.3.0 cada archivo pasa además por la lectura de etiquetas y carátula:
 
-| Formato | Archivos en 0.2.1 | Archivos en 0.2.0 | Fallos |
+| Formato | Archivos en 0.3.0 | Archivos en 0.2.1 | Fallos |
 |---|---|---|---|
-| OGG | 13 379 | 42 349 | 0 |
-| FLAC | 5441 | 5035 | 0 |
-| MP3 | 3588 | 3943 | 0 |
-| WAV | 5238 | 5286 | 0 |
+| OGG | 5864 | 13 379 | 0 |
+| FLAC | 2643 | 5441 | 0 |
+| MP3 | 1798 | 3588 | 0 |
+| WAV | 2647 | 5238 | 0 |
 
-**Sonido grabado en Wine** (tonos de 200 Hz y 4 kHz):
+**Sonido grabado en Wine** con 0.2.1; la parte espacial no ha cambiado (tonos de 200 Hz y 4 kHz):
 
 | Situación | Izquierda | Derecha | 4 kHz respecto a 200 Hz |
 |---|---|---|---|
@@ -65,20 +80,9 @@ La prueba con los controles de Windows usa un reproductor mudo propio que se pre
 | Igual, puerta delantera abierta | 0,018 | 0,055 | 30 % |
 | A 100 m | 0 | 0 | – |
 
-A 144 Hz un fotograma dura 6,9 ms. **Coste, medido fuera del juego:**
+El coste está en `RENDIMIENTO.md`.
 
-| Medida | Valor |
-|---|---|
-| Audio, incluida la decodificación | 0,4 % de un núcleo (Linux) |
-| Tarea de audio de 10 ms | 7 µs de media, 63 µs el peor |
-| Trabajo por fotograma en Windows, 3 ejecuciones de 1474 fotogramas | Entre 8 y 31 µs de media; 0,5 ms el peor |
-| Lo mismo con 0.2.0 y 0.2.1, en Wine | 119 y 123 µs de media: sin diferencia apreciable. Wine es más lento que Windows |
-| Llamadas nativas por fotograma | 7 en el peor caso |
-| Memoria del motor de audio | 7 MB en total (proceso de prueba en Linux) |
-
-El mod no usa DirectX. No se ha medido la VRAM que Windows pueda dedicar a componer la ventana del menú.
-
-**Sin probar en ninguna parte:** el juego, la aplicación real de Spotify, un mando físico, los avisos nativos, la rueda, y la convivencia con Ray Reconstruction y XeSS FG.
+**Sin probar en ninguna parte:** el juego, sus auriculares y su móvil, la aplicación real de Spotify, un mando físico, los avisos nativos, la rueda, y la convivencia con Ray Reconstruction y XeSS FG.
 
 ## Guía para probarlo en tu equipo
 
@@ -98,10 +102,10 @@ Hazlo en orden y para en el primer fallo. Usa una partida de prueba.
 | A | Sin Vice Audio | | | | | |
 | B | Instalado, emisora apagada | | | | | |
 | C | Música sonando | | | | | |
-| D | Menú abierto | | | | | |
+| D | Menú abierto; repítelo con Vice Music | | | | | |
 | E | 15 segundos después de cerrarlo | | | | | |
 
-Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entre sí, hay un coste real. Si solo empeora D, usa `window = false`.
+Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entre sí, hay un coste real. Si solo empeora D, usa `window = false`. Observa también si VRR se comporta distinto en D.
 
 ### Funciones
 
@@ -129,8 +133,18 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 20 | Apaga la radio original en la rueda; F3 dos veces | Sigue apagada |
 | 21 | Instala a la vez otro mod de radio y pulsa F3 | Aviso con el nombre del otro mod; Vice Audio no se enciende |
 | 22 | Sal y vuelve a entrar | Ajustes conservados; cierre sin errores |
-| 23 | 30 minutos de juego | Sin cortes ni caídas de FPS |
-| 24 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.2.1 |
-| 25 | `Restaurar.cmd` y después `Desinstalar.cmd` | `vise.ini` y `plugins` como antes; todas las emisoras suenan |
+| 23 | Con auriculares puestos y música en el coche, baja | La canción sigue. En Ajustes: "Auto: puestos" |
+| 24 | Quítatelos en el armario o el menú de ropa, y póntelos | Se pausa a los 2 segundos; vuelve sola |
+| 25 | Camina, corre, haz ejercicio y ve en bicicleta | No se corta |
+| 26 | Nada unos segundos y sal | Calla y vuelve |
+| 27 | Cambia entre Jason y Lucía, con y sin auriculares | Suena solo con quien los lleve |
+| 28 | A pie, elige en la rueda la emisora asignada y después otra | Se enciende Vice Audio; con la otra, se apaga |
+| 29 | Si el paso 23 falla: Auriculares, "Puestos" | La música te acompaña |
+| 30 | Con el móvil en la mano, F6 o LB + cruceta abajo | Vice Music cubre la pantalla del móvil y el juego no reacciona a la cruceta |
+| 31 | Prueba cada fila, la carátula y B | Todo responde; B vuelve al móvil |
+| 32 | Solo si aceptas el riesgo y con partida copiada: "Icono en el móvil" | Aparece Vice Music en el móvil |
+| 33 | 30 minutos de juego | Sin cortes ni caídas de FPS |
+| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.3.0 |
+| 35 | `Restaurar.cmd` y después `Desinstalar.cmd` | `vise.ini` y `plugins` como antes; todas las emisoras suenan |
 
 Si algo falla, envía el registro de VISE, `vice-audio.ini` y el número del paso.

@@ -1,5 +1,43 @@
 # Cambios
 
+## 0.3.0 (26 de diciembre de 2026) – Personal Music Update
+
+La música acompaña al personaje. Sin probar dentro del juego.
+
+### Auriculares
+
+- Detecta si Jason o Lucía llevan puestos los Clef Earbuds o los Clef Headphones, leyendo su vestuario. No lo modifica.
+- Al bajar del coche con ellos puestos, la canción sigue por donde iba. Al quitárselos, se pausa.
+- Sigue sonando al caminar, correr, ir en bicicleta o hacer actividades. Al nadar se calla (se puede cambiar).
+- Cada personaje tiene los suyos: al cambiar, la música sigue solo si el otro también los lleva.
+- La emisora elegida en la rueda enciende Vice Audio también a pie. La radio original que suena por los auriculares se apaga y se devuelve aparte de la del coche.
+- Modo manual, en Ajustes o con una tecla, por si la detección falla.
+
+### Vice Music
+
+- Pantalla nueva sobre el móvil del personaje: carátula, título, artista, álbum, progreso, controles, volumen, fuente, estado de Spotify y auriculares.
+- Se abre con el atajo del menú (F6 o LB + cruceta abajo) teniendo el móvil en la mano. Se maneja entera con el mando.
+- Experimental y apagado de fábrica: icono propio en el móvil.
+
+### Reproducción
+
+- Una sola máquina de estados decide dónde suena la música: coche, auriculares, actividad, a pie, natación, misión, cinemática, cambio de personaje, carga y pausa.
+- Pasar del coche a los auriculares no envía ninguna orden a Spotify.
+- Álbum y carátula: de los archivos locales (ID3, FLAC, `cover.jpg` o `folder.jpg`) y los que Spotify entrega a Windows. Las carátulas no se guardan en disco.
+- En una bicicleta, la música va por los auriculares.
+
+### Instalador y conflictos
+
+- Encuentra LMB Launcher independiente, sin Americas Launcher: por el programa abierto, por lo que Windows recuerda de él y en carpetas habituales. Si no lo encuentra, abre un selector de carpeta.
+- Distingue "no hay LMB" de "hay LMB sin VISE".
+- Detecta TheBigRadVIo, con ViceHook o VISE, también en las carpetas `mods` de LMB.
+- Avisa si el overlay de VISE está activado.
+
+### Corregido
+
+- Tras cambiar de canción en el menú y cerrarlo, ya no aparece un aviso con lo que acababas de ver.
+- El menú ya no se queda a la vista si el juego se pausa con él abierto.
+
 ## 0.2.1 (26 de diciembre de 2026)
 
 Versión de correcciones. Sin probar dentro del juego.

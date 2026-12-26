@@ -1,5 +1,6 @@
 // Prueba el control multimedia contra el SMTC real de Windows, sin Spotify: este mismo programa,
 // copiado como Spotify.exe, hace de reproductor mudo que obedece los botones del sistema.
+#include "core/cover.h"
 #include "core/text.h"
 #include "media/media_control.h"
 #include <chrono>
@@ -10,7 +11,9 @@
 #include <windows.h>
 #include <systemmediatransportcontrolsinterop.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.h>
+#include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.Storage.Streams.h>
 
 namespace wm = winrt::Windows::Media;
@@ -47,7 +50,7 @@ static int player() {
     namespace ws = winrt::Windows::Storage::Streams;
     ws::InMemoryRandomAccessStream art;
     {
-        static constexpr uint8_t png[64] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 32, 0, 0, 0, 32};
+        static constexpr uint8_t png[] = {137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,32,0,0,0,32,8,2,0,0,0,252,24,237,163,0,0,0,42,73,68,65,84,120,218,99,176,189,211,66,83,196,48,106,193,168,5,163,22,140,90,48,106,193,168,5,163,22,140,90,48,106,193,168,5,163,22,12,21,11,0,123,0,116,91,73,126,13,23,0,0,0,0,73,69,78,68,174,66,96,130}; // 32 x 32, verde
         ws::DataWriter w(art);
         w.WriteBytes(png);
         w.StoreAsync().get();
@@ -93,6 +96,21 @@ static void close(HANDLE p) {
     CloseHandle(p);
 }
 
+// Lo mismo sin el mod, para saber de quién es el fallo.
+static void raw_thumbnail() {
+    try {
+        namespace wc = winrt::Windows::Media::Control;
+        const auto m = wc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
+        for (const auto& s : m.GetSessions()) {
+            const auto t = s.TryGetMediaPropertiesAsync().get().Thumbnail();
+            std::printf("miniatura: %s\n", t ? "si" : "no");
+            if (!t) continue;
+            const auto r = t.OpenReadAsync().get();
+            std::printf("tamano %llu, tipo %ls\n", static_cast<unsigned long long>(r.Size()), r.ContentType().c_str());
+        }
+    } catch (const winrt::hresult_error& e) { std::printf("error 0x%08X\n", unsigned(e.code())); }
+}
+
 int wmain(int argc, wchar_t** argv) {
     using G = va::MediaGoal;
     if (argc > 1 && std::wstring(argv[1]) == L"--reproductor") return player();
@@ -116,7 +134,8 @@ int wmain(int argc, wchar_t** argv) {
     CHECK(st.track.title == "Tema de prueba" && st.track.artist == "Artista");
     CHECK(st.track.album == "Disco de prueba" && !st.cover);
     c->want_cover(true);
-    CHECK(beat(*c, G::Off, [&] { c->status(st); return st.cover && st.cover->size() == 64; }));
+    CHECK(beat(*c, G::Off, [&] { c->status(st); return st.cover && va::cover_size(st.cover->data(), st.cover->size()).w == 32; }));
+    if (!st.cover) raw_thumbnail();
     c->want_cover(false);
     CHECK(!st.playing && orders() == 0);                                  // mirar no ordena nada
     CHECK(beat(*c, G::Play, [] { return sounds(); }));
