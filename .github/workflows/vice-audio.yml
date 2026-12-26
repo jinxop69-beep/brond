@@ -1,0 +1,28 @@
+name: Vice Audio
+on:
+  push:
+    paths: ['vice-audio/**', '.github/workflows/vice-audio.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: vice-audio
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Paquete
+        shell: bash
+        run: tools/package.sh build dist
+      - name: Instalador en Windows PowerShell 5.1
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\installer_tests.ps1 dist\ViceAudio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ViceAudio
+          path: vice-audio/dist/ViceAudio

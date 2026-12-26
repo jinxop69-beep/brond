@@ -32,7 +32,10 @@ std::filesystem::path plugin_dir() {
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&plugin_dir), &m);
     std::wstring b(32768, L'\0');
     b.resize(GetModuleFileNameW(m, b.data(), DWORD(b.size())));
-    return std::filesystem::path(b).parent_path();
+    auto dir = std::filesystem::path(b).parent_path();
+    // Con enable_plugin_watch, VISE ejecuta una copia en plugins/.vise-hot: los datos siguen en plugins.
+    while (dir.has_parent_path() && dir != dir.root_path() && dir.native().find(L".vise-hot") != std::wstring::npos) dir = dir.parent_path();
+    return dir;
 }
 
 bool get_game_ui(vise_gameui_api_v1& out) {
