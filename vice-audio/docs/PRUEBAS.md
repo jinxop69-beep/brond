@@ -15,7 +15,7 @@ Ejecutadas el 26 de diciembre de 2026 sobre 0.4.0.
 
 | Prueba | Linux | Wine 9 | Windows (GitHub Actions, MSVC) |
 |---|---|---|---|
-| Núcleo: unas 4150 comprobaciones | Pasa | Pasa | Pasa |
+| Núcleo: unas 4170 comprobaciones | Pasa | Pasa | Pasa |
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
 | Adaptador de VISE simulado, 11 342 comprobaciones | Pasa | Pasa | Pasa |
 | Interfaz dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
@@ -45,7 +45,7 @@ El número de comprobaciones varía un poco: algunas se repiten según el tiempo
 | Vice Music | Cada página y botón; miles de pulsaciones al azar; escritura con teclado físico y en pantalla |
 | Controles de Windows | Orden aleatorio, repetir y avanzar, además de lo anterior |
 
-Pruebas que encontraron errores antes de publicar: un chasquido al saltar sin fundido y acentos dañados en listas con tabuladores.
+Pruebas que encontraron errores antes de publicar: un chasquido al saltar sin fundido, acentos dañados en listas con tabuladores, un estado de Spotify atrasado tras pausar y órdenes que esperaban demasiado con el equipo cargado. Los dos últimos aparecían solo a veces; ahora tienen una prueba propia.
 
 ### Pruebas de las correcciones de 0.2.1
 

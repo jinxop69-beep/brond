@@ -993,6 +993,14 @@ static void test_media_worker() {
         CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.playing; }));
         w->user_play(false); w->status(st); CHECK(st.user_paused && !st.playing);
         w->user_play(true); w->status(st); CHECK(!st.user_paused && st.playing);
+        // Tampoco se ve la lectura anterior a la orden, justo después de cumplirla.
+        for (bool on : {false, true}) {
+            CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.playing != on && p->sounds() != on; }));
+            w->user_play(on);
+            bool lie = false;
+            beat(*w, MediaGoal::Play, [&] { w->status(st); lie |= st.playing != on; return false; }, 400);
+            CHECK(!lie && p->sounds() == on);
+        }
         beat(*w, MediaGoal::Play, [] { return false; }, 900);
         CHECK(p->sounds());
         // Orden lenta y objetivo que cambia a la vez: el último gana y nada viejo llega después.
@@ -1604,7 +1612,7 @@ static void test_engine_040() {
         for (const char* f : {"b.wav", "c.wav", "d.wav"}) e.enqueue(d / f, false);
         e.unqueue(1, d / "b.wav"); e.unqueue(0, d / "a.wav"); CHECK(wait_for([&] { return e.upcoming()->queue.size() == 2; }));
         CHECK(e.upcoming()->lib->tracks[e.upcoming()->queue[0]].info.title == "c");
-        e.play_queued(5, d / "d.wav"); CHECK(wait_for([&] { return title(e) == "d"; }) && e.status().list == "Dos" && e.upcoming()->queue.size() == 1);
+        e.play_queued(5, d / "d.wav"); CHECK(wait_for([&] { return title(e) == "d" && e.upcoming()->queue.size() == 1; }) && e.status().list == "Dos");
         e.clear_queue();
         // Saltar a un punto: ni chasquidos ni otra canción.
         e.play({}, d / "larga.wav"); CHECK(wait_for([&] { return title(e) == "larga"; }));
@@ -1637,6 +1645,19 @@ static void test_engine_040() {
         CHECK(p > 20 && p < 50 && e.upcoming()->queue.size() == 1 && e.history()->size() >= 4);
         e.clear_queue(); e.clear_history(); CHECK(wait_for([&] { return e.history()->empty() && e.upcoming()->queue.empty(); }));
     }
+    { // un equipo que no da abasto: las órdenes se atienden aunque la reserva nunca llegue a llenarse
+        Engine e(false);
+        e.set_library(d, {}, {}); e.set_volume(1); e.set_target({1, 20000, 0, 1});
+        e.set_repeat(Repeat::One); CHECK(wait_for([&] { return e.status().has_track; }));
+        e.set_playing(true);
+        std::atomic<bool> stop{false};
+        std::thread thirsty([&] { std::vector<float> b(960); while (!stop) e.render(b.data(), 480); });
+        int late = 0;
+        for (int i = 0; i < 20; ++i) { const char* t = i % 2 ? "c" : "d"; e.play({}, d / (std::string(t) + ".wav")); late += !wait_for([&] { return title(e) == t; }, 500); }
+        stop = true; thirsty.join();
+        std::printf("  órdenes sin atender con la reserva vacía: %d de 20\n", late);
+        CHECK(late == 0);
+    }
     fs::remove(d / "larga.wav");
     { // la canción guardada ya no existe
         Engine e(false);
@@ -1646,6 +1667,7 @@ static void test_engine_040() {
         e.set_repeat(Repeat::One); e.set_playing(true);
         const auto s0 = e.status().serial;
         for (int i = 0; i < 30; ++i) pull(e, 9600);
+        std::printf("  repetir una: %s, %u veces, vacíos=%llu\n", title(e).c_str(), e.status().serial - s0, (unsigned long long)e.underruns());
         CHECK(title(e) == "a" && e.status().serial >= s0 + 2);
         e.set_repeat(Repeat::Off); e.play({}, d / "c.wav");
         CHECK(wait_for([&] { return title(e) == "c"; }));
@@ -1875,7 +1897,13 @@ static void test_media_cover() {
     CHECK(beat(w, MediaGoal::Play, [&] { w.status(st); return !st.cover; }));
 }
 
+#ifdef _WIN32
+extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
+#endif
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    timeBeginPeriod(1); // solo las pruebas: sin esto, cada espera de 1 ms dura unos 15
+#endif
     const fs::path fx = argc > 1 ? fs::path(argv[1]) : fs::path(__FILE__).parent_path() / "fixtures";
     const std::pair<const char*, std::function<void()>> all[] = {
         {"configuración", test_config}, {"texto", test_text}, {"etiquetas", test_tags}, {"lista", test_playlist},

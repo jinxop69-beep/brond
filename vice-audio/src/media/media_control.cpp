@@ -234,7 +234,14 @@ void MediaWorker::run() {
                 l.lock();
                 const bool stale = quit_ || goal_ != asked || user_seq_ != seq || (goal != asked && clock() - beat_ <= 1.5);
                 l.unlock();
-                if (!stale && !backend->command(o == MediaPilot::Order::Play ? MediaCommand::Play : MediaCommand::Pause)) ++refused;
+                const bool play = o == MediaPilot::Order::Play;
+                if (!stale) {
+                    if (!backend->command(play ? MediaCommand::Play : MediaCommand::Pause)) ++refused;
+                    else { // lo leído era de antes de la orden; la siguiente lectura confirma o corrige
+                        now.playing = play;
+                        was_playing |= play;
+                    }
+                }
                 acted = true;
             }
             const bool can[3] = {now.can_shuffle, now.can_repeat, now.can_seek};

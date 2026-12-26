@@ -785,7 +785,10 @@ void Engine::run() {
             if ((was_playing_ && !on) || (on && clock_type::now() - saved_at_ > std::chrono::seconds(60))) save_session();
             was_playing_ = on;
             if (playing_ || ring_.readable() == 0)
-                while (!quit_ && produce()) {}
+                while (!quit_ && produce()) { // una orden no espera a que la reserva se llene
+                    std::lock_guard l(mu_);
+                    if (!queue_.empty()) break;
+                }
             update_device();
         } catch (const std::exception& e) {
             cur_.reset();
