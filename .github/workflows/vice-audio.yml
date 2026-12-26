@@ -85,3 +85,20 @@ jobs:
         with:
           name: ViceAudio
           path: vice-audio/dist/ViceAudio
+  mezclador: # aparte: el controlador de audio virtual no debe tocar la máquina que compila lo publicado
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vice-audio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1: instala VB-CABLE en la máquina de prueba
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel --target va_mixer_test
+      - name: Volumen por aplicacion en el mezclador real de Windows
+        shell: powershell
+        run: |
+          & build\Release\va_mixer_test.exe
+          if ($LASTEXITCODE -eq 77) { Write-Host '::warning::Sin salida de audio en este ejecutor: prueba omitida'; exit 0 }
+          exit $LASTEXITCODE
