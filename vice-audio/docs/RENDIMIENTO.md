@@ -9,14 +9,14 @@ A 144 Hz un fotograma dura 6,9 ms.
 | Medida | 0.4.0 | 0.5.0 |
 |---|---|---|
 | Trabajo por fotograma en Wine, mediana, misma prueba y misma máquina | 113 µs | 110 y 116 µs |
-| Lo mismo en Windows, media de cada ejecución | 13, 26 y 37 µs | 60 µs |
+| Lo mismo en Windows, media de cada ejecución | 13, 26 y 37 µs | 50 y 60 µs |
 | Lógica del mod sin el juego, en Linux | – | 0,8 µs por fotograma |
 | Efectos de sonido, bloque de 10 ms | – | 6,1 µs; con eco, 8,8 µs |
 | Hilo del volumen de Spotify, moviéndose sin parar | – | En torno al 1 % de un núcleo |
 | Hilo del volumen de Spotify, quieto | – | Se despierta cada 1,5 s; dormido con música local o apagado |
 | Memoria tras 6 horas simuladas a 144 fps | – | 5100 KB, sin crecer |
 
-La primera fila es la única comparación directa, y no muestra diferencia. En Windows el equipo de pruebas es compartido y cambia en cada ejecución: no sé si los 60 µs son del servidor o del mod. En cualquier caso, son menos del 1 % de un fotograma a 144 Hz. Wine es mucho más lento que Windows y solo sirve para comparar.
+La primera fila es la única comparación directa, y no muestra diferencia. En Windows el equipo de pruebas es compartido y cambia en cada ejecución: no sé si la diferencia es del servidor o del mod. En cualquier caso, son menos del 1 % de un fotograma a 144 Hz. Wine es mucho más lento que Windows y solo sirve para comparar.
 
 Con 5000 canciones, en Linux y con el disco ya en memoria: primera búsqueda, 51 ms; volver a buscar, 28 ms; buscar un texto, 0,2 ms. En tu disco la primera vez tardará más, pero ocurre en otro hilo.
 
