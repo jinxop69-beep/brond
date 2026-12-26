@@ -1,5 +1,39 @@
 # Cambios
 
+## 0.5.0 (26 de diciembre de 2026) – Spotify en el mundo
+
+Spotify deja de ser solo un mando a distancia: ahora suena desde el coche. Sin probar dentro del juego ni con la aplicación real de Spotify.
+
+### Spotify
+
+- **Sonido situado.** Baja con la distancia, se oye por el lado del coche y cambia con puertas, ventanillas y paredes. Usa el volumen por aplicación de Windows; el sonido no pasa por el mod. Sin filtros ni eco: eso sigue siendo solo de la música local.
+- Al bajar del coche ya no se corta: sigue en él, se pausa cuando dejas de oírla y vuelve al acercarte.
+- Fundidos al empezar, al salir y al pausar.
+- "Baja" en conversaciones, llamadas, combates y demás situaciones ahora también vale para Spotify.
+- Volumen propio desde Vice Music, con teclas o con el mando.
+- Tu volumen de Windows se apunta antes de tocarlo y se devuelve siempre, también tras un cierre brusco.
+- **Accesos.** Guarda enlaces de tus playlists, álbumes, artistas y canciones, y ábrelos en Spotify desde Vice Music.
+- "Buscar en Spotify" abre la aplicación con lo que hayas escrito.
+
+### En el juego
+
+- Eco cuando tú y el coche estáis en el mismo garaje (música local).
+- Bajo el agua, con auriculares, la música se oye apagada si has elegido que siga.
+- Nueva situación: motor apagado. Experimental y sin efecto de fábrica.
+
+### Controles
+
+- Nuevas teclas: reproducir o pausar, subir y bajar volumen, abrir Buscar y abrir Biblioteca. También admite el teclado numérico.
+- Todas las combinaciones del mando se pueden cambiar.
+
+### Instalador
+
+- `Restaurar.cmd`, `Version-Anterior.cmd` y `Desinstalar.cmd` devuelven el volumen de Spotify si quedó pendiente. `Comprobar.cmd` avisa.
+
+### Qué no cambia
+
+La cuenta de Spotify no se enlaza. Por eso su cola, tus favoritos y las listas completas siguen en su aplicación; los motivos están en `VIABILIDAD.md`.
+
 ## 0.4.0 (26 de diciembre de 2026) – Immersive Music Update
 
 Vice Music pasa a ser una aplicación completa y la música se adapta a lo que hace el personaje. Sin probar dentro del juego.

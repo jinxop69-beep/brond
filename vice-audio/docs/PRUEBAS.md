@@ -11,26 +11,44 @@ El mundo simulado responde como dice la documentación de VISE. Si una función 
 
 ## Automáticas
 
-Ejecutadas el 26 de diciembre de 2026 sobre 0.4.0.
+Ejecutadas el 26 de diciembre de 2026 sobre 0.5.0.
 
 | Prueba | Linux | Wine 9 | Windows (GitHub Actions, MSVC) |
 |---|---|---|---|
-| Núcleo: unas 4170 comprobaciones | Pasa | Pasa | Pasa |
+| Núcleo: unas 4300 comprobaciones | Pasa | Pasa | Pasa |
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
-| Adaptador de VISE simulado, 11 342 comprobaciones | Pasa | Pasa | Pasa |
+| Adaptador de VISE simulado, 11 346 comprobaciones | Pasa | Pasa | Pasa |
 | Interfaz dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
 | `.asi` cargado tres veces seguidas, 64 comprobaciones | – | Pasa | Pasa |
 | **Controles multimedia reales de Windows**, 24 comprobaciones | – | No disponibles | Pasa |
+| **Mezclador de volumen real de Windows**, 13 comprobaciones | – | Sin tarjeta de sonido | Pasa, con un cable de audio virtual |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
-| Instalador, 46 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
-| Actualizar de 0.3.0 a 0.4.0, volver y regresar, con los paquetes | PowerShell 7 | – | – |
-| Nativas contra la tabla de VISE | 43 de 43 | – | – |
+| Instalador, 47 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
+| Actualizar de 0.4.0 a 0.5.0, volver y regresar, con los paquetes | PowerShell 7 | – | – |
+| Nativas contra la tabla de VISE | 44 de 44 | – | – |
 | Sumas de las dependencias | Pasa | – | – |
 | Dos compilaciones en carpetas distintas dan el mismo archivo | – | – | Pasa |
 
 El número de comprobaciones varía un poco: algunas se repiten según el tiempo que tarden los hilos.
 
-### Pruebas nuevas de 0.4.0
+### Pruebas nuevas de 0.5.0
+
+| Función | Cómo se prueba |
+|---|---|
+| Volumen de Spotify en Windows | Un programa propio llamado `Spotify.exe` emite un tono; se mide la salida al alejarse y girar, y se comprueba que otro programa no cambia |
+| Devolver el volumen | Usuario que mueve el mezclador, juego parado, cierre de golpe, Spotify cerrado y servicio de audio averiado |
+| Spotify en el mundo | Salir, alejarse, volver, puertas, paredes, cargas breves, pausa manual, situaciones y pérdida de conexión |
+| Accesos | Enlaces válidos, falsificados y con órdenes escondidas; portapapeles vacío; Spotify sin instalar |
+| Atajos | Combinaciones repetidas, incompletas y solapadas |
+| Eco | Sin saturar, hasta el silencio, y con datos no válidos |
+| Partida larga | 2 horas simuladas con cambios al azar de coche, personaje, misión, fuente y conexión; al final la radio y el volumen están en su sitio |
+| Memoria | 6 horas simuladas a 144 fps, sin crecimiento |
+
+No hay prueba de "sesión de Spotify caducada" porque el mod no inicia sesión: si Spotify la pierde, deja de aparecer en Windows, y eso sí se prueba.
+
+Un aviso sobre Wine: la prueba del `.asi` perdió dos veces una pulsación simulada, una con la 0.4.0 y otra con la 0.5.0, y pasó al repetirla. En Windows no ha ocurrido. Ahora cada pulsación simulada dura más.
+
+### Pruebas de 0.4.0
 
 | Función | Cómo se prueba |
 |---|---|
@@ -68,14 +86,14 @@ La prueba con los controles de Windows usa un reproductor mudo propio que se pre
 
 **Fuzzing** (archivos dañados al azar, con detector de memoria). Cada archivo pasa por la lectura de etiquetas, carátula y sonido:
 
-| Formato | Archivos en 0.4.0 | Fallos |
+| Formato | Archivos en 0.5.0 | Fallos |
 |---|---|---|
-| OGG | 12 703 | 0 |
-| FLAC | 10 943 | 0 |
-| MP3 | 4157 | 0 |
-| WAV | 4274 | 0 |
+| OGG | 7103 | 0 |
+| FLAC | 3045 | 0 |
+| MP3 | 2068 | 0 |
+| WAV | 2693 | 0 |
 
-**Sonido grabado en Wine** (tonos de 200 Hz y 4 kHz; amplitud a 200 Hz). El resultado es idéntico al de 0.3.0:
+**Sonido grabado en Wine** (tonos de 200 Hz y 4 kHz; amplitud a 200 Hz). Repetido en 0.5.0, el resultado es idéntico al de 0.4.0:
 
 | Situación | Izquierda | Derecha | 4 kHz respecto a 200 Hz |
 |---|---|---|---|
@@ -128,6 +146,13 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 11 | Rompe una ventanilla | Más clara desde ese lado. Si es otro, anota cuál |
 | 12 | Pausa, viaje rápido, cinemática, cambio de personaje, muerte | Silencio y vuelta correcta |
 | 13 | Una misión con radio propia; luego "Misiones: Calla siempre" | Calla y vuelve al terminar |
+| 13b | Mira el volumen de Spotify en el mezclador de Windows y apúntalo. Pon Spotify como fuente y baja del coche | Sigue sonando desde el coche y baja al alejarte |
+| 13c | Rodea el coche con Spotify sonando | Se oye por el lado correcto |
+| 13d | Aléjate hasta no oírla y vuelve | Se pausa y se reanuda sin golpe |
+| 13e | Apaga Vice Audio y mira el mezclador | El volumen que apuntaste |
+| 13f | Con Spotify bajo, cierra el juego desde el Administrador de tareas; ejecuta `Restaurar.cmd` | El volumen que apuntaste. Hazlo con una partida de prueba |
+| 13g | Añade un acceso y ábrelo; busca algo en Spotify | Se abre la aplicación en ese sitio. Si no, anota de qué tipo era |
+| 13h | Entra en un garaje con música local y baja del coche | Resuena |
 | 14 | Spotify: cerrado, abierto sin sonar y sonando | Sonando distingue los tres casos |
 | 15 | Spotify: reproducir, pausar, siguiente, anterior, orden aleatorio, repetir y avanzar | Funciona; si falta un botón, anótalo |
 | 16 | Spotify sonando: viaje rápido, cambio de personaje, cinemática y menú de pausa | Se pausa en unos 2 segundos como máximo y vuelve sola |
@@ -151,7 +176,7 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 33b | Pon Conversaciones, Llamadas y Combates en "Baja" | Baja solo cuando toca y vuelve después. Si no, déjalo en "Sigue" |
 | 33c | Con ventanillas abiertas, dentro del coche; después, entra en un edificio con el coche sonando fuera | Menos graves; después, más apagada |
 | 33d | Sal del juego y vuelve a entrar | Misma canción, más o menos en el mismo segundo |
-| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.4.0 |
+| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.5.0 |
 | 35 | `Restaurar.cmd` y después `Desinstalar.cmd` | `vise.ini` y `plugins` como antes; todas las emisoras suenan |
 
 Si algo falla, envía el registro de VISE, `vice-audio.ini` y el número del paso.

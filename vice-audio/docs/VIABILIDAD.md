@@ -12,6 +12,8 @@ Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su
 | [Custom Radio (VODKA)](https://github.com/JaredWogan/GTA-6-Custom-Radio-Station-VODKA) | Complemento de VISE con hooks MinHook en la rueda y el audio | Sin licencia general; GPL-3.0 en una parte | Solo referencia |
 | [TheBigRadVIo](https://github.com/SixEyedVixen/TheBigRadVIo-Mod) 2.2.2 (`6e78a92`) | Sustituye WKTT, captura el reproductor y lo mezcla con efecto espacial | GPL-3.0 o posterior | Solo referencia; ver [COMPARATIVA.md](COMPARATIVA.md) |
 | [Custom Radio (kunaiss)](https://github.com/kunaiss/GTA-6-Custom-Radio-Station) (`675ccb3`) | Emisoras propias en la rueda con varias fuentes, para VISE | GPL-3.0 | Solo referencia |
+| [EtsNowPlaying](COMPARATIVA-WESTPLAY-ETSNowPlaying.md) (`76ca113`) | Controles multimedia y volumen de Spotify para simuladores de camión | MIT | Confirma la vía elegida. Sin código copiado |
+| [WestPlay](COMPARATIVA-WESTPLAY-ETSNowPlaying.md) (`30e9de7`) | Pantalla de coche con navegador propio | GPL-3.0 hasta 2.4.1; cerrada después | Solo referencia |
 | [larp-more-better](https://github.com/larp-more-better/larp-more-better) | El port LMB | GPL-3.0 | Interoperabilidad: se siguen sus protocolos, sin copiar código |
 
 ## Por qué VISE
@@ -22,7 +24,15 @@ Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su
 
 ## Versiones comprobadas
 
-VISE 1.0.1 (`7dfdc11`), LMB 0.9.0 (`8f4174a`), ViceHook `c6df5f9` y AuxVI 0.8.1 (`a2b58c1`) no habían cambiado desde el primer análisis. Las 43 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
+| Proyecto | Revisado para 0.5.0 | Efecto en Vice Audio |
+|---|---|---|
+| LMB 0.9.1 (`8e9044a`) | Corrige la interfaz con Frame Generation, añade ajustes de Ray Reconstruction y de vídeos de inicio | Ninguno: el mod no usa nada de lo que cambia. Las versiones anteriores siguen valiendo |
+| VISE (`fc8af77`, posterior a 1.0.1) | Reconoce más lanzadores | Ninguno |
+| ViceHook 0.35.0 (`875d571`) | Más nativas documentadas | Ninguno |
+
+"Ninguno" es una conclusión del código, no de una prueba con LMB.
+
+Las 44 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
 
 ## Límites de VISE al descargar
 
@@ -68,19 +78,27 @@ Una conversación que dure más de 4 minutos, o una llamada de más de 10, deja 
 
 | Vía | Decisión |
 |---|---|
-| Controles multimedia de Windows | **Usada.** Título, artista, álbum, carátula, posición y órdenes. Orden aleatorio, repetir y avanzar, si la aplicación los anuncia. Sin cuenta, sin claves y sin red |
-| API web de Spotify | **No implementada.** Permitiría buscar, elegir playlists, usar favoritos, cola y volumen, pero no he encontrado un permiso expreso para un mod de juego |
+| Controles multimedia de Windows | **Usada.** Título, artista, álbum, carátula, posición y órdenes. Orden aleatorio, repetir y avanzar, si la aplicación los anuncia |
+| Volumen por aplicación de Windows | **Usada desde 0.5.0.** Volumen, lado y fundidos, sin recibir el sonido. Ver `INFORME-SONIDO-ESPACIAL.md` |
+| Enlaces `spotify:` | **Usada desde 0.5.0.** Abren la aplicación oficial en una playlist, álbum, artista, canción o búsqueda |
+| API web, con tu cuenta | **No implementada** |
+| Reproductor web de Spotify, propio o en un navegador integrado | **No implementada** |
+| Capturar o redirigir su sonido | Descartada |
 
-Lo que dicen sus documentos, leídos el 26 de diciembre de 2026:
+**Por qué no se enlaza tu cuenta.** Estás dispuesto a hacerlo y técnicamente es posible. Lo que falta es el permiso de Spotify. Leído el 26 de diciembre de 2026:
 
-- Las [condiciones para desarrolladores](https://developer.spotify.com/terms) prohíben usar la plataforma para cualquier fin que no esté expresamente autorizado.
-- La [política para desarrolladores](https://developer.spotify.com/policy) excluye los juegos, sincronizar música con contenido visual, mezclarla o solaparla, y repetir la experiencia básica de Spotify. Controlar la reproducción exige Premium.
-- Los [consejos de cumplimiento](https://developer.spotify.com/compliance-tips) ponen como ejemplo no permitido incorporar Spotify a funciones de juego.
-- Los [proyectos personales](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) exigen Premium y admiten cinco usuarios.
+| Documento | Qué dice |
+|---|---|
+| [Condiciones para desarrolladores](https://developer.spotify.com/terms), I.4 | No se puede usar la plataforma para nada que no esté expresamente autorizado |
+| Condiciones de los widgets, IV.4 | Hace falta aprobación por escrito para incorporar contenido de Spotify a cualquier función de un juego |
+| [Política](https://developer.spotify.com/policy), III | Excluye crear juegos, sincronizar con contenido visual, y mezclar o solapar su contenido con otro sonido. Repetir la experiencia básica de Spotify exige permiso por escrito |
+| [Modo de desarrollo](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) | Premium, una aplicación y cinco usuarios |
 
-Ninguno menciona los mods. Es una zona dudosa, y el uso personal no la resuelve. No he leído las directrices de marca ni la parte final de las condiciones. Si Spotify diera permiso por escrito, encajaría como otra implementación de `MediaControl`.
+No he encontrado un procedimiento público para pedir ese permiso para un juego ni un caso en el que se haya dado a un mod. Los documentos no mencionan los mods, y no he leído las condiciones completas a partir del apartado VIII, que solo conozco por resumen. No soy abogado; ante la duda, no lo doy por permitido.
 
-**Alternativas:** elegir la playlist en la aplicación oficial y manejarla desde Vice Music, o usar música local, que tiene todas las funciones.
+El volumen por aplicación y los enlaces no usan la plataforma para desarrolladores: son funciones de Windows y de la aplicación que ya tienes. En las normas para usuarios de Spotify no he encontrado nada sobre el volumen. Sí prohíben grabar, eludir protecciones y bloquear anuncios; Vice Audio no hace ninguna de las tres. Con una cuenta gratuita, los anuncios suenan con el mismo volumen situado que la música.
+
+Si Spotify diera permiso por escrito, la cuenta encajaría como otra implementación de `MediaControl`.
 
 ## Ray Reconstruction y Frame Generation
 
@@ -101,10 +119,11 @@ El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstru
 | Auriculares originales | Leídos del vestuario, con modo manual de reserva |
 | Aplicación en el móvil | Vice Music, en ventana propia sobre su pantalla; el icono es opcional |
 | Detectar misiones | `mission_flag_get` de VISE y la nativa de radio controlada por guion |
+| Motor apagado | `GET_IS_VEHICLE_ENGINE_RUNNING`; misma firma en VISE y ViceHook |
 | Volumen de radio del juego | **No conseguido.** Sin función documentada; volumen propio |
 | Audio dentro del mezclador del juego | No. Exigiría hooks. Se usa WASAPI compartido, así que la reverberación del juego no afecta a la música |
 | Puertas, ventanillas y techo | Nativas documentadas; faltan por confirmar los índices de ventanilla |
-| Spotify | Controles multimedia de Windows, sin tocar su audio |
+| Spotify | Controles multimedia y volumen por aplicación de Windows, sin tocar su audio |
 
 ## Dependencias
 

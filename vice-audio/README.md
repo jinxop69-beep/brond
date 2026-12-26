@@ -2,14 +2,14 @@
 
 Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` para [VISE](https://github.com/letilav0/VISE), pensado para el port LMB (Larp More Better).
 
-> **Estado: prototipo 0.4.0, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
+> **Estado: prototipo 0.5.0, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
 
 - **Vice Music**: aplicación con búsqueda, biblioteca, playlists, favoritos, historial y cola, sobre el móvil del personaje o en la esquina de la pantalla.
 - **Música local** (MP3, FLAC, WAV, OGG) con orden aleatorio, repetición y fundidos.
 - **Auriculares**: detecta los de Jason y Lucía, y la canción sigue del coche a la calle.
 - **Según la situación**: en conversaciones, misiones, combates o cargas, la música sigue, baja o calla.
 - **Audio espacial**: el sonido sale del coche, con distancia, dirección, puertas, ventanillas y techo.
-- **Spotify** como mando a distancia de la aplicación oficial. Su audio no se captura ni se procesa.
+- **Spotify**, desde su aplicación oficial: control, volumen, distancia y dirección con el mezclador de Windows. Su audio no se captura ni se procesa.
 - **Rueda de emisoras**: una emisora original a tu elección enciende Vice Audio, sin modificarla.
 - **Interfaz en una ventana externa**: no engancha DirectX, para no interferir con DLSS Ray Reconstruction ni XeSS Frame Generation.
 - Sin telemetría, sin red, sin credenciales, sin tocar archivos del juego ni partidas.
@@ -21,6 +21,8 @@ Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` 
 | [CHANGELOG.md](CHANGELOG.md) | Cambios de cada versión |
 | [docs/PRUEBAS.md](docs/PRUEBAS.md) | Resultados automáticos y protocolo para probar en el juego |
 | [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md) | Coste medido y decisiones para Frame Generation |
+| [docs/INFORME-SONIDO-ESPACIAL.md](docs/INFORME-SONIDO-ESPACIAL.md) | Qué efectos tiene cada fuente y cómo |
+| [docs/COMPARATIVA-WESTPLAY-ETSNowPlaying.md](docs/COMPARATIVA-WESTPLAY-ETSNowPlaying.md) | Comparación con otros reproductores para juegos |
 | [docs/COMPARATIVA.md](docs/COMPARATIVA.md) | Comparación con TheBigRadVIo |
 | [docs/COMPILAR.md](docs/COMPILAR.md) | Compilación reproducible |
 | [docs/VIABILIDAD.md](docs/VIABILIDAD.md) | Análisis de SDK, licencias, LMB y decisiones |

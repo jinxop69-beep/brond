@@ -30,7 +30,7 @@ static void tap(BYTE vk) {
     INPUT i{};
     i.type = INPUT_KEYBOARD;
     i.ki.wVk = vk;
-    SendInput(1, &i, sizeof i); run(64);
+    SendInput(1, &i, sizeof i); run(96); // Wine tarda en reflejar el teclado; con 64 perdía alguna pulsación
     i.ki.dwFlags = KEYEVENTF_KEYUP;
     SendInput(1, &i, sizeof i); run(64);
 }

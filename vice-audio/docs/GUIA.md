@@ -1,6 +1,6 @@
 # Guía de uso
 
-Vice Audio 0.4.0 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
+Vice Audio 0.5.0 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
 
 ## Requisitos
 
@@ -23,7 +23,7 @@ El instalador comprueba la suma SHA-256 de cada archivo antes de copiar. Si algo
 |---|---|
 | `Comprobar.cmd` | Muestra el estado sin cambiar nada; avisa de otros mods de radio |
 | `Version-Anterior.cmd` | Vuelve a la versión que tenías antes de actualizar. Repítelo para deshacerlo |
-| `Restaurar.cmd` | Revierte `vise.ini` y devuelve los ajustes de Vice Audio a su valor inicial. No desinstala |
+| `Restaurar.cmd` | Revierte `vise.ini`, devuelve los ajustes de Vice Audio a su valor inicial y, si quedó pendiente, el volumen de Spotify. No desinstala |
 | `Desinstalar.cmd` | Lo quita todo |
 
 ## Controles
@@ -38,9 +38,9 @@ El instalador comprueba la suma SHA-256 de cada archivo antes de copiar. Si algo
 | Volver | Retroceso | B |
 | Opciones de la canción o la lista | Insert | X |
 | Reproducir o pausar | Fin | Y |
-| Ponerse o quitarse los auriculares a mano | Sin tecla; asígnala en `headphones`, sección `[input]` | Desde Ajustes |
+| Ponerse o quitarse los auriculares, volumen, reproducir, abrir Buscar o Biblioteca | Sin tecla; se asignan en la sección `[input]` | Ver debajo |
 
-Con `gamepad_shortcuts = true`, LB + derecha o izquierda cambia de canción y LB + arriba enciende o apaga la emisora, sin abrir nada. Está desactivado porque el juego usa esos botones para otras cosas.
+Con `gamepad_shortcuts = true`, LB + derecha o izquierda cambia de canción y LB + arriba enciende o apaga la emisora, sin abrir nada. Está desactivado porque el juego usa esos botones para otras cosas. Todas las combinaciones se cambian en `[input]`, por ejemplo `pad_play = RB+Down`; deben tener al menos dos botones.
 
 Al encender Vice Audio se apaga la radio del juego, y al apagarla vuelve si estaba sonando. Si la apagaste en otro sitio, vuelve al regresar a él: al coche o a los auriculares. Si luego sintonizas una emisora original, Vice Audio se apaga y te deja la tuya.
 
@@ -84,7 +84,7 @@ Vice Audio recuerda la canción, el segundo, la cola y la fuente. El historial g
 
 ## En el coche
 
-La música continúa al cambiar de vehículo. Fuera, el sonido sale del coche: se aleja contigo, cambia de lado y se oye más claro por la puerta o la ventanilla abierta. Dentro, abrir ventanillas o llevar un descapotable abierto quita algo de graves. Todo esto se aplica a la música local, no a Spotify.
+La música continúa al cambiar de vehículo. Fuera, el sonido sale del coche: se aleja contigo, cambia de lado y se oye más claro por la puerta o la ventanilla abierta. Dentro, abrir ventanillas o llevar un descapotable abierto quita algo de graves. Si estás en el mismo garaje que el coche, la música resuena. Con Spotify funcionan la distancia, el lado y el volumen; el tono y el eco son solo de la música local.
 
 "Al salir" decide qué pasa si bajas sin auriculares: sigue en el coche, se pausa o te acompaña.
 
@@ -117,8 +117,9 @@ En Ajustes → Según la situación eliges qué hace la música en cada caso: **
 | Conversaciones | Sigue | **Experimental.** Detecta diálogos del guion, no a los peatones |
 | Llamadas | Sigue | **Experimental.** Usa la pantalla de llamada del móvil |
 | Combates | Sigue | **Experimental.** Vuelve cuatro segundos después |
+| Motor apagado | Sigue | **Experimental.** Solo dentro del coche |
 
-"Baja" no afecta a Spotify, porque su volumen no se puede cambiar desde aquí: seguirá igual.
+"Baja" también vale para Spotify, si "Spotify en el mundo" está en "Sí".
 
 ## Emisora en la rueda
 
@@ -144,16 +145,27 @@ Abre la aplicación oficial, pulsa reproducir una vez y elige "Spotify" en la fi
 
 | Desde Vice Music | Solo en la aplicación de Spotify |
 |---|---|
-| Reproducir, pausar, siguiente y anterior | Elegir canción, álbum o playlist |
-| Título, artista, álbum, carátula y progreso | Buscar |
+| Reproducir, pausar, siguiente y anterior | Elegir una canción concreta y ver tus listas |
+| Título, artista, álbum, carátula y progreso | Resultados de búsqueda |
 | Orden aleatorio, repetir y avanzar, si Spotify los ofrece a Windows | Favoritos, cola e historial |
-| | Volumen |
+| Volumen dentro del juego | |
+| Abrir tus accesos o una búsqueda en Spotify | |
 
-El motivo son las condiciones de Spotify para desarrolladores: no autorizan expresamente un uso como este en un juego, y Vice Audio no lo da por permitido. Lo más cómodo es preparar tu playlist en Spotify antes de jugar y manejarla desde el coche.
+**Suena desde el coche.** Al bajar, la música se queda en él: baja al alejarte y se oye por su lado. Cuando deja de oírse, se pausa; al volver, sigue. Se hace con el volumen por aplicación de Windows, el mismo del mezclador, y el tuyo se devuelve al terminar. Para desactivarlo: Ajustes → "Spotify en el mundo".
+
+**Accesos.** Para tener tus playlists a mano:
+
+1. En Spotify, abre la playlist y elige Compartir → Copiar enlace. Vale también para álbumes, artistas y canciones.
+2. En Vice Music: Biblioteca → Accesos → "Añadir enlace copiado".
+3. Pulsa X sobre él para ponerle nombre o quitarlo.
+
+Al elegir un acceso se abre la aplicación de Spotify, por delante del juego. Pulsa reproducir allí y vuelve al juego. "Buscar en Spotify", en la sección Buscar, hace lo mismo con lo que escribas.
+
+**Por qué no se elige la canción sin salir del juego.** Las condiciones de Spotify para desarrolladores no permiten usar su plataforma en juegos sin su aprobación por escrito. Enlazar tu cuenta no lo cambiaría.
 
 Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas, y vuelve sola. Si la pausas tú, en la aplicación o en Vice Music, sigue en pausa hasta que la reanudes. Al cerrar el juego se pausa si la había puesto Vice Audio.
 
-No hay audio espacial para Spotify, porque su sonido no pasa por el mod. Sin auriculares, se pausa al bajar del coche, salvo que elijas que te acompañe.
+**Si Spotify se queda muy bajo** después de un cierre brusco del juego, ábrelo, pon algo a sonar y ejecuta `Restaurar.cmd`. También se arregla solo la próxima vez que juegues.
 
 ## Configuración
 
@@ -167,7 +179,11 @@ No hay audio espacial para Spotify, porque su sonido no pasa por el mod. Sin aur
 | Sección `[situations]` | `keep` sigue, `duck` baja, `mute` calla |
 | `duck_level` | Volumen bajo, de 0.05 a 0.9 |
 | `cabin_sound` | Acústica dentro del coche |
-| `gamepad_shortcuts` | Atajos LB + cruceta sin abrir nada |
+| `spotify_volume` | Volumen de Spotify en el juego, de 0.05 a 1 |
+| `spotify` en `[spatial]` | `false`: no tocar el volumen de Spotify en Windows |
+| `room_echo` | Eco en garajes |
+| `gamepad_shortcuts` | Activa las combinaciones `pad_next`, `pad_prev`, `pad_toggle`, `pad_play`, `pad_volume_up`, `pad_volume_down` y `pad_headphones` |
+| `pad_menu` | Combinación que abre Vice Music; funciona siempre |
 | `wheel_carrier` | Emisora que enciende Vice Audio; `none` para ninguna |
 | `auto_hide` | Segundos hasta ocultar Vice Music fuera del móvil; 0 para no ocultarla |
 | `on_exit` | Sin auriculares. `world`: sigue sonando en el coche. `pause`: se detiene. `follow`: te acompaña |
@@ -179,7 +195,7 @@ No hay audio espacial para Spotify, porque su sonido no pasa por el mod. Sin aur
 | `max_distance` | Metros a los que deja de oírse el coche |
 | `closed_gain`, `closed_cutoff_hz` | Volumen y corte de agudos con el coche cerrado |
 | `window`, `native_notices` | Ventana propia y avisos del juego |
-| `menu`, `toggle`, `next`, `prev` | Teclas |
+| `menu`, `toggle`, `next`, `prev`, `play`, `volume_up`, `volume_down`, `search`, `library` | Teclas: una letra, un número, `F1` a `F24`, `Num0` a `Num9`, `Num+`, `Num-`, `MediaPlay`, `none`... |
 | `wheel_station` | **No recomendado.** VISE sustituye una emisora original hasta reiniciar el juego |
 
 ## Límites conocidos
@@ -190,6 +206,7 @@ No hay audio espacial para Spotify, porque su sonido no pasa por el mod. Sin aur
 - Los auriculares añadidos por otros mods no se reconocen; usa el modo manual.
 - Vice Music se dibuja encima del móvil: si lo giras o la cámara lo mueve, no lo acompaña.
 - Vice Music no abre desde el menú de pausa del juego: mientras está en pausa, el juego no llama a los mods.
+- No sabe si estás en un túnel: no hay una función verificada para ello.
 - No detecta sesiones en línea. Úsalo solo en modo historia.
 
 ## Si algo va mal
@@ -202,4 +219,4 @@ No hay audio espacial para Spotify, porque su sonido no pasa por el mod. Sin aur
 
 ## Desinstalar
 
-Ejecuta `Desinstalar.cmd`, del paquete o de `plugins\ViceAudio`. Borra el mod, su configuración, el historial y revierte `vise.ini`. Pregunta antes de borrar tu música y tus listas.
+Ejecuta `Desinstalar.cmd`, del paquete o de `plugins\ViceAudio`. Borra el mod, su configuración, el historial y los accesos de Spotify, y revierte `vise.ini`. Pregunta antes de borrar tu música y tus listas.

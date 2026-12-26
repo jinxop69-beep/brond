@@ -5,7 +5,8 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
                 input_win ──────────────┤
                                         App (lógica) ─ Engine (audio) ─ WASAPI
                 overlay_win ─ scene ────┤
-                smtc_win (Spotify) ─────┘
+                smtc_win (Spotify) ─────┤
+                mixer_win (su volumen) ─┘
 ```
 
 | Módulo | Responsabilidad | Portable |
@@ -22,11 +23,13 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 | `core/radio_guard` | Recordar si el mod apagó la radio original y devolverla | Sí |
 | `core/conflict` | Reconocer otros mods de radio por su ruta y confirmar el conflicto | Sí |
 | `media/media_control` | Decidir reproducir o pausar (`MediaPilot`) y el hilo que lo cumple (`MediaWorker`) | Sí |
+| `media/level` | Volumen de Spotify: recordar el del usuario (`LevelKeeper`) y moverlo con suavidad (`LevelWorker`) | Sí |
+| `core/links` | Validar y guardar enlaces de Spotify | Sí |
 | `audio/engine`, `audio/dsp` | Decodificación, fundidos, cola y proceso en tiempo real | Sí |
 | `game/adapter.h` | Frontera con el juego | Sí |
 | `plugin/vise_adapter` | Traducción a nativas de VISE | Sí |
 | `ui/scene` | Composición de la interfaz a cualquier resolución | Sí |
-| `ui/overlay_win`, `media/smtc_win`, `plugin/*_win` | Ventana, Spotify, teclado y mando | Windows |
+| `ui/overlay_win`, `media/smtc_win`, `media/mixer_win`, `plugin/*_win` | Ventana, Spotify, mezclador, teclado, mando y portapapeles | Windows |
 
 ## Hilos
 
@@ -38,7 +41,8 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 | Disco | Biblioteca, listas, búsqueda, carátulas, historial, sesión y saltos dentro de una canción | Prioridad baja; termina lo encargado antes de cerrar |
 | Ventana | Dibujar Vice Music y los avisos, descodificar la carátula | Dormido si no hay nada que mostrar; la ventana se destruye a los 10 s |
 | Spotify | Llamadas a Windows | Dormido si la fuente es local; cada espera tiene un máximo de 2 s y se acorta al cerrar |
-| Guardado | Escribir el INI y la marca de arranque; buscar otros mods de radio | Archivo temporal y renombrado |
+| Volumen de Spotify | Mezclador de Windows y apunte en disco | Dormido si no hay nada que mover ni devolver; reintentos espaciados si Windows falla |
+| Guardado | Abrir enlaces, leer el portapapeles, escribir el INI y la marca de arranque; buscar otros mods de radio | Archivo temporal y renombrado |
 
 Si el juego deja de llamar a `tick` durante 1,5 s (pausa, carga), el audio local se silencia solo, o baja si así se ha elegido, durante 10 minutos como mucho.
 
@@ -56,7 +60,7 @@ GameState ─ EarsTracker (¿auriculares?) ─ ContextMachine (¿dónde está?) 
 | En el coche | Interior | Suena |
 | Con auriculares, también en actividad | Estéreo directo | Suena |
 | Nadando con auriculares | Según el ajuste | Según el ajuste |
-| A pie sin auriculares | Según `on_exit` | Pausa, salvo `follow` |
+| A pie sin auriculares | Según `on_exit` | Según `on_exit`; en `world`, pausa cuando deja de oírse. Si el mezclador no responde, pausa al salir |
 | Misión que controla la radio | Silencio | Pausa |
 | Cinemática, cambio de personaje, carga, juego en pausa | Según el ajuste; de fábrica, silencio | Según el ajuste; de fábrica, pausa |
 
@@ -84,6 +88,14 @@ Vice Audio puede pasar a ser el módulo Vice Music de un paquete mayor. Lo reuti
 En cada fotograma el juego publica un objetivo: `Off`, `Hold` (en silencio) o `Play`. No espera respuesta. El hilo de Spotify compara el objetivo con lo que suena y envía como mucho una orden, tras comprobar que el objetivo no ha cambiado. El objetivo sirve de latido: si faltan durante 1,5 s, `Play` pasa a valer `Hold`.
 
 Solo pausa lo que puso el mod. Un silencio de más de un segundo que nadie pidió se toma como pausa del usuario.
+
+## Volumen de Spotify
+
+`App` calcula el mismo `AcousticTarget` que para la música local y `level_of` lo reduce a volumen y lado. `LevelWorker` recibe ese objetivo en cada fotograma, que también sirve de latido, y escribe en Windows como mucho cada 25 ms.
+
+`LevelKeeper` guarda lo que tenía el usuario y lo que escribió el mod. Si Windows muestra otra cosa, la ha cambiado el usuario y se respeta. El apunte en disco se escribe antes del primer cambio y se borra después de devolver el último. Contiene números y una huella de la sesión, no rutas ni nombres.
+
+Si algo falla aquí, `ready()` pasa a falso y Spotify vuelve a comportarse como en 0.4.0.
 
 ## Devolver la radio original
 

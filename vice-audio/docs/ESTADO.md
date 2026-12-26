@@ -1,6 +1,6 @@
-# Estado de las funciones en 0.4.0
+# Estado de las funciones en 0.5.0
 
-**Comprobadas dentro de GTA VI: ninguna.** No he tenido acceso al juego.
+**Comprobadas dentro de GTA VI: ninguna.** No he tenido acceso al juego. Tampoco a la aplicación de Spotify ni a un mando físico.
 
 | Grupo | Qué significa |
 |---|---|
@@ -26,10 +26,16 @@
 | Cálculo del audio espacial y de la acústica interior | Pruebas |
 | Atenuación progresiva y su recuperación | Señal de audio |
 | Spotify: órdenes, orden aleatorio, repetir, avanzar, pausas del usuario | Controles reales de Windows con un reproductor de prueba, **no con Spotify** |
+| Volumen de Spotify por distancia y lado; devolverlo siempre | **Mezclador real de Windows**, con un reproductor de prueba |
+| Pausar Spotify al alejarse, reanudar al volver, fundidos, bajar en situaciones | Pruebas con el juego simulado |
+| No reanudar lo que pausaste tú | Pruebas |
+| Accesos de Spotify: leer enlaces, guardar, renombrar y quitar | Pruebas, también con enlaces manipulados |
+| Eco de garaje | Señal de audio |
+| Teclas y combinaciones del mando configurables | Pruebas |
 | Decidir cuándo devolver la radio original | Pruebas y `.asi` con el juego simulado |
 | Nunca dos músicas a la vez | Pruebas con el juego simulado |
 | Encontrar LMB independiente, instalar, actualizar, volver atrás y desinstalar | Instalador en Windows PowerShell 5.1 |
-| Las 43 nativas existen con el mismo hash en la tabla de VISE | `tools/check_natives.py` |
+| Las 44 nativas existen con el mismo hash en la tabla de VISE | `tools/check_natives.py` |
 
 ## Implementadas, pendientes de probar en el juego
 
@@ -45,7 +51,9 @@
 | Emisora de la rueda como interruptor | Que el juego informe de la emisora sintonizada |
 | Que el juego ignore las teclas mientras escribes | Solo se frenan las acciones conocidas |
 | Mando | Un mando físico |
-| Spotify | La aplicación real |
+| Spotify: órdenes, volumen situado | Que la aplicación real aparezca en Windows como el reproductor de prueba |
+| Abrir accesos y búsquedas en Spotify | La dirección de canción y álbum está documentada; la de playlist, artista y búsqueda, no la he visto en su documentación actual |
+| Eco de garaje | Que el juego considere el garaje un interior |
 | Convivencia con Ray Reconstruction y XeSS FG | Todo; pasos en `PRUEBAS.md` |
 
 ## Experimentales, apagadas de fábrica
@@ -55,8 +63,9 @@
 | Reaccionar a conversaciones | La documentación de la nativa es de fiabilidad media; solo detecta diálogos del guion |
 | Reaccionar a llamadas | VISE dice si existe la pantalla de llamada; no garantiza que haya una en curso |
 | Reaccionar a combates | Sin comprobar cuánto tarda en apagarse |
+| Reaccionar al motor apagado | Sin comprobar con motores averiados o al arrancar |
 | Icono en el móvil | VISE no lo ha ejecutado en el juego; puede cerrarlo |
-| Atajos LB + cruceta | Pueden chocar con acciones del juego |
+| Atajos del mando sin abrir nada | Pueden chocar con acciones del juego |
 | `wheel_station` | Sustituye una emisora hasta reiniciar. No recomendada |
 
 Con ellas apagadas no se hace ninguna consulta al juego para detectarlas.
@@ -65,8 +74,10 @@ Con ellas apagadas no se hace ninguna consulta al juego para detectarlas.
 
 | Función | Motivo |
 |---|---|
-| Búsqueda, playlists, favoritos, cola y volumen de Spotify | Sus condiciones no autorizan expresamente este uso; ver `VIABILIDAD.md`. Disponibles con música local |
-| Audio espacial, atenuación o fundidos con Spotify | Exigiría capturar su sonido |
+| Enlazar la cuenta de Spotify; ver sus playlists, favoritos y cola; buscar y elegir canción sin salir del juego | Sus condiciones exigen aprobación por escrito para usarlo en un juego; ver `VIABILIDAD.md`. Alternativa: accesos que abren su aplicación. Con música local está todo |
+| Filtros, graves y eco con Spotify | Exigiría capturar su sonido |
+| Sonido de túnel | Sin función verificada |
+| Obstáculos sueltos entre el coche y tú | La nativa existe, pero no está documentado qué significan dos de sus argumentos |
 | Vice Music dibujada en el cristal del móvil | VISE no lo ofrece; su alternativa activa el overlay |
 | Distinguir el gimnasio o una tienda | No hay identificadores verificados. La música sigue sonando en ambos |
 | Emisora propia con nombre e icono en la rueda | Exige sustituir una original o escribir en la memoria del juego |

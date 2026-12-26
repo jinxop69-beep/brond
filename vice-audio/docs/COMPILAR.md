@@ -45,7 +45,7 @@ a665de97464a8109cdda102b34dd0801ed12724c05e493364bf995e54056bb32  ViceAudio.asi
 6e867428b441130d8c60de42ad3eb5485ed5b80767a86c8569d30c329ef840fe  vice-audio-lab.exe
 ```
 
-Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.4.0.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
+Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.5.0.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
 
 ## Pruebas adicionales en Windows
 
@@ -53,6 +53,7 @@ Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.4.0.zip`. Los `
 |---|---|
 | `build\Release\va_asi_host.exe <ruta completa a ViceAudio.asi>` | Carga el `.asi` con un juego simulado. No toques el teclado durante 45 segundos |
 | `build\Release\va_smtc_test.exe` | Prueba los controles multimedia de Windows con un reproductor propio. Cierra Spotify antes |
+| `build\Release\va_mixer_test.exe` | Prueba el volumen por aplicación con un tono. Cierra Spotify antes |
 | `powershell -File tests\installer_tests.ps1 dist\ViceAudio` | Prueba el instalador en una carpeta temporal |
 
 ## Linux: núcleo y detectores de errores
