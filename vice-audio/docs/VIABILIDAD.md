@@ -24,10 +24,10 @@ Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su
 
 ## Versiones comprobadas
 
-| Proyecto | Revisado para 0.6.0 | Efecto en Vice Audio |
+| Proyecto | Revisado para 0.6.1 | Efecto en Vice Audio |
 |---|---|---|
 | LMB 0.9.1 (`8e9044a`) | Motor nativo, con `larp.exe` en la carpeta principal | VISE debe estar a su lado. Ver [INFORME-MOONSHOT.md](INFORME-MOONSHOT.md). Las versiones anteriores siguen valiendo |
-| VISE (`95df494`, posterior a 1.0.1) | Reconoce Moonshot y recupera el móvil en él; sin publicar | Ninguno en el código. La cabecera del SDK es la misma |
+| VISE (`2515050`, posterior a 1.0.1) | Reconoce Moonshot y recupera el móvil en él; sin publicar | Ninguno en el código. La cabecera del SDK es la misma |
 | ViceHook 0.35.0 (`875d571`) | Más nativas documentadas | Ninguno |
 
 "Ninguno" es una conclusión del código, no de una prueba con LMB.

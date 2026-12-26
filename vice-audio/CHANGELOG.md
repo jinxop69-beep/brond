@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.6.1 (26 de diciembre de 2026) – Estabilidad
+
+Sin funciones nuevas. Sin probar dentro del juego ni con la aplicación real de Spotify. Detalle en `INFORME-CORRECCIONES-0.6.1.md`.
+
+- **La nota con tu volumen de Spotify ya no se borra antes de tiempo.** Si Windows rechazaba la vuelta al terminar una atenuación y el juego se cerraba de golpe, Spotify se quedaba bajo. Ahora se borra solo después de leer en Windows que el volumen es el tuyo.
+- Lo mismo si Windows acepta el cambio pero no lo aplica, o solo devuelve una parte.
+- `Restaurar.cmd` también lo comprueba leyendo.
+- Si arreglas el volumen a mano mientras Windows rechaza la vuelta, se respeta lo que pongas.
+- Con el sonido del todo a un lado, un redondeo podía dejar de atender a Spotify.
+
 ## 0.6.0 (26 de diciembre de 2026) – LMB Moonshot
 
 Sin probar dentro del juego ni con la aplicación real de Spotify. Con LMB 0.9.1, VISE debe estar junto a `larp.exe`; ver `INFORME-MOONSHOT.md`.

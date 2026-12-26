@@ -36,7 +36,7 @@ LevelGoal level_of(const AcousticTarget& t) {
 
 Levels apply(const Levels& user, float gain, float pan) {
     const float a = (std::clamp(pan, -1.0f, 1.0f) + 1) * 0.78539816f; // igual que el panorama de la música local
-    return {user.volume * clamp01(gain), user.left * std::min(1.0f, std::cos(a) * 1.41421356f), user.right * std::min(1.0f, std::sin(a) * 1.41421356f)};
+    return {user.volume * clamp01(gain), user.left * clamp01(std::cos(a) * 1.41421356f), user.right * clamp01(std::sin(a) * 1.41421356f)}; // el coseno de 90° sale negativo por un pelo
 }
 
 // ---- LevelKeeper ------------------------------------------------------------------------------
@@ -49,9 +49,12 @@ LevelKeeper::Kept& LevelKeeper::keep(const std::string& id, const Levels& now) {
             k.from_note = false;
             k.wrote = k.tried = now;
             changed_ = true;
-        } else if (is(k.tried)) { k.wrote = k.tried; k.gain = k.next_gain; } // llegó aunque Windows dijera que no
-        else if (!is(k.wrote)) { // el usuario ha movido el mezclador
-            k.user.volume = clamp01(k.gain > 0.2f ? now.volume / k.gain : now.volume);
+        } else if (is(k.tried)) { k.wrote = k.tried; k.gain = k.next_gain; } // llegó, aunque Windows dijera que no
+        else if (!is(k.wrote)) { // el usuario ha movido el mezclador. Si ya se le estaba devolviendo, vale tal cual
+            const float g = k.accepted || k.next_gain == 1 ? k.next_gain : k.gain;
+            k.user.volume = clamp01(g > 0.2f ? now.volume / g : now.volume);
+            k.wrote.volume = now.volume;
+            k.gain = g;
             changed_ = true;
         }
         return k;
@@ -64,43 +67,44 @@ LevelKeeper::Kept& LevelKeeper::keep(const std::string& id, const Levels& now) {
     return kept_.back();
 }
 
+// Lo que se quiere ya está en Windows. Si no, queda pedido.
+bool LevelKeeper::arrived(Kept& k, const Levels& want, const Levels& now, float gain, bool exact) {
+    // Exacto en los extremos; entre medias, sin molestar a Windows por diferencias que no se oyen. Si ya se escribió esto
+    // mismo y Windows lo aceptó, lo que falte es su redondeo.
+    const bool asked = k.accepted && same(k.tried, want, 1e-6f);
+    k.tried = want;
+    k.next_gain = gain;
+    k.accepted = false;
+    if (!same(want, now, exact && !asked ? 1e-5f : 0.003f)) return false;
+    k.wrote = k.tried = now;
+    k.gain = gain;
+    return true;
+}
+
 std::optional<Levels> LevelKeeper::step(const std::string& id, const Levels& now, float gain, float pan) {
     if (!sane(now)) return std::nullopt;
     Kept& k = keep(id, now);
-    k.leaving = false;
     const Levels want = apply(k.user, gain, pan);
-    if (const bool off = !same(want, k.user, 1e-5f); off != k.off) { k.off = off; changed_ = true; }
-    k.tried = want;
-    k.next_gain = clamp01(gain);
-    // Exacto en los extremos; entre medias, sin molestar a Windows por diferencias que no se oyen.
-    if (same(want, now, gain == 0 || (gain == 1 && pan == 0) ? 1e-5f : 0.003f)) {
-        k.wrote = k.tried = now;
-        k.gain = k.next_gain;
-        return std::nullopt;
-    }
-    return want;
+    const bool home = same(want, k.user, 1e-5f), done = arrived(k, want, now, clamp01(gain), gain == 0 || home);
+    if (const bool off = !(home && done); off != k.off) { k.off = off; changed_ = true; } // pedir la vuelta no es haber vuelto
+    return done ? std::nullopt : std::optional(want);
 }
 
 std::optional<Levels> LevelKeeper::give_back(const std::string& id, const Levels& now) {
     for (size_t i = 0; i < kept_.size(); ++i) if (kept_[i].id == id) {
+        if (!sane(now)) return std::nullopt;
         Kept& k = keep(id, now);
-        k.leaving = true;
-        k.tried = k.user;
-        k.next_gain = 1;
-        if (!same(k.user, now, 1e-5f)) return k.user;
-        written(id);
+        const Levels user = k.user;
+        if (!arrived(k, user, now, 1, true)) return user;
+        kept_.erase(kept_.begin() + std::ptrdiff_t(i));
+        changed_ = true;
         return std::nullopt;
     }
     return std::nullopt;
 }
 
 void LevelKeeper::written(const std::string& id) {
-    for (size_t i = 0; i < kept_.size(); ++i) if (Kept& k = kept_[i]; k.id == id) {
-        k.wrote = k.tried;
-        k.gain = k.next_gain;
-        if (k.leaving) { kept_.erase(kept_.begin() + std::ptrdiff_t(i)); changed_ = true; }
-        return;
-    }
+    for (auto& k : kept_) if (k.id == id) k.accepted = true;
 }
 
 void LevelKeeper::drop_lost_twins(const std::vector<std::string>& present) {
@@ -237,19 +241,21 @@ void LevelWorker::run() {
             if (scan) next_scan = t + 2;
             const auto all = mixer->read(scan);
             seen = all.size();
+            const auto ask = [&](const LevelSession& a) { return on ? keeper_.step(a.id, a.now, gain, pan) : keeper_.give_back(a.id, a.now); };
             std::vector<std::pair<size_t, Levels>> todo;
-            for (size_t i = 0; i < all.size(); ++i)
-                if (const auto w = on ? keeper_.step(all[i].id, all[i].now, gain, pan) : keeper_.give_back(all[i].id, all[i].now)) todo.emplace_back(i, *w);
+            for (size_t i = 0; i < all.size(); ++i) if (const auto w = ask(all[i])) todo.emplace_back(i, *w);
             if (on && keeper_.touched()) save_note();
             for (auto& [i, w] : todo) { // una sesión averiada no deja a las demás sin su volumen
                 try { mixer->write(i, w); keeper_.written(all[i].id); } catch (...) { failed = true; }
             }
+            if (!todo.empty() && gain == 1 && pan == 0) // se le devuelve lo suyo: se comprueba leyéndolo, no por la respuesta
+                for (auto& a : mixer->read(false)) if (ask(a)) failed = true;
             if (!on) {
                 std::vector<std::string> present;
                 for (auto& a : all) present.push_back(a.id);
                 keeper_.drop_lost_twins(present);
             }
-            save_note(); // el apunte se borra cuando ya está devuelto
+            save_note(); // el apunte se borra cuando ya se ha visto devuelto
         } catch (...) { // dispositivo desconectado, servicio de audio reiniciado...
             failed = true;
         }
@@ -279,12 +285,14 @@ bool restore_levels(LevelBackend& mixer, const fs::path& note) {
     LevelKeeper k;
     k.recover(read_note(note));
     if (k.empty()) return true;
-    const auto all = mixer.read(true);
+    auto all = mixer.read(true);
     std::vector<std::string> present;
     for (size_t i = 0; i < all.size(); ++i) {
         present.push_back(all[i].id);
         try { if (const auto w = k.give_back(all[i].id, all[i].now)) { mixer.write(i, *w); k.written(all[i].id); } } catch (...) {}
     }
+    all = mixer.read(false); // lo que cuenta es verlo, no que Windows conteste que sí
+    for (auto& a : all) k.give_back(a.id, a.now);
     k.drop_lost_twins(present);
     std::error_code ec;
     if (k.empty()) fs::remove(note, ec);

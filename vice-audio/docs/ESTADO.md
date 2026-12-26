@@ -1,4 +1,4 @@
-# Estado de las funciones en 0.6.0
+# Estado de las funciones en 0.6.1
 
 **Comprobadas dentro de GTA VI: ninguna.** No he tenido acceso al juego. Tampoco a la aplicación de Spotify ni a un mando físico.
 
@@ -9,11 +9,11 @@
 | Experimentales | Hay dudas razonables. Vienen apagadas |
 | Descartadas | No se pueden hacer con las condiciones acordadas |
 
-## Cómo se ha comprobado lo nuevo de 0.6.0
+## Cómo se ha comprobado lo nuevo de 0.6.0 y 0.6.1
 
 | Función | Compilada | Simulada | En Windows real | Dentro del juego |
 |---|---|---|---|---|
-| Devolver el volumen de Spotify cuando Windows falla | Sí | Sí, provocando los fallos | Solo sin fallos: el mezclador real, con un reproductor de prueba | No |
+| Devolver el volumen de Spotify cuando Windows falla | Sí | Sí, provocando los fallos | Sí: mezclador real, rechazo provocado por la prueba, proceso terminado de golpe y reproductor de prueba | No |
 | Instalar con Moonshot y traer los datos de `bin` | – | Sí, con una copia vacía de las carpetas | Sí, en PowerShell 5.1 | No |
 | Detectar el juego abierto en la carpeta principal | – | – | Sí, con un programa llamado `larp.exe` | No |
 | Que LMB 0.9.1 cargue VISE desde la carpeta principal | – | No | No. Leído en su código y en avisos de usuarios | No |

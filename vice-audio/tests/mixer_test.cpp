@@ -40,8 +40,8 @@ static int tone() {
     ma_device_uninit(&d);
     return 0;
 }
-static HANDLE launch(std::wstring exe) {
-    exe = L"\"" + exe + L"\" --tono";
+static HANDLE launch(std::wstring exe, const std::wstring& args = L"--tono") {
+    exe = L"\"" + exe + L"\" " + args;
     STARTUPINFOW si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION p{};
@@ -65,8 +65,24 @@ static Heard hear() { // máximo durante 300 ms
     return h;
 }
 
+// El mezclador real, menos las subidas de volumen: así se ve una vuelta rechazada con la sesión activa.
+struct NoWayBack : LevelBackend {
+    std::unique_ptr<LevelBackend> real = make_mixer_backend();
+    std::vector<LevelSession> last;
+    std::vector<LevelSession> read(bool r) override { return last = real->read(r); }
+    void write(size_t i, const Levels& v) override { if (v.volume > last.at(i).now.volume + 0.001f) throw 1; real->write(i, v); }
+};
+static int cut(const wchar_t* note) { // el juego: atenúa, termina la atenuación y lo matan sin despedida
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    LevelWorker w([] { return std::make_unique<NoWayBack>(); }, note);
+    for (int t = 0; t < 1500; t += 16) { w.set({0.25f, 0, 0.05f}, false); nap(16); }
+    for (int t = 0; t < 30000; t += 16) { w.set({1, 0, 0.05f}, false); nap(16); }
+    return 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc > 1 && std::wstring(argv[1]) == L"--tono") return tone();
+    if (argc > 2 && std::wstring(argv[1]) == L"--corte") return cut(argv[2]);
     SetConsoleOutputCP(CP_UTF8);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     IMMDeviceEnumerator* en = nullptr;
@@ -136,6 +152,29 @@ int wmain(int argc, wchar_t** argv) {
     }
     CHECK(near_(now().volume, 0.6f) && now().left == 1 && now().right == 1 && !std::filesystem::exists(note));
 
+    { // del todo a un lado y de vuelta: Windows no admite volúmenes ni una pizca por debajo de cero
+        LevelWorker w([] { return make_mixer_backend(); }, note);
+        for (float side : {1.0f, -1.0f}) {
+            for (int t = 0; t < 900; t += 16) { w.set({0.5f, side, 0.05f}, false); nap(16); }
+            const Levels n = now(); CHECK(near_(n.volume, 0.3f) && near_(side > 0 ? n.left : n.right, 0) && near_(side > 0 ? n.right : n.left, 1));
+        }
+        for (int t = 0; t < 900; t += 16) { w.set({1, 0, 0.05f}, false); nap(16); }
+        const Levels n = now(); CHECK(near_(n.volume, 0.6f) && near_(n.left, 1) && near_(n.right, 1) && !std::filesystem::exists(note));
+    }
+    { // 80 %, atenuado al 20 %, vuelta rechazada con la sesión activa y proceso terminado de golpe
+        mix->write(0, {0.8f, 1, 1});
+        const HANDLE g = launch(self, L"--corte \"" + note.wstring() + L"\"");
+        CHECK(g != nullptr);
+        nap(4000);
+        const Levels low = now();
+        std::printf("con la vuelta rechazada: %.2f\n", low.volume);
+        CHECK(near_(low.volume, 0.2f) && std::filesystem::exists(note));
+        close(g);
+        CHECK(near_(now().volume, 0.2f) && std::filesystem::exists(note));
+        { LevelWorker w([] { return make_mixer_backend(); }, note); nap(1500); } // el siguiente arranque del juego
+        CHECK(near_(now().volume, 0.8f) && now().left == 1 && !std::filesystem::exists(note));
+        mix->write(0, {0.6f, 1, 1});
+    }
     { // cierre inesperado: el apunte queda y el volumen también
         LevelKeeper k;
         const auto s = mix->read(true);

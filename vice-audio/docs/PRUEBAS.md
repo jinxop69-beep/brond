@@ -11,25 +11,29 @@ El mundo simulado responde como dice la documentación de VISE. Si una función 
 
 ## Automáticas
 
-Ejecutadas el 26 de diciembre de 2026 sobre 0.6.0.
+Ejecutadas el 26 de diciembre de 2026 sobre 0.6.1, salvo donde se indica.
 
 | Prueba | Linux | Wine 9 | Windows (GitHub Actions, MSVC) |
 |---|---|---|---|
-| Núcleo: unas 4300 comprobaciones | Pasa | Pasa | Pasa |
+| Núcleo: unas 4450 comprobaciones | Pasa | Pasa | Pasa |
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
 | Adaptador de VISE simulado, 11 348 comprobaciones | Pasa | Pasa | Pasa |
 | Interfaz dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
 | `.asi` cargado tres veces seguidas, unas 80 comprobaciones | – | Pasa | Pasa |
 | **Controles multimedia reales de Windows**, 24 comprobaciones | – | No disponibles | Pasa |
-| **Mezclador de volumen real de Windows**, 13 comprobaciones | – | Sin tarjeta de sonido | Pasa, con un cable de audio virtual |
+| **Mezclador de volumen real de Windows**, 20 comprobaciones | – | Sin tarjeta de sonido | Pasa, con un cable de audio virtual |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
 | Instalador, con carpetas de antes y de Moonshot, unas 60 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
-| Actualizar de 0.5.0 a 0.6.0, volver y regresar, con los paquetes | PowerShell 7 | – | – |
+| Actualizar de 0.6.0 a 0.6.1, volver y regresar, con los paquetes | PowerShell 7 | – | – |
 | Nativas contra la tabla de VISE | 44 de 44 | – | – |
 | Sumas de las dependencias | Pasa | – | – |
 | Dos compilaciones en carpetas distintas dan el mismo archivo | – | – | Pasa |
 
 El número de comprobaciones varía un poco: algunas se repiten según el tiempo que tarden los hilos.
+
+### Pruebas nuevas de 0.6.1
+
+Tu volumen de Spotify cuando Windows rechaza la vuelta y el juego se cierra de golpe. Casos y resultados, antes y después, en `INFORME-CORRECCIONES-0.6.1.md`.
 
 ### Pruebas nuevas de 0.6.0
 
@@ -202,7 +206,7 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 33b | Pon Conversaciones, Llamadas y Combates en "Baja" | Baja solo cuando toca y vuelve después. Si no, déjalo en "Sigue" |
 | 33c | Con ventanillas abiertas, dentro del coche; después, entra en un edificio con el coche sonando fuera | Menos graves; después, más apagada |
 | 33d | Sal del juego y vuelve a entrar | Misma canción, más o menos en el mismo segundo |
-| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.6.0 |
+| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.6.1 |
 | 35 | `Restaurar.cmd` y después `Desinstalar.cmd` | `vise.ini` y `plugins` como antes; todas las emisoras suenan |
 
 Si algo falla, envía el registro de VISE, `vice-audio.ini` y el número del paso.

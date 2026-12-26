@@ -1915,6 +1915,7 @@ static void test_level_math() {
     { const Levels l = apply(user, 1, 0); CHECK(near_(l.volume, 0.8f) && near_(l.left, 1) && near_(l.right, 0.9f)); } // sin tocar
     { const Levels l = apply(user, 0.5f, 1); CHECK(near_(l.volume, 0.4f) && near_(l.left, 0) && near_(l.right, 0.9f)); }
     { const Levels l = apply(user, 9, -3); CHECK(near_(l.volume, 0.8f) && near_(l.right, 0)); } // nunca por encima de lo del usuario
+    for (float p : {-1.0f, 1.0f}) { const Levels l = apply(user, 1, p); CHECK(l.left >= 0 && l.right >= 0 && std::min(l.left, l.right) == 0); }
     AcousticTarget t; t.gain = 1; t.cutoff_hz = 20000; CHECK(near_(level_of(t).gain, 1));
     t.cutoff_hz = 400; CHECK(near_(level_of(t).gain, 0.55f)); // cerrado: no hay filtro, se compensa bajando
     t.pan = NAN; CHECK(level_of(t).pan == 0);
@@ -1925,12 +1926,12 @@ static void test_level_math() {
     CHECK(!k.step("a", *w, 0.25f, 0)); // ya está
     Levels moved = *w; moved.volume = 0.1f; // el usuario lo baja a la mitad desde Windows
     w = k.step("a", moved, 0.25f, 0); CHECK(!w);
-    w = k.give_back("a", moved); CHECK(w && near_(w->volume, 0.4f) && near_(w->right, 0.9f) && !k.empty()); k.written("a"); CHECK(k.empty()); // hasta que Windows no lo acepta, no se olvida
+    w = k.give_back("a", moved); CHECK(w && near_(w->volume, 0.4f) && near_(w->right, 0.9f) && !k.empty()); k.written("a"); CHECK(!k.empty() && !k.give_back("a", *w) && k.empty()); // hasta verlo en Windows, no se olvida
     CHECK(!k.give_back("a", moved)); // olvidada
     // Bajada del todo y subida por el usuario: se queda con lo suyo.
     w = k.step("b", user, 0, 0); CHECK(w && w->volume == 0); k.written("b");
     moved = *w; moved.volume = 0.5f; k.step("b", moved, 0, 0);
-    w = k.give_back("b", {0, 1, 0.9f}); CHECK(w && near_(w->volume, 0.5f)); k.written("b");
+    w = k.give_back("b", {0, 1, 0.9f}); CHECK(w && near_(w->volume, 0.5f)); k.written("b"); CHECK(!k.give_back("b", *w));
     // Apunte de una sesión anterior.
     k.step("c", user, 0.1f, 0.5f);
     const std::string note = k.note();
@@ -1948,6 +1949,8 @@ struct Mixer {
     Levels v{0.8f, 1, 1};
     bool open = true, broken = false;
     int fail = 0; // rechazar tantas escrituras
+    bool ignore = false;   // decir que sí y no hacer nada
+    bool only_volume = false; // cambiar el volumen y rechazar los canales
     std::vector<LevelSession> more; // otras sesiones de Spotify
     std::atomic<int> reads{0}, writes{0};
     std::atomic<float> lowest{1}, highest{0};
@@ -1970,6 +1973,8 @@ struct MixerBackend : LevelBackend {
         std::lock_guard l(m->mu); ++m->writes;
         if (m->broken) throw 1;
         if (m->fail > 0) { --m->fail; throw 1; }
+        if (m->ignore) return;
+        if (m->only_volume) { m->v.volume = x.volume; throw 1; }
         if (i) { m->more.at(i - 1).now = x; return; }
         if (!fs::exists(m->note)) m->unnoted = true;
         m->v = x; m->lowest = std::min(m->lowest.load(), x.volume); m->highest = std::max(m->highest.load(), x.volume);
@@ -1996,9 +2001,9 @@ static void test_level_worker() {
         hold(*w, {0.25f, 0, 0.02f}, [] { return false; }, 300); CHECK(m->writes == writes); // quieto: nada que escribir
         CHECK(hold(*w, {0.25f, 1, 0.02f}, [&] { return m->now().left < 0.02f && m->now().right > 0.98f; }));
         { std::lock_guard l(m->mu); m->v.volume = 0.1f; } // el usuario mueve el mezclador
-        hold(*w, {0.25f, 0, 0.02f}, [&] { return m->now().left > 0.98f; });
+        CHECK(hold(*w, {0.25f, 0, 0.02f}, [&] { return m->now().left > 0.98f; })); // vuelve del todo a un lado
         w->release(); CHECK(wait_for([&] { return near_(0.4f) && !fs::exists(note); }));
-        CHECK(!w->ready());
+        CHECK(wait_for([&] { return !w->ready(); }));
         // Desde el silencio, sin golpe.
         { std::lock_guard l(m->mu); m->v = {0.8f, 1, 1}; m->lowest = 1; }
         w->set({1, 0, 0.1f}, true); CHECK(wait_for([&] { return m->now().volume < 0.3f; }));
@@ -2102,6 +2107,115 @@ static void test_level_failures() {
         CHECK(hold(*w, {0.5f, 0, 0.02f}, [&] { std::lock_guard l(m->mu); return std::fabs(m->more[0].now.volume - 0.4f) < 0.01f; }));
         { std::lock_guard l(m->mu); m->more.clear(); }
         w->release(); CHECK(wait_for([&] { return near_(0.8f) && !fs::exists(note); }));
+    }
+}
+
+// Fin de la atenuación con la sesión activa (gain=1, pan=0) y Windows rechazando la vuelta: el apunte tiene que seguir.
+static std::string g_exe;
+static constexpr int kRejectAll = 1 << 30;
+static void cut_child(const fs::path& note) { // otro proceso: 80 %, atenuado al 20 %, vuelta rechazada y corte sin despedida
+    auto m = std::make_shared<Mixer>(); m->note = note;
+    LevelWorker w([m] { return std::make_unique<MixerBackend>(m); }, note);
+    const auto hold = [&](LevelGoal g, const std::function<bool()>& f) { for (int i = 0; i < 800; ++i) { w.set(g, false); if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(5)); } return false; };
+    if (!hold({0.25f, 0, 0.02f}, [&] { return std::fabs(m->now().volume - 0.2f) < 0.01f; })) std::_Exit(3);
+    int before;
+    { std::lock_guard l(m->mu); m->fail = kRejectAll; before = m->writes; }
+    if (!hold({1, 0, 0.02f}, [&] { return m->writes >= before + 2; })) std::_Exit(4);
+    std::_Exit(std::fabs(m->now().volume - 0.2f) < 0.01f ? 7 : 5);
+}
+static void test_level_restore() {
+    const auto near_ = [](float a, float b) { return std::fabs(a - b) < 0.002f; };
+    const Levels user{0.8f, 1, 1}, low{0.2f, 1, 1};
+    const auto note_ok = [](const LevelKeeper& k) { return k.touched() && k.note().find("0.8 1 1") != std::string::npos; };
+    { // solo las cuentas
+        LevelKeeper k;
+        auto w = k.step("a", user, 0.25f, 0); CHECK(w && near_(w->volume, 0.2f)); k.written("a");
+        CHECK(!k.step("a", low, 0.25f, 0));
+        for (int i = 0; i < 3; ++i) { w = k.step("a", low, 1, 0); CHECK(w && near_(w->volume, 0.8f) && note_ok(k)); } // rechazada: no se llama a written()
+        k.written("a"); CHECK(note_ok(k));                    // aceptada, pero aún sin ver
+        w = k.step("a", low, 1, 0); CHECK(w && near_(w->volume, 0.8f) && note_ok(k)); // no era verdad
+        LevelKeeper next; next.recover(k.note()); w = next.step("a", low, 1, 0); CHECK(w && near_(w->volume, 0.8f) && note_ok(next)); // lo mismo tras un cierre brusco
+        next.written("a"); CHECK(!next.step("a", user, 1, 0) && next.note().empty());
+        k.written("a"); CHECK(!k.step("a", user, 1, 0) && k.note().empty() && !k.touched());
+    }
+    { // solo vuelve el volumen, no el lado
+        LevelKeeper k; k.step("a", user, 0.25f, 0.8f); k.written("a");
+        const Levels part{0.8f, 0.3f, 1}; const auto w = k.step("a", part, 1, 0); CHECK(w && near_(w->left, 1) && note_ok(k));
+        LevelKeeper g; g.step("a", user, 0.25f, 0.8f); g.written("a"); CHECK(g.give_back("a", part) && note_ok(g)); g.written("a"); CHECK(!g.empty() && g.give_back("a", part)); g.written("a"); CHECK(!g.give_back("a", user) && g.empty());
+    }
+    { // Windows redondea: no se escribe sin fin ni se queda pendiente
+        LevelKeeper k; k.step("a", user, 0.25f, 0); k.written("a"); k.step("a", low, 1, 0); k.written("a");
+        CHECK(!k.step("a", {0.7991f, 1, 1}, 1, 0) && k.note().empty());
+        LevelKeeper g; g.step("a", user, 0.25f, 0); g.written("a"); g.give_back("a", low); g.written("a"); CHECK(!g.give_back("a", {0.7991f, 1, 1}) && g.empty());
+    }
+    { // el usuario mueve el mezclador justo después de una escritura aceptada: cuenta con la ganancia nueva
+        LevelKeeper k; k.step("a", user, 0.5f, 0); k.written("a"); k.step("a", {0.4f, 1, 1}, 0.25f, 0); k.written("a");
+        k.step("a", {0.1f, 1, 1}, 0.25f, 0); const auto w = k.give_back("a", {0.1f, 1, 1}); CHECK(w && near_(w->volume, 0.4f));
+    }
+    { // o lo arregla a mano porque la vuelta no llega: vale lo que ponga, sin multiplicarlo
+        LevelKeeper k; k.step("a", user, 0.25f, 0); k.written("a"); k.step("a", low, 1, 0);
+        CHECK(!k.step("a", {0.5f, 1, 1}, 1, 0) && k.note().empty() && !k.give_back("a", {0.5f, 1, 1}) && k.empty());
+    }
+    // Con el hilo y el archivo de verdad.
+    const auto d = tmp_dir("volumen-vuelta");
+    const fs::path note = d / "spotify-volumen.txt";
+    auto m = std::make_shared<Mixer>(); m->note = note;
+    const auto vol = [&](float v) { return std::fabs(m->now().volume - v) < 0.01f; };
+    const auto make = [&] { return std::make_unique<LevelWorker>([m] { return std::make_unique<MixerBackend>(m); }, note); };
+    const auto hold = [](LevelWorker& w, LevelGoal g, const std::function<bool()>& f, int ms = 4000) {
+        for (int i = 0; i < ms / 5; ++i) { w.set(g, false); if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+        return false;
+    };
+    const auto text = [](const fs::path& p) { std::ifstream f(p); return std::string(std::istreambuf_iterator<char>(f), {}); };
+    enum { Reject, Ignore, OnlyVolume, Paused };
+    for (int how : {Reject, Ignore, OnlyVolume, Paused}) {
+        { std::lock_guard l(m->mu); m->v = user; m->fail = 0; m->ignore = m->only_volume = false; } fs::remove(note);
+        auto w = make();
+        const float pan = how == OnlyVolume ? 0.8f : 0;
+        CHECK(hold(*w, {0.25f, pan, 0.02f}, [&] { return vol(0.2f); })); hold(*w, {0.25f, pan, 0.02f}, [] { return false; }, 150);
+        int before;
+        { std::lock_guard l(m->mu); (how == Ignore ? m->ignore : how == OnlyVolume ? m->only_volume : (m->fail = kRejectAll, m->ignore)) = how == Ignore || how == OnlyVolume; before = m->writes; }
+        const auto tried = [&] { return m->writes >= before + 2; };
+        if (how == Paused) CHECK(wait_for(tried, 6000)); // el juego deja de llamar: menú de pausa
+        else CHECK(hold(*w, {1, 0, 0.02f}, tried));
+        hold(*w, {1, 0, 0.02f}, [] { return false; }, 100);
+        CHECK(text(note).find("0.8 1 1") != std::string::npos);
+        // Lo que quedaría en disco tras un corte de luz, y el siguiente arranque con Windows ya sano.
+        const fs::path after = d / "despues.txt"; std::error_code ec; fs::remove(after, ec); fs::copy_file(note, after, ec);
+        { auto m2 = std::make_shared<Mixer>(); m2->note = after; m2->v = m->now();
+          LevelWorker again([m2] { return std::make_unique<MixerBackend>(m2); }, after);
+          again.set({1, 0, 0.02f}, false);
+          CHECK(wait_for([&] { again.set({1, 0, 0.02f}, false); const Levels n = m2->now(); return near_(n.volume, 0.8f) && near_(n.left, 1) && !fs::exists(after); })); }
+        // Y sin corte: en cuanto Windows lo acepta, vuelve y se borra el apunte.
+        { std::lock_guard l(m->mu); m->fail = 0; m->ignore = m->only_volume = false; }
+        CHECK(hold(*w, {1, 0, 0.02f}, [&] { const Levels n = m->now(); return near_(n.volume, 0.8f) && near_(n.left, 1) && !fs::exists(note); }, 12000));
+        const int calm = m->writes; hold(*w, {1, 0, 0.02f}, [] { return false; }, 200); CHECK(m->writes == calm);
+        // Lo mismo al devolverlo del todo, si Windows dice que sí y no lo hace.
+        CHECK(hold(*w, {0.25f, 0, 0.02f}, [&] { return vol(0.2f); }));
+        { std::lock_guard l(m->mu); m->ignore = true; } w->release(); std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        CHECK(text(note).find("0.8 1 1") != std::string::npos);
+        { std::lock_guard l(m->mu); m->ignore = false; } CHECK(wait_for([&] { return vol(0.8f) && !fs::exists(note); }, 6000));
+    }
+    { // la herramienta de reparación tampoco lo da por hecho
+        { std::ofstream(note) << "vice-audio-volumen 1\ns1 0.8 1 1\n"; }
+        { std::lock_guard l(m->mu); m->v = low; m->ignore = true; } MixerBackend b(m);
+        CHECK(!restore_levels(b, note) && fs::exists(note));
+        { std::lock_guard l(m->mu); m->ignore = false; } CHECK(restore_levels(b, note) && vol(0.8f) && !fs::exists(note));
+    }
+    { // un proceso de verdad que muere a mitad
+        const fs::path n = d / "proceso.txt";
+        std::string cmd = "\"" + g_exe + "\" --corte \"" + n.string() + "\"";
+#ifdef _WIN32
+        cmd = "\"" + cmd + "\""; // cmd.exe quita las comillas de fuera
+#endif
+        int rc = std::system(cmd.c_str());
+#ifndef _WIN32
+        rc = WEXITSTATUS(rc);
+#endif
+        CHECK(rc == 7);
+        CHECK(text(n).find("0.8 1 1") != std::string::npos);
+        auto m2 = std::make_shared<Mixer>(); m2->note = n; m2->v = low;
+        { LevelWorker w([m2] { return std::make_unique<MixerBackend>(m2); }, n); CHECK(wait_for([&] { return near_(m2->now().volume, 0.8f) && !fs::exists(n); })); }
     }
 }
 
@@ -2386,6 +2500,8 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     timeBeginPeriod(1); // solo las pruebas: sin esto, cada espera de 1 ms dura unos 15
 #endif
+    g_exe = argv[0];
+    if (argc == 3 && std::string_view(argv[1]) == "--corte") { cut_child(argv[2]); return 9; }
     const fs::path fx = argc > 1 ? fs::path(argv[1]) : fs::path(__FILE__).parent_path() / "fixtures";
     const std::pair<const char*, std::function<void()>> all[] = {
         {"configuración", test_config}, {"texto", test_text}, {"etiquetas", test_tags}, {"lista", test_playlist},
@@ -2401,7 +2517,7 @@ int main(int argc, char** argv) {
         {"app: Spotify a pie", test_app_ears_spotify}, {"app: Vice Music", test_app_music}, {"carátulas", test_covers}, {"spotify: carátula", test_media_cover},
         {"biblioteca", test_library}, {"motor 0.4.0", test_engine_040}, {"app: situaciones", test_app_moments}, {"app: biblioteca y teclado", test_app_library},
         {"spotify: aleatorio, repetir y posición", test_media_extras},
-        {"volumen: cuentas", test_level_math}, {"volumen: hilo", test_level_worker}, {"volumen: fallos de Windows", test_level_failures}, {"app: Spotify en el mundo", test_app_spotify_world}, {"accesos de Spotify", test_links},
+        {"volumen: cuentas", test_level_math}, {"volumen: hilo", test_level_worker}, {"volumen: fallos de Windows", test_level_failures}, {"volumen: vuelta rechazada", test_level_restore}, {"app: Spotify en el mundo", test_app_spotify_world}, {"accesos de Spotify", test_links},
         {"otros mods", test_interop}, {"atajos", test_shortcuts}, {"eco", test_echo}, {"app: partida larga", test_long_run}};
     // Segundo argumento: parte del nombre de una prueba, o "2/6" para repartirlas en seis procesos.
     std::string only = argc > 2 ? argv[2] : "";

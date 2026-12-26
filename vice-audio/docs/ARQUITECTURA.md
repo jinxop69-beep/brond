@@ -97,7 +97,7 @@ Solo pausa lo que puso el mod. Un silencio de más de un segundo que nadie pidi�
 
 `App` calcula el mismo `AcousticTarget` que para la música local y `level_of` lo reduce a volumen y lado. `LevelWorker` recibe ese objetivo en cada fotograma, que también sirve de latido, y escribe en Windows como mucho cada 25 ms.
 
-`LevelKeeper` guarda lo que tenía el usuario y lo que escribió el mod. Si Windows muestra otra cosa, la ha cambiado el usuario y se respeta. Un valor cuenta como escrito solo si Windows lo acepta. El apunte en disco se escribe antes del primer cambio, y sin él no se toca nada; se borra después de devolver el último. Cada salida de Spotify se trata por separado y al cerrar hay hasta cuatro intentos. Contiene números y una huella de la sesión, no rutas ni nombres.
+`LevelKeeper` guarda lo que tenía el usuario y lo que escribió el mod. Si Windows muestra otra cosa, la ha cambiado el usuario y se respeta. Un valor cuenta como escrito solo cuando se lee después en Windows; que lo acepte no basta. El apunte en disco se escribe antes del primer cambio, y sin él no se toca nada; se borra después de devolver el último. Cada salida de Spotify se trata por separado y al cerrar hay hasta cuatro intentos. Contiene números y una huella de la sesión, no rutas ni nombres.
 
 Si algo falla aquí, `ready()` pasa a falso y Spotify vuelve a comportarse como en 0.4.0.
 

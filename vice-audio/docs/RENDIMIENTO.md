@@ -1,5 +1,7 @@
 # Informe de rendimiento de 0.6.0
 
+La 0.6.1 no cambia nada del hilo del juego: solo el hilo del volumen de Spotify, que lee Windows una vez más cada vez que devuelve tu volumen. No se ha vuelto a medir.
+
 **No hay medidas dentro de GTA VI.** Lo de abajo se ha medido fuera del juego: indica el coste propio del mod, no los FPS de tu equipo. Para medirlos, sigue la tabla de `PRUEBAS.md`.
 
 ## Cambio respecto a 0.5.0

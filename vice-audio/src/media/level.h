@@ -47,11 +47,11 @@ public:
 // Qué volumen tenía el usuario en cada sesión y si lo ha movido él. Sin hilos ni reloj.
 class LevelKeeper {
 public:
-    // now: lo que hay en Windows. Devuelve lo que hay que escribir, si algo cambia; tras escribirlo, written().
-    // Hasta entonces no cuenta como hecho: Windows puede rechazarlo.
+    // now: lo que hay en Windows. Devuelve lo que hay que escribir, si algo cambia; si Windows lo acepta, written().
+    // Nada cuenta como hecho, ni se olvida el apunte, hasta verlo en el siguiente now: Windows puede rechazarlo o no aplicarlo.
     std::optional<Levels> step(const std::string& id, const Levels& now, float gain, float pan);
-    std::optional<Levels> give_back(const std::string& id, const Levels& now); // la olvida cuando ya está devuelta
-    void written(const std::string& id);
+    std::optional<Levels> give_back(const std::string& id, const Levels& now); // la olvida al ver que ya está devuelta
+    void written(const std::string& id); // Windows ha aceptado lo último que se pidió
     // Sesiones gemelas (id-1, id-2...) que ya no existen: Windows guarda un solo volumen para todas, el ya devuelto.
     void drop_lost_twins(const std::vector<std::string>& present);
     bool empty() const { return kept_.empty(); }
@@ -64,13 +64,14 @@ public:
 private:
     struct Kept {
         std::string id;
-        Levels user, wrote, tried; // tried: lo último que se pidió a Windows, sin confirmar
+        Levels user, wrote, tried; // wrote: lo último que se ha visto cumplido; tried: lo último que se pidió
         float gain = 1, next_gain = 1; // con qué ganancia se calcularon wrote y tried
-        bool leaving = false;          // se está devolviendo
-        bool off = false;       // en Windows hay ahora otra cosa que lo del usuario
+        bool accepted = false;         // Windows dijo que sí a tried
+        bool off = false;       // en Windows hay, o puede haber, otra cosa que lo del usuario
         bool from_note = false; // viene de otra sesión: no se sabe qué escribió
     };
     Kept& keep(const std::string& id, const Levels& now);
+    static bool arrived(Kept& k, const Levels& want, const Levels& now, float gain, bool exact);
     std::vector<Kept> kept_;
     bool changed_ = false;
 };

@@ -2,7 +2,7 @@
 
 Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` para [VISE](https://github.com/letilav0/VISE), pensado para el port LMB (Larp More Better).
 
-> **Estado: prototipo 0.6.0, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
+> **Estado: prototipo 0.6.1, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
 
 - **Vice Music**: aplicación con búsqueda, biblioteca, playlists, favoritos, historial y cola, sobre el móvil del personaje o en la esquina de la pantalla.
 - **Música local** (MP3, FLAC, WAV, OGG) con orden aleatorio, repetición y fundidos.
@@ -19,6 +19,7 @@ Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` 
 |---|---|
 | [docs/GUIA.md](docs/GUIA.md) | Instalar, usar, configurar, desinstalar |
 | [docs/ESTADO.md](docs/ESTADO.md) | Funciones verificadas, experimentales y pendientes |
+| [docs/INFORME-CORRECCIONES-0.6.1.md](docs/INFORME-CORRECCIONES-0.6.1.md) | Qué corrige la 0.6.1 y cómo se ha comprobado |
 | [docs/INFORME-MOONSHOT.md](docs/INFORME-MOONSHOT.md) | LMB 0.9: qué cambia, dónde poner VISE y estado de la corrección #1051 |
 | [docs/API.md](docs/API.md) | Cómo usar Vice Music desde otro mod |
 | [CHANGELOG.md](CHANGELOG.md) | Cambios de cada versión |
