@@ -117,7 +117,10 @@ int main() {
         q.in_vehicle = true; q.veh_radio = false; z = o.poll(u += 0.2, {}, kFoot);
         CHECK(!z.in_vehicle && z.ready);
         q.in_vehicle = false; q.swimming = q.scenario = true; q.character = 0xD058819F; z = o.poll(u += 0.2, {}, kFoot);
-        CHECK(z.swimming && z.activity && z.character == kLucia);
+        CHECK(z.swimming && !z.underwater && z.activity && z.character == kLucia);
+        q.under = true; q.swimming = false; z = o.poll(u += 0.2, {}, kFoot); CHECK(z.swimming && z.underwater); q.under = false; q.swimming = true;
+        { FakeWorld e; ViseAdapter v(&e.api, gameui, {}); Demand en = kFoot; e.engine = false; double y = 1; CHECK(!v.poll(y, {}, en).engine_off); // sin pedirlo no se consulta
+          en.engine = true; CHECK(v.poll(y += 0.2, {}, en).engine_off); e.engine = true; CHECK(!v.poll(y += 0.2, {}, en).engine_off && e.bad == 0); }
         q.switching = true; CHECK(o.poll(u += 0.2, {}, kFoot).why == Block::Switch);
         q.switching = false; q.loading = true; CHECK(o.poll(u += 0.2, {}, kFoot).why == Block::Loading);
         CHECK(q.bad == 0);
@@ -195,8 +198,8 @@ int main() {
         CHECK(q.calls[n::VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO] <= 30); // 4 veces por segundo
         q.in_vehicle = false; q.car[0] = 9;
         o.poll(u += 0.11, {}, d); z = o.poll(u += 0.01, {200, 7}, d); CHECK(z.source_ok && z.source_pos.x == 9 && z.source_forward.y == 1 && !z.walls); // al bajar, los datos completos ya
-        q.ped_room = 7; z = o.poll(u += 0.6, {200, 7}, d); CHECK(z.walls);
-        q.car_room = 7; CHECK(!o.poll(u += 0.6, {200, 7}, d).walls); // los dos en el mismo garaje
+        q.ped_room = 7; z = o.poll(u += 0.6, {200, 7}, d); CHECK(z.walls && !z.room);
+        q.car_room = 7; z = o.poll(u += 0.6, {200, 7}, d); CHECK(!z.walls && z.room); // los dos en el mismo garaje
         q.ped_room = 0; CHECK(!o.poll(u += 0.6, {200, 7}, d).walls);
         CHECK(q.bad == 0);
         FakeWorld w3; w3.no_optional = true; w3.in_vehicle = false;

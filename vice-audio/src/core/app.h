@@ -146,7 +146,7 @@ private:
     double fade_at_ = -1, held_at_ = -100, off_at_ = -100;
     bool resumed_ = false;       // el jugador acaba de quitar la pausa: empieza en silencio y sube
     std::vector<Link> links_;
-    struct Clip { std::mutex mu; std::optional<std::string> text; };
+    struct Clip { std::mutex mu; std::optional<std::string> text; bool failed = false; };
     std::shared_ptr<Clip> clip_ = std::make_shared<Clip>();
     std::function<std::string()> clipboard_;
     std::function<bool(const std::string&)> open_uri_;

@@ -26,9 +26,11 @@ Check (Test-Path -LiteralPath $asi) 'copia el complemento'
 $t = [IO.File]::ReadAllText($ini)
 Check ($t -match '(?m)^frame_gen_compat = safe\r?$' -and $t -match 'max_scripts = 64' -and $t -match 'mi configuracion' -and $t -notmatch '= auto') 'ajusta solo una clave de vise.ini'
 [IO.File]::WriteAllText((Join-Path $d 'vice-audio.ini'), 'mia')
-foreach ($f in 'sesion.txt', 'historial.txt') { [IO.File]::WriteAllText((Join-Path $d $f), $f) }
+foreach ($f in 'sesion.txt', 'historial.txt', 'spotify-accesos.txt', 'spotify-volumen.txt') { [IO.File]::WriteAllText((Join-Path $d $f), $f) }
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise')
 Check ($rc -eq 0 -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'mia') 'reinstalar conserva la configuracion'
+Correr $setup @('-Accion', 'Comprobar')
+Check ($salida -match 'pendiente de devolver') 'comprobar avisa de un volumen pendiente'
 Correr (Join-Path $d 'ViceAudio-Setup.ps1') @('-Accion', 'Desinstalar', '-SinPreguntas')
 Check ($rc -eq 0) 'desinstala desde la copia instalada'; if ($rc) { $salida }
 Check ([IO.File]::ReadAllText($ini) -ceq $texto) 'vise.ini vuelve a su contenido, byte a byte'
@@ -78,7 +80,7 @@ Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto)) -and -not (Test-Path -
 [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini, $ansi).Replace('=auto', ' = safe'), $ansi)
 [IO.File]::WriteAllText((Join-Path $d 'instalacion.json'), '{"producto":"Vice Audio","asi":"x","viseIni":{"clave":"frame_gen_compat","antes":"auto","puesto":"safe","creado":false}}')
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', $bin)
-Check ($rc -eq 0 -and $salida -match '0\.4\.0, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
+Check ($rc -eq 0 -and $salida -match '0\.5\.0, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
 Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'viejo') 'guarda la version anterior'
 Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
 Check ($rc -eq 0 -and [IO.File]::ReadAllText($ini, $ansi).Contains('auto') -and -not (Test-Path -LiteralPath $d)) 'desinstala tras actualizar y revierte vise.ini'
@@ -97,7 +99,7 @@ Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
 $env:VICE_AUDIO_PRUEBA_FALLO = $null
 Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto))) 'una actualizacion fallida deja 0.2.0 intacta'
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
-Check ($rc -eq 0 -and $salida -match '0\.4\.0, integro' -and (Mios)) 'actualiza desde 0.2.0 conservando ajustes, musica y listas'; if ($rc) { $salida }
+Check ($rc -eq 0 -and $salida -match '0\.5\.0, integro' -and (Mios)) 'actualiza desde 0.2.0 conservando ajustes, musica y listas'; if ($rc) { $salida }
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
 Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'asi-020') 'reinstalar no pierde la copia de la version anterior'
 $local = Join-Path $d 'ViceAudio-Setup.ps1'; $h021 = (Get-FileHash -LiteralPath $asi).Hash

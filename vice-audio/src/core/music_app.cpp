@@ -54,6 +54,7 @@ void MusicApp::show(Tab t) {
 void MusicApp::push(Page p) {
     if (p.kind == Kind::Player) { show(Player); return; }
     if (p.kind == Kind::Name) { name_ = p.what == "renombrar" ? h_.engine().library()->title_of(p.key) : ""; key_ = 10; }
+    if (p.kind == Kind::Name && p.what == "acceso") for (auto& l : h_.links()) if (l.uri() == p.key) name_ = l.name;
     keys_ = p.kind == Kind::Name;
     auto& s = stacks_[size_t(tab_)];
     if (s.size() < 24) s.push_back(std::move(p)); // de artista a álbum y vuelta se puede navegar sin fin

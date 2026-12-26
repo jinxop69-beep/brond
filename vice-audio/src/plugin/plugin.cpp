@@ -5,6 +5,7 @@
 #include "core/text.h"
 #include "plugin/input_win.h"
 #include "plugin/modules_win.h"
+#include "plugin/shell_win.h"
 #include "plugin/vise_adapter.h"
 #include "ui/overlay_win.h"
 #include <cstring>
@@ -164,9 +165,13 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         Config cfg;
         Config::load(data / "vice-audio.ini", cfg);
         m->game = std::make_unique<ViseAdapter>(host, get_game_ui, ViseAdapter::Options{cfg.native_notices, cfg.wheel_station && !safe, cfg.station_name});
-        m->app = std::make_unique<App>(data, *m->game, cfg.spotify_enabled && !safe ? make_system_media_control() : nullptr,
+        const bool spotify = cfg.spotify_enabled && !safe;
+        m->app = std::make_unique<App>(data, *m->game, spotify ? make_system_media_control() : nullptr,
             App::Options{true, safe, owed_before(),
-                         [](int owed) { const wchar_t v[] = {wchar_t(L'0' + owed), 0}; SetEnvironmentVariableW(kOwed, owed ? v : nullptr); }});
+                         [](int owed) { const wchar_t v[] = {wchar_t(L'0' + owed), 0}; SetEnvironmentVariableW(kOwed, owed ? v : nullptr); },
+                         clipboard_text, open_in_spotify},
+            // Aunque Spotify esté desactivado, si quedó un volumen apuntado hay que devolverlo.
+            spotify || (!safe && std::filesystem::exists(data / "spotify-volumen.txt", ec)) ? make_system_level_control(data / "spotify-volumen.txt") : nullptr);
         m->input = std::make_unique<InputReader>(cfg);
         if (cfg.ui_window && !safe) m->overlay = std::make_unique<Overlay>([a = m->app.get()] { return a->view(); });
         std::string other;

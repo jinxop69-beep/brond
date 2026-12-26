@@ -54,7 +54,7 @@ LevelKeeper::Kept& LevelKeeper::keep(const std::string& id, const Levels& now) {
         return k;
     }
     changed_ = true;
-    kept_.push_back({id, now, now, 1, false});
+    kept_.push_back({id, now, now, 1, false, false});
     return kept_.back();
 }
 
@@ -64,6 +64,7 @@ std::optional<Levels> LevelKeeper::step(const std::string& id, const Levels& now
     k.gain = clamp01(gain);
     const Levels want = apply(k.user, gain, pan);
     k.wrote = want;
+    if (const bool off = !same(want, k.user, 1e-5f); off != k.off) { k.off = off; changed_ = true; }
     // Exacto en los extremos; entre medias, sin molestar a Windows por diferencias que no se oyen.
     if (same(want, now, gain == 0 || (gain == 1 && pan == 0) ? 1e-5f : 0.003f)) { k.wrote = now; return std::nullopt; }
     return want;
@@ -79,8 +80,13 @@ std::optional<Levels> LevelKeeper::give_back(const std::string& id, const Levels
     return std::nullopt;
 }
 
+bool LevelKeeper::touched() const {
+    for (auto& k : kept_) if (k.off) return true;
+    return false;
+}
+
 std::string LevelKeeper::note() const {
-    if (kept_.empty()) return {};
+    if (!touched()) return {};
     std::ostringstream o;
     o.imbue(std::locale::classic());
     o << "vice-audio-volumen 1\n";
@@ -94,7 +100,7 @@ void LevelKeeper::recover(std::string_view note) {
     std::string head;
     if (!std::getline(in, head) || trim(head) != "vice-audio-volumen 1") return;
     Kept k;
-    k.from_note = true;
+    k.from_note = k.off = true;
     while (kept_.size() < 32 && in >> k.id >> k.user.volume >> k.user.left >> k.user.right)
         if (sane(k.user) && k.id.size() <= 40) kept_.push_back(k);
 }
@@ -195,9 +201,9 @@ void LevelWorker::run() {
             std::vector<std::pair<size_t, Levels>> todo;
             for (size_t i = 0; i < all.size(); ++i)
                 if (const auto w = on ? keeper_.step(all[i].id, all[i].now, gain, pan) : keeper_.give_back(all[i].id, all[i].now)) todo.emplace_back(i, *w);
-            if (on) save_note();
+            if (on && keeper_.touched()) save_note();
             for (auto& [i, w] : todo) mixer->write(i, w);
-            if (!on) save_note(); // el apunte se borra cuando ya está devuelto
+            save_note(); // el apunte se borra cuando ya está devuelto
             backoff.ok();
         } catch (...) { // dispositivo desconectado, servicio de audio reiniciado...
             failed = true;

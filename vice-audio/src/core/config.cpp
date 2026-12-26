@@ -24,7 +24,9 @@ int parse_key(std::string_view raw) {
     }
     static const std::pair<const char*, int> names[] = {
         {"pageup", 0x21}, {"pagedown", 0x22}, {"end", 0x23}, {"home", 0x24}, {"insert", 0x2D}, {"delete", 0x2E},
-        {"medianext", 0xB0}, {"mediaprev", 0xB1}, {"mediaplay", 0xB3}};
+        {"medianext", 0xB0}, {"mediaprev", 0xB1}, {"mediaplay", 0xB3},
+        {"num+", 0x6B}, {"num-", 0x6D}, {"num*", 0x6A}};
+    if (s.size() == 4 && s.compare(0, 3, "num") == 0 && s[3] >= '0' && s[3] <= '9') return 0x60 + s[3] - '0'; // teclado numérico
     for (auto& [n, v] : names)
         if (s == n) return v;
     return -1;
@@ -33,7 +35,11 @@ int parse_key(std::string_view raw) {
 std::string key_name(int vk) {
     if (vk >= 0x70 && vk <= 0x87) return "F" + std::to_string(vk - 0x6F);
     if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, char(vk));
+    if (vk >= 0x60 && vk <= 0x69) return "Num" + std::to_string(vk - 0x60);
     switch (vk) {
+    case 0x6A: return "Num*";
+    case 0x6B: return "Num+";
+    case 0x6D: return "Num-";
     case 0x21: return "PageUp";
     case 0x22: return "PageDown";
     case 0x23: return "End";

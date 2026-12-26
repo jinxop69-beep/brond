@@ -19,6 +19,11 @@ struct Game final : GameAdapter {
     bool notice(std::string_view, std::string_view) override { return false; }
     void hold_menu_controls(bool) override {}
 };
+struct Volume final : LevelControl {
+    void set(const LevelGoal&, bool) override {}
+    void release() override {}
+    bool ready() const override { return true; }
+};
 struct Spotify final : MediaControl {
     MediaStatus& s;
     explicit Spotify(MediaStatus& x) : s(x) {}
@@ -88,11 +93,12 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 0; i < 6; ++i) h.push_back({data / "music" / (i < 6 ? "Noche" : "Tarde") / path_from_utf8(std::string(songs[5 - i]) + ".wav"), now - 400 * (i + 1) * (i + 1)});
         write_history(data / "historial.txt", h);
     }
+    std::ofstream(data / "spotify-accesos.txt", std::ios::binary) << "spotify:playlist:aaaaaaaaaaaaaaaaaaaaa1 Para conducir\nspotify:album:aaaaaaaaaaaaaaaaaaaaa2 Disco del verano\nspotify:artist:aaaaaaaaaaaaaaaaaaaaa3 Mi grupo\nspotify:playlist:aaaaaaaaaaaaaaaaaaaaa4 Correr por la playa\n";
     Game game;
     game.s.ready = game.s.in_vehicle = true;
     game.s.vehicle = {1, 1};
     MediaStatus sp;
-    App app(data, game, std::make_unique<Spotify>(sp), {false, false, 0, {}});
+    App app(data, game, std::make_unique<Spotify>(sp), {false, false, 0, {}}, std::make_unique<Volume>());
     double t = 100;
     bool ok = true;
     const auto wait = [&](auto f) { for (int i = 0; i < 400 && !f(); ++i) { app.tick(t += 0.1, {}); Sleep(5); } ok &= bool(f()); };
@@ -152,6 +158,14 @@ int wmain(int argc, wchar_t** argv) {
     sp.track = {"Título de ejemplo", "Artista de ejemplo", "Álbum de ejemplo"};
     sp.position = 61; sp.duration = 201;
     tab(4); on("Fuente"); key(Nav::Accept); tab(3); shot("movil-spotify");
+    menu();
+    game.s.phone_open = false; game.s.in_vehicle = true;
+    for (int i = 0; i < 20; ++i) run();
+    menu(); tab(3); shot("spotify-sonando");
+    tab(0); shot("spotify-inicio");
+    tab(2); on("Accesos"); key(Nav::Accept); shot("spotify-accesos");
+    tab(1); for (char c : std::string("playa")) { Input i; i.typed = c; run(i); } key(Nav::Accept); shot("spotify-buscar");
+    tab(4); on("Spotify en el mundo"); shot("spotify-ajustes");
     app.shutdown();
     fs::remove_all(data, ec);
     std::printf("%s\n", ok ? "ok" : "error");

@@ -82,6 +82,7 @@ struct FakeGame : GameAdapter {
         if (!d.talk) o.talking = false;
         if (!d.call) o.calling = false;
         if (!d.combat) o.combat = false;
+        if (!d.engine) o.engine_off = false;
         s.app_launch = false;
         return o;
     }
@@ -1897,6 +1898,338 @@ static void test_media_cover() {
     CHECK(beat(w, MediaGoal::Play, [&] { w.status(st); return !st.cover; }));
 }
 
+// ---- 0.5.0 ------------------------------------------------------------------------------------
+
+struct FakeLevel : LevelControl {
+    struct State { LevelGoal g; bool held = false, ready = true; int sets = 0, releases = 0, silent = 0; float idle = -1; };
+    std::shared_ptr<State> s;
+    explicit FakeLevel(std::shared_ptr<State> x) : s(std::move(x)) {}
+    void set(const LevelGoal& g, bool z) override { s->g = g; s->held = true; ++s->sets; s->silent += z; }
+    void release() override { s->held = false; ++s->releases; }
+    bool ready() const override { return s->ready; }
+    void idle_gain(float g) override { s->idle = g; }
+};
+
+static void test_level_math() {
+    const Levels user{0.8f, 1, 0.9f};
+    const auto near_ = [](float a, float b) { return std::fabs(a - b) < 0.002f; };
+    { const Levels l = apply(user, 1, 0); CHECK(near_(l.volume, 0.8f) && near_(l.left, 1) && near_(l.right, 0.9f)); } // sin tocar
+    { const Levels l = apply(user, 0.5f, 1); CHECK(near_(l.volume, 0.4f) && near_(l.left, 0) && near_(l.right, 0.9f)); }
+    { const Levels l = apply(user, 9, -3); CHECK(near_(l.volume, 0.8f) && near_(l.right, 0)); } // nunca por encima de lo del usuario
+    AcousticTarget t; t.gain = 1; t.cutoff_hz = 20000; CHECK(near_(level_of(t).gain, 1));
+    t.cutoff_hz = 400; CHECK(near_(level_of(t).gain, 0.55f)); // cerrado: no hay filtro, se compensa bajando
+    t.pan = NAN; CHECK(level_of(t).pan == 0);
+
+    LevelKeeper k;
+    CHECK(!k.step("a", user, 1, 0) && k.note().empty()); // igual que estaba: ni se escribe ni se apunta
+    auto w = k.step("a", user, 0.25f, 0); CHECK(w && near_(w->volume, 0.2f) && !k.note().empty());
+    CHECK(!k.step("a", *w, 0.25f, 0)); // ya está
+    Levels moved = *w; moved.volume = 0.1f; // el usuario lo baja a la mitad desde Windows
+    w = k.step("a", moved, 0.25f, 0); CHECK(!w);
+    w = k.give_back("a", moved); CHECK(w && near_(w->volume, 0.4f) && near_(w->right, 0.9f) && k.empty());
+    CHECK(!k.give_back("a", moved)); // olvidada
+    // Bajada del todo y subida por el usuario: se queda con lo suyo.
+    w = k.step("b", user, 0, 0); CHECK(w && w->volume == 0);
+    moved = *w; moved.volume = 0.5f; k.step("b", moved, 0, 0);
+    w = k.give_back("b", {0, 1, 0.9f}); CHECK(w && near_(w->volume, 0.5f));
+    // Apunte de una sesión anterior.
+    k.step("c", user, 0.1f, 0.5f);
+    const std::string note = k.note();
+    CHECK(note.find("Spotify") == std::string::npos);
+    LevelKeeper n; n.recover(note); CHECK(!n.empty() && n.note() == note);
+    w = n.give_back("c", {0.08f, 0.5f, 0.9f}); CHECK(w && near_(w->volume, 0.8f) && near_(w->left, 1));
+    LevelKeeper h; h.recover(note); w = h.give_back("c", {0.95f, 1, 1}); CHECK(!w); // el usuario ya lo subió
+    for (const char* bad : {"", "otra cosa\nc 1 1 1\n", "vice-audio-volumen 1\nc nan 1 1\n", "vice-audio-volumen 1\nc 7 1 1\n", "vice-audio-volumen 1\nc 0.5\n"}) { LevelKeeper x; x.recover(bad); CHECK(x.empty()); }
+    LevelKeeper q; CHECK(!q.step("z", {NAN, 1, 1}, 0.5f, 0) && q.empty());
+}
+
+// Mezclador simulado, compartido con la prueba.
+struct Mixer {
+    std::mutex mu;
+    Levels v{0.8f, 1, 1};
+    bool open = true, broken = false;
+    int reads = 0, writes = 0;
+    float lowest = 1, highest = 0;
+    bool unnoted = false; // se escribió algo distinto sin haberlo apuntado antes
+    fs::path note;
+    Levels now() { std::lock_guard l(mu); return v; }
+};
+struct MixerBackend : LevelBackend {
+    std::shared_ptr<Mixer> m;
+    explicit MixerBackend(std::shared_ptr<Mixer> x) : m(std::move(x)) {}
+    std::vector<LevelSession> read(bool) override {
+        std::lock_guard l(m->mu); ++m->reads;
+        if (m->broken) throw 1;
+        return m->open ? std::vector<LevelSession>{{"s1", m->v}} : std::vector<LevelSession>{};
+    }
+    void write(size_t, const Levels& x) override {
+        std::lock_guard l(m->mu); ++m->writes;
+        if (m->broken) throw 1;
+        if (!fs::exists(m->note)) m->unnoted = true;
+        m->v = x; m->lowest = std::min(m->lowest, x.volume); m->highest = std::max(m->highest, x.volume);
+    }
+};
+
+static void test_level_worker() {
+    const auto d = tmp_dir("volumen");
+    const fs::path note = d / "spotify-volumen.txt";
+    auto m = std::make_shared<Mixer>(); m->note = note;
+    const auto near_ = [&](float v) { return std::fabs(m->now().volume - v) < 0.01f; };
+    const auto make = [&] { return std::make_unique<LevelWorker>([m] { return std::make_unique<MixerBackend>(m); }, note); };
+    const auto hold = [](LevelWorker& w, LevelGoal g, const std::function<bool()>& f, int ms = 4000) {
+        for (int i = 0; i < ms / 5; ++i) { w.set(g, false); if (f()) return true; std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+        return false;
+    };
+    {
+        auto w = make();
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        CHECK(m->reads == 0 && !w->ready()); // sin usar, ni una consulta
+        CHECK(hold(*w, {0.25f, 0, 0.02f}, [&] { return near_(0.2f); }) && w->ready() && fs::exists(note) && !m->unnoted);
+        hold(*w, {0.25f, 0, 0.02f}, [] { return false; }, 200);
+        const int writes = m->writes;
+        hold(*w, {0.25f, 0, 0.02f}, [] { return false; }, 300); CHECK(m->writes == writes); // quieto: nada que escribir
+        CHECK(hold(*w, {0.25f, 1, 0.02f}, [&] { return m->now().left < 0.02f && m->now().right > 0.98f; }));
+        { std::lock_guard l(m->mu); m->v.volume = 0.1f; } // el usuario mueve el mezclador
+        hold(*w, {0.25f, 0, 0.02f}, [&] { return m->now().left > 0.98f; });
+        w->release(); CHECK(wait_for([&] { return near_(0.4f) && !fs::exists(note); }));
+        CHECK(!w->ready());
+        // Desde el silencio, sin golpe.
+        { std::lock_guard l(m->mu); m->v = {0.8f, 1, 1}; m->lowest = 1; }
+        w->set({1, 0, 0.1f}, true); CHECK(wait_for([&] { return m->now().volume < 0.3f; }));
+        CHECK(hold(*w, {1, 0, 0.1f}, [&] { return near_(0.8f); }) && m->highest <= 0.801f);
+        CHECK(wait_for([&] { return !fs::exists(note); })); // todo como estaba: sin nada pendiente
+        // El juego se para: se devuelve solo; al volver, sigue donde iba.
+        CHECK(hold(*w, {0.25f, 0, 0.02f}, [&] { return near_(0.2f); }));
+        CHECK(wait_for([&] { return near_(0.8f); }));
+        w->idle_gain(0.5f);
+        CHECK(hold(*w, {0.5f, 0, 0.02f}, [&] { return near_(0.4f); }));
+        CHECK(wait_for([&] { return near_(0.2f); })); // regla "bajar"
+        CHECK(hold(*w, {0.5f, 0, 0.02f}, [&] { return near_(0.4f); }));
+        // Avería del servicio de audio y recuperación.
+        { std::lock_guard l(m->mu); m->broken = true; }
+        hold(*w, {0.1f, 0, 0.02f}, [] { return false; }, 300);
+        { std::lock_guard l(m->mu); m->broken = false; }
+        CHECK(hold(*w, {0.1f, 0, 0.02f}, [&] { return near_(0.08f); }, 8000));
+        // Spotify se cierra y vuelve con el volumen que Windows recuerda.
+        { std::lock_guard l(m->mu); m->open = false; }
+        CHECK(hold(*w, {0.1f, 0, 0.02f}, [&] { return !w->ready(); }) && fs::exists(note));
+        { std::lock_guard l(m->mu); m->open = true; }
+        CHECK(hold(*w, {0.1f, 0, 0.02f}, [&] { return w->ready(); }));
+    } // al cerrar se devuelve
+    CHECK(near_(0.8f) && !fs::exists(note) && !m->unnoted);
+    // Cierre de golpe: queda el apunte y la siguiente vez se devuelve sin pedir nada.
+    fs::path keep = d / "copia";
+    { auto w = make(); CHECK(hold(*w, {0.1f, 0.5f, 0.02f}, [&] { return near_(0.08f) && m->now().left < 0.6f; })); fs::copy_file(note, keep); }
+    { std::lock_guard l(m->mu); m->v = {0.08f, 0.55f, 1}; } fs::copy_file(keep, note);
+    { auto w = make(); CHECK(wait_for([&] { return near_(0.8f) && m->now().left == 1 && !fs::exists(note); })); }
+    { std::lock_guard l(m->mu); m->v = {0.08f, 0.55f, 1}; } fs::copy_file(keep, note);
+    { std::lock_guard l(m->mu); m->open = false; } MixerBackend b(m);
+    CHECK(!restore_levels(b, note) && fs::exists(note)); // Spotify cerrado: sigue pendiente
+    { std::lock_guard l(m->mu); m->open = true; }
+    CHECK(restore_levels(b, note) && near_(0.8f) && !fs::exists(note) && restore_levels(b, note));
+    // Encender y apagar deprisa desde otro hilo.
+    { auto w = make(); for (int i = 0; i < 3000; ++i) { i % 7 ? w->set({float(i % 10) / 10, 0, 0.01f}, i % 3 == 0) : w->release(); } w->release(); CHECK(wait_for([&] { return near_(0.8f); })); }
+    CHECK(near_(0.8f) && !m->unnoted);
+}
+
+static void test_app_spotify_world() {
+    Rig r("app30", false);
+    auto lv = std::make_shared<FakeLevel::State>();
+    r.app.reset();
+    const auto open = [&] { r.app = std::make_unique<App>(r.dir, r.game, std::make_unique<FakeMedia>(r.ms, r.log, r.media_on), r.opt, std::make_unique<FakeLevel>(lv)); };
+    open();
+    r.ms.available = r.ms.running = true; r.ms.track = {"Tema", "Grupo"}; r.ms.duration = 100;
+    auto& c = r.app->config_for_tests();
+    r.enter(1); r.run(0.5, Rig::toggle());
+    CHECK(lv->sets == 0 && !lv->held); // con música local no se toca el mezclador
+    c.source = Source::Spotify; r.run(1);
+    CHECK(r.ms.playing && lv->held && lv->silent > 0); // empieza en silencio y sube
+    const float inside = lv->g.gain; CHECK(inside > 0.5f && std::fabs(lv->g.pan) < 0.2f);
+    // Se baja: sigue sonando desde el coche, más baja y a su lado.
+    const size_t n = r.log.size();
+    r.leave(5); r.run(2);
+    const float five = lv->g.gain;
+    CHECK(r.ms.playing && r.log.size() == n && r.game.need.source && five < inside && five > 0.004f && lv->g.pan > 0.2f);
+    r.game.s.source_pos = {-5, 0, 0}; r.run(1); CHECK(lv->g.pan < -0.2f);
+    r.game.s.cabin.door[0] = 1; r.run(1); CHECK(lv->g.gain > five * 1.1f); r.game.s.cabin.door[0] = 0;
+    r.game.s.walls = true; r.run(1); CHECK(lv->g.gain < five); r.game.s.walls = false;
+    r.game.s.source_pos = {15, 0, 0}; r.run(1); CHECK(lv->g.gain < five && r.ms.playing);
+    // Una pausa de carga corta no la corta.
+    r.game.s.ready = false; r.run(0.2); r.game.s.ready = true; r.run(0.3); CHECK(r.ms.playing && r.log.size() == n);
+    // Lejos deja de oírse: se pausa y Windows recupera lo suyo. Al volver, sigue.
+    r.game.s.source_pos = {300, 0, 0}; r.run(3);
+    CHECK(!r.ms.playing && lv->g.gain == 1 && lv->g.pan == 0);
+    int s0 = lv->silent;
+    r.game.s.source_pos = {4, 0, 0}; r.run(1); CHECK(r.ms.playing && lv->silent > s0 && lv->g.gain < inside);
+    // Fundido antes de pausar.
+    c.exit_mode = ExitMode::Pause; r.enter(1); r.run(1); r.leave(3);
+    bool faded = false; for (int i = 0; i < 30 && r.ms.playing; ++i) { r.run(0.05); faded |= r.ms.playing && lv->g.gain == 0; }
+    CHECK(faded && !r.ms.playing);
+    // Pausada a mano no vuelve sola al subirse.
+    r.enter(1); r.run(1); CHECK(r.ms.playing);
+    { Input i; i.play = true; r.run(1, i); } CHECK(!r.ms.playing && lv->g.gain == 1);
+    r.leave(3); r.run(2); r.enter(1); r.run(2); CHECK(!r.ms.playing);
+    s0 = lv->silent; { Input i; i.play = true; r.run(1, i); } CHECK(r.ms.playing && lv->silent > s0);
+    // Bajar en una situación, ahora también con Spotify.
+    const float full = lv->g.gain;
+    c.rule(Moment::Talk) = Rule::Duck; r.run(0.2); CHECK(r.game.need.talk);
+    r.game.s.talking = true; r.run(1); CHECK(std::fabs(lv->g.gain / full - c.duck_level) < 0.05f && r.ms.playing); r.game.s.talking = false; r.run(3);
+    // Volumen propio, con teclas.
+    { Input i; i.volume = -1; r.run(0.2, i); } CHECK(std::fabs(c.spotify_volume - 0.95f) < 0.001f && lv->g.gain < full && c.volume == Config{}.volume);
+    // Motor apagado, si se pide.
+    CHECK(!r.game.need.engine);
+    c.rule(Moment::Engine) = Rule::Mute; r.run(0.2); CHECK(r.game.need.engine);
+    r.game.s.engine_off = true; r.run(1); CHECK(r.ms.playing); r.run(3); CHECK(!r.ms.playing);
+    r.game.s.engine_off = false; r.run(1); CHECK(r.ms.playing);
+    c.rule(Moment::Engine) = Rule::Keep;
+    // Pantalla: el volumen es de verdad.
+    r.run(0.1, Rig::menu()); r.tab(3); CHECK(std::fabs(r.app->view().volume - 0.95f) < 0.001f);
+    r.run(0.1, Rig::menu());
+    // Sin obedecer Windows, como en 0.4.0: al salir se pausa.
+    lv->ready = false; c.exit_mode = Config{}.exit_mode; r.run(0.5); CHECK(static_cast<MusicHost&>(*r.app).volume() < 0);
+    r.leave(3); r.run(1); CHECK(!r.ms.playing);
+    lv->ready = true; r.run(1); CHECK(r.ms.playing);
+    // Apagada: el volumen vuelve al usuario y la radio original manda.
+    r.enter(1); r.run(1); r.run(3, Rig::toggle()); CHECK(!lv->held && !r.app->config().active);
+    r.run(1, Rig::toggle()); CHECK(lv->held && r.ms.playing);
+    c.spotify_world = false; r.run(1); CHECK(!lv->held && r.ms.playing && static_cast<MusicHost&>(*r.app).volume() < 0); // desactivado: no se toca
+    c.spotify_world = true; r.run(1); CHECK(lv->held);
+    c.source = Source::Local; r.run(4); CHECK(!lv->held);
+    c.source = Source::Spotify; r.run(1); CHECK(lv->held);
+    r.app->stand_down(true); CHECK(!lv->held || lv->g.gain == 1);
+    r.app->shutdown();
+}
+
+static void test_links() {
+    const std::string id = "37i9dQZF1DXcBWIGoYBM5M";
+    for (const std::string& s : {"https://open.spotify.com/playlist/" + id, "  https://open.spotify.com/intl-es/playlist/" + id + "?si=abc\r\n", "spotify:playlist:" + id, "https://open.spotify.com/playlist/" + id + "#x"}) {
+        const auto l = parse_link(s); CHECK(l && l->uri() == "spotify:playlist:" + id && std::string(l->what()) == "Playlist");
+    }
+    CHECK(parse_link("spotify:track:" + id)->kind == "track");
+    for (const std::string& s : std::vector<std::string>{"", "spotify:", "http://open.spotify.com/playlist/" + id, "https://open.spotify.com.malo.es/playlist/" + id, "https://malo.es/https://open.spotify.com/playlist/" + id,
+             "spotify:playlist:" + id + "x", "spotify:playlist:" + id.substr(1), "spotify:user:" + id, "spotify:playlist:../../../../windows/x", "file:///c:/x.exe", "https://open.spotify.com/intl-demasiado/playlist/" + id, "spotify:playlist:" + id + "\" & calc", std::string(5000, 'a')})
+        CHECK(!parse_link(s));
+    CHECK(search_uri("sol y mar & \"x\"") == "spotify:search:sol%20y%20mar%20%26%20%22x%22" && search_uri("ñ") == "spotify:search:%C3%B1");
+    const auto d = tmp_dir("accesos");
+    std::vector<Link> v{*parse_link("spotify:album:" + id), *parse_link("spotify:artist:" + id)};
+    v[0].name = "Mi disco ñ"; v[1].name = "Grupo";
+    CHECK(save_links(d / "a.txt", v));
+    auto b = load_links(d / "a.txt"); CHECK(b.size() == 2 && b[0].name == "Mi disco ñ" && b[1].uri() == v[1].uri());
+    std::ofstream(d / "b.txt", std::ios::binary) << "basura\nspotify:track:" << id << "\n\x00\xFFspotify\nspotify:track:" << id << " repetida\n" << std::string(9000, 'x');
+    b = load_links(d / "b.txt"); CHECK(b.size() == 1 && b[0].name == "Canción");
+    CHECK(load_links(d / "no.txt").empty());
+
+    Rig r("app31", false);
+    r.app.reset();
+    std::string clip = "hola"; std::vector<std::string> opened; bool can = true; std::mutex mu;
+    r.opt.clipboard = [&] { std::lock_guard l(mu); return clip; };
+    r.opt.open_uri = [&](const std::string& u) { std::lock_guard l(mu); opened.push_back(u); return can; };
+    const auto count = [&] { std::lock_guard l(mu); return opened.size(); };
+    r.open(); r.app->config_for_tests().source = Source::Spotify; r.enter(1);
+    r.run(0.2, Rig::menu()); r.tab(2); r.pick("Accesos");
+    const auto toast = [&](const char* t) { return wait_for([&] { r.run(0.05); return r.app->view().hint.find(t) != std::string::npos || r.app->view().title.find(t) != std::string::npos; }); };
+    r.pick("Añadir enlace copiado"); CHECK(toast("Copia antes"));
+    { std::lock_guard l(mu); clip = "https://open.spotify.com/playlist/" + id + "?si=1"; }
+    r.pick("Añadir enlace copiado"); CHECK(wait_for([&] { r.run(0.05); return static_cast<MusicHost&>(*r.app).links().size() == 1; }));
+    r.pick("Añadir enlace copiado"); CHECK(toast("Ya está"));
+    r.pick("Playlist 1"); CHECK(wait_for([&] { return count() == 1; }) && opened[0] == "spotify:playlist:" + id);
+    r.select("Playlist 1"); r.key(Nav::Options); r.pick("Cambiar el nombre");
+    CHECK(r.app->typing());
+    CHECK(r.app->view().text == "Playlist 1");
+    while (!r.app->view().text.empty()) r.key(Nav::Options);
+    for (char ch : std::string("noche")) { Input i; i.typed = ch; r.run(0.05, i); }
+    r.key(Nav::Accept); r.run(0.2);
+    CHECK(static_cast<MusicHost&>(*r.app).links().size() == 1 && static_cast<MusicHost&>(*r.app).links()[0].name.find("Noche") != std::string::npos);
+    CHECK(wait_for([&] { const auto f = load_links(r.dir / "spotify-accesos.txt"); return f.size() == 1 && f[0].name.find("Noche") != std::string::npos; }));
+    { Input i; i.search = true; r.run(0.1, Rig::menu()); r.run(0.2, i); } CHECK(r.app->view().open && r.app->view().tab == 1); // tecla de búsqueda
+    for (char ch : std::string("mar")) { Input i; i.typed = ch; r.run(0.05, i); }
+    { std::lock_guard l(mu); can = false; }
+    r.key(Nav::Accept);
+    r.pick("Buscar en Spotify"); CHECK(wait_for([&] { return count() == 2; }) && opened[1] == "spotify:search:mar"); CHECK(toast("no encuentra"));
+    r.tab(2); if (r.app->view().heading != "Accesos de Spotify") r.pick("Accesos");
+    r.select(static_cast<MusicHost&>(*r.app).links()[0].name); r.key(Nav::Options); r.pick("Quitar"); r.run(0.2); CHECK(static_cast<MusicHost&>(*r.app).links().empty());
+    r.app->shutdown();
+}
+
+static void test_shortcuts() {
+    CHECK(parse_pad("LB+Right") == (Pad::LB | Pad::Right) && parse_pad(" lb + x ") == (Pad::LB | Pad::X) && parse_pad("none") == 0);
+    for (const char* b : {"LB", "LB+", "LB+LB", "LB+Start", "+"}) CHECK(parse_pad(b) == -1); // un botón suelto ya hace algo en el juego
+    for (int k : {0x60, 0x69, 0x6A, 0x6B, 0x6D, 0xB3, 0x70}) CHECK(parse_key(key_name(k)) == k);
+    CHECK(pad_name(Pad::RB | Pad::Up) == "RB+Up" && pad_name(0) == "none");
+    const uint32_t ch[] = {Pad::LB | Pad::Down, Pad::LB | Pad::RB | Pad::Down, 0};
+    CHECK(pad_chord(Pad::LB | Pad::Down, Pad::Down, ch, 3) == 0 && pad_chord(Pad::LB | Pad::RB | Pad::Down, Pad::Down, ch, 3) == 1);
+    CHECK(pad_chord(Pad::LB | Pad::Down, 0, ch, 3) == -1 && pad_chord(Pad::Down, Pad::Down, ch, 3) == -1); // mantenido no repite
+    Config c; c.pad_play = Pad::RB | Pad::A; c.key_volume_up = 0x6B; c.spotify_volume = 0.4f; c.room_echo = false; c.spotify_world = false; c.rule(Moment::Engine) = Rule::Duck;
+    const Config r = Config::parse(c.serialize());
+    CHECK(r.serialize() == c.serialize() && r.pad_play == c.pad_play && r.key_volume_up == 0x6B && !r.room_echo && !r.spotify_world && r.rule(Moment::Engine) == Rule::Duck && std::fabs(r.spotify_volume - 0.4f) < 0.001f);
+    CHECK(Config::parse("[input]\npad_next = LB\npad_play = tonterias\n").pad_next == Config{}.pad_next);
+    CHECK(Config::parse("[radio]\nspotify_volume = 0\n").spotify_volume >= 0.05f);
+}
+
+static void test_echo() {
+    Config cfg;
+    const Listener l; const Vec3 car{3, 0, 0};
+    const auto dry = exterior(cfg, {}, l, car), wet = exterior(cfg, {}, l, car, {}, false, true);
+    CHECK(dry.echo == 0 && wet.echo > 0 && wet.gain == dry.gain);
+    cfg.room_echo = false; CHECK(exterior(cfg, {}, l, car, {}, false, true).echo == 0);
+    { auto w = underwater(headphones()); CHECK(w.cutoff_hz < 1000 && w.gain < 1); }
+    Echo e; std::vector<float> b(960 * 2, 0.0f);
+    e.add(b.data(), 960, 0); CHECK(e.resting());
+    float peak = 0; double early = 0, late = 0;
+    for (int i = 0; i < 500; ++i) { // cinco segundos: dos con música y el resto de cola
+        for (int k = 0; k < 480; ++k) b[size_t(k * 2)] = b[size_t(k * 2 + 1)] = i < 200 ? 0.9f * float(std::sin((i * 480 + k) * 0.03)) : 0;
+        e.add(b.data(), 480, i < 200 ? 1.0f : 0.0f);
+        for (int k = 0; k < 960; ++k) { peak = std::max(peak, std::fabs(b[size_t(k)])); if (i >= 200 && i < 210) early += std::fabs(b[size_t(k)]); if (i >= 380 && i < 390) late += std::fabs(b[size_t(k)]); }
+    }
+    CHECK(peak <= 1 && early > 1 && late < early * 0.01 && e.resting()); // acaba en silencio y sin gastar
+    b.assign(960, NAN); e.add(b.data(), 480, 1); b.assign(960, 0.1f); e.add(b.data(), 480, 1);
+    CHECK(std::isfinite(b[500]));
+}
+
+// Una partida larga: horas de juego simuladas con todo cambiando a la vez.
+static void test_long_run() {
+    Rig r("app32", false);
+    auto lv = std::make_shared<FakeLevel::State>();
+    r.app.reset();
+    r.app = std::make_unique<App>(r.dir, r.game, std::make_unique<FakeMedia>(r.ms, r.log, r.media_on), r.opt, std::make_unique<FakeLevel>(lv));
+    r.ms.available = r.ms.running = true; r.ms.track = {"Tema", "Grupo"}; r.ms.duration = 100;
+    uint32_t seed = 50; const auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+    auto& c = r.app->config_for_tests();
+    for (int i = 0; i < kMoments; ++i) c.rule(Moment(i)) = Rule(rnd(3));
+    c.source = Source::Spotify; r.enter(1); r.run(0.2, Rig::toggle());
+    bool bad = false;
+    for (int step = 0; step < 12000; ++step) { // unas 2 h de partida
+        switch (rnd(16)) {
+        case 0: r.enter(1 + rnd(4)); break;
+        case 1: r.leave(float(rnd(80)) - 40); break;
+        case 2: r.game.s.worn = int(rnd(3)) - 1; break;
+        case 3: r.game.s.ready = !r.game.s.ready; break;
+        case 4: r.game.s.blocked = rnd(4) == 0; break;
+        case 5: r.game.s.talking = rnd(2); r.game.s.calling = rnd(3) == 0; break;
+        case 6: r.game.s.engine_off = rnd(2); r.game.s.combat = rnd(2); break;
+        case 7: r.game.s.swimming = r.game.s.underwater = rnd(3) == 0; break;
+        case 8: r.ms.available = rnd(5) != 0; if (!r.ms.available) r.ms.playing = false; break;
+        case 9: lv->ready = rnd(4) != 0; break;
+        case 10: r.game.s.character = rnd(2) ? 0xD058819F : 1; break;
+        case 11: c.source = rnd(4) ? Source::Spotify : Source::Local; break;
+        case 12: r.run(0.05, Rig::toggle()); break;
+        case 13: { Input i; i.play = rnd(3) == 0; i.volume = int(rnd(3)) - 1; i.next = rnd(4) == 0; r.run(0.05, i); break; }
+        default: r.game.s.source_pos.x = float(rnd(60)); break;
+        }
+        r.run(0.6);
+        bad |= lv->held && !(lv->g.gain >= 0 && lv->g.gain <= 1 && std::fabs(lv->g.pan) <= 1);
+        if (r.log.size() > 4000) r.log.clear();
+    }
+    CHECK(!bad);
+    // Y al final todo vuelve a su sitio.
+    r.game.s = {}; r.game.s.ready = true; r.game.s.game_radio_on = true; lv->ready = r.ms.available = true;
+    r.enter(1); r.run(2);
+    if (r.app->config().active) r.run(0.05, Rig::toggle());
+    r.enter(1); r.run(6);
+    CHECK(!r.app->config().active && !lv->held && r.game.s.game_radio_on);
+    r.app->shutdown();
+}
+
 #ifdef _WIN32
 extern "C" __declspec(dllimport) unsigned __stdcall timeBeginPeriod(unsigned);
 #endif
@@ -1918,7 +2251,9 @@ int main(int argc, char** argv) {
         {"configuración 0.3.0", test_config_030}, {"auriculares", test_ears}, {"contexto", test_context}, {"app: auriculares", test_app_ears}, {"app: radio a pie", test_app_ears_radio},
         {"app: Spotify a pie", test_app_ears_spotify}, {"app: Vice Music", test_app_music}, {"carátulas", test_covers}, {"spotify: carátula", test_media_cover},
         {"biblioteca", test_library}, {"motor 0.4.0", test_engine_040}, {"app: situaciones", test_app_moments}, {"app: biblioteca y teclado", test_app_library},
-        {"spotify: aleatorio, repetir y posición", test_media_extras}};
+        {"spotify: aleatorio, repetir y posición", test_media_extras},
+        {"volumen: cuentas", test_level_math}, {"volumen: hilo", test_level_worker}, {"app: Spotify en el mundo", test_app_spotify_world}, {"accesos de Spotify", test_links},
+        {"atajos", test_shortcuts}, {"eco", test_echo}, {"app: partida larga", test_long_run}};
     // Segundo argumento: parte del nombre de una prueba, o "2/6" para repartirlas en seis procesos.
     std::string only = argc > 2 ? argv[2] : "";
     size_t part = 0, parts = 1, at = 0;

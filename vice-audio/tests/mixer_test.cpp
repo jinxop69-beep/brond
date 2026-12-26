@@ -101,9 +101,9 @@ int wmain(int argc, wchar_t** argv) {
         LevelWorker w([] { return make_mixer_backend(); }, note);
         const auto run = [&](LevelGoal g, int ms, bool fresh = false) { for (int t = 0; t < ms; t += 16) { w.set(g, fresh); fresh = false; nap(16); } };
         run({1, 0, 0.08f}, 600);
-        CHECK(w.ready() && near_(now().volume, 0.8f) && std::filesystem::exists(note));
+        CHECK(w.ready() && near_(now().volume, 0.8f) && !std::filesystem::exists(note)); // como lo tenía: nada que apuntar
         run({0.25f, 0, 0.08f}, 2500); // el medidor de Windows baja despacio
-        CHECK(near_(now().volume, 0.2f));
+        CHECK(near_(now().volume, 0.2f) && std::filesystem::exists(note));
         const Heard far_ = hear();
         std::printf("lejos %.3f %.3f\n", far_.l, far_.r);
         run({0.25f, 0, 0.08f}, 50);

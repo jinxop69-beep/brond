@@ -51,6 +51,7 @@ public:
     std::optional<Levels> step(const std::string& id, const Levels& now, float gain, float pan);
     std::optional<Levels> give_back(const std::string& id, const Levels& now); // y la olvida
     bool empty() const { return kept_.empty(); }
+    bool touched() const; // algo no está como lo tenía el usuario
     bool take_changed() { return std::exchange(changed_, false); } // hay que volver a guardar el apunte
     std::string note() const;             // apunte en disco: sobrevive a un cierre inesperado
     void recover(std::string_view note);
@@ -60,6 +61,7 @@ private:
         std::string id;
         Levels user, wrote;
         float gain = 1;
+        bool off = false;       // en Windows hay ahora otra cosa que lo del usuario
         bool from_note = false; // viene de otra sesión: no se sabe qué escribió
     };
     Kept& keep(const std::string& id, const Levels& now);

@@ -17,7 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
-$Version = '0.4.0'
+$Version = '0.5.0'
 
 function Fallo([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
@@ -209,7 +209,7 @@ $registro = Join-Path $datos 'instalacion.json'
 $respaldo = Join-Path $datos 'respaldo'
 $asiAnterior = Join-Path $respaldo 'ViceAudio.asi.anterior'
 $copiaIni = "$ini.vice-audio.bak"
-$propios = 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'Restaurar.cmd', 'Version-Anterior.cmd', 'Comprobar.cmd', 'LICENCIAS.txt'
+$propios = 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'Restaurar.cmd', 'Version-Anterior.cmd', 'Comprobar.cmd', 'LICENCIAS.txt', 'vice-audio-lab.exe'
 
 function Otros-Mods {
     # Nombres exactos y solo donde VISE o LMB los cargan: las copias de seguridad de otros mods no cuentan.
@@ -271,7 +271,24 @@ function Informe {
     if ((Leer-Clave $l 'enable_overlay') -match '^(1|true|yes|on)$') { Write-Host '[!]  vise.ini: enable_overlay activado. El overlay de VISE puede desactivar Frame Generation; Vice Audio no lo necesita' }
 }
 
-if ($Accion -eq 'Comprobar') { Informe; exit 0 }
+# Si el juego se cerro de golpe con Spotify bajado, el volumen que tenia esta apuntado. Devuelve $true si no queda nada pendiente.
+$apunte = Join-Path $datos 'spotify-volumen.txt'
+function Devolver-Volumen {
+    if (-not (Test-Path -LiteralPath $apunte)) { return $true }
+    $lab = Join-Path $PSScriptRoot 'vice-audio-lab.exe'
+    $rc = 4
+    if (Test-Path -LiteralPath $lab) { try { & $lab '--restaurar-volumen' $datos | Out-Null; $rc = $LASTEXITCODE } catch { $rc = 4 } }
+    if ($rc -eq 0) { Write-Host '[ok] Volumen de Spotify en Windows: devuelto'; return $true }
+    Write-Host '[!]  Spotify quedo con el volumen cambiado en Windows. Abre Spotify, pon algo a sonar y repite Restaurar.cmd,'
+    Write-Host '     o subelo a mano: Configuracion, Sistema, Sonido, Mezclador de volumen.'
+    return $false
+}
+
+if ($Accion -eq 'Comprobar') {
+    Informe
+    if (Test-Path -LiteralPath $apunte) { Write-Host '[?]  Volumen de Spotify: hay uno pendiente de devolver (normal con el juego abierto). Con el juego cerrado, usa Restaurar.cmd' }
+    exit 0
+}
 Comprobar-Cerrado $destino
 
 if ($Accion -eq 'Instalar') {
@@ -360,6 +377,7 @@ if ($Accion -eq 'Instalar') {
 if ($Accion -eq 'Restaurar') {
     $previo = Leer-Registro
     if (-not $previo) { Fallo 'Vice Audio no esta instalado aqui.' }
+    [void](Devolver-Volumen)
     Revertir-Vise $previo
     Guardar-Registro (Campo $previo 'version') (Campo $previo 'asi') $null (Campo $previo 'anterior')
     $conf = Join-Path $datos 'vice-audio.ini'
@@ -381,6 +399,7 @@ if ($Accion -eq 'Anterior') {
     if ((Campo $a 'asi') -and (Campo $a 'asi') -ne (Huella $asiAnterior)) { Fallo 'La copia de la version anterior esta danada o modificada. No se ha cambiado nada.' }
     $nuevo = [IO.File]::ReadAllBytes($asi); $viejo = [IO.File]::ReadAllBytes($asiAnterior)
     $regViejo = [IO.File]::ReadAllBytes($registro)
+    [void](Devolver-Volumen) # la otra version puede no saber hacerlo
     $actual = [pscustomobject]@{ version = (Campo $previo 'version'); asi = (Huella $asi) }
     try {
         [IO.File]::WriteAllBytes($asi, $viejo)
@@ -397,10 +416,14 @@ if ($Accion -eq 'Anterior') {
 }
 
 # Desinstalar
+if (-not (Devolver-Volumen) -and -not $SinPreguntas) {
+    [void](Read-Host 'Pulsa Intro cuando Spotify este abierto y sonando, o sigue sin el')
+    [void](Devolver-Volumen)
+}
 Revertir-Vise (Leer-Registro)
 if (Test-Path -LiteralPath $asi) { Remove-Item -LiteralPath $asi -Force; Write-Host 'Borrado ViceAudio.asi' }
 if (Test-Path -LiteralPath $datos) {
-    foreach ($f in @('vice-audio.ini', 'vice-audio.ini.tmp', 'sesion.txt', 'sesion.txt.tmp', 'historial.txt', 'historial.txt.tmp', 'arranque.tmp', 'instalacion.json', 'instalacion.json.va-tmp', 'respaldo\ViceAudio.asi.anterior', 'respaldo\vice-audio.ini.anterior') + $propios) {
+    foreach ($f in @('vice-audio.ini', 'vice-audio.ini.tmp', 'sesion.txt', 'sesion.txt.tmp', 'historial.txt', 'historial.txt.tmp', 'spotify-accesos.txt', 'spotify-accesos.txt.tmp', 'spotify-volumen.txt', 'spotify-volumen.txt.tmp', 'arranque.tmp', 'instalacion.json', 'instalacion.json.va-tmp', 'respaldo\ViceAudio.asi.anterior', 'respaldo\vice-audio.ini.anterior') + $propios) {
         $r = Join-Path $datos $f
         if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Force }
     }

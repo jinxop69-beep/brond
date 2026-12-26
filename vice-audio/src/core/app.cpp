@@ -555,7 +555,8 @@ void App::update_spotify(const GameState& s, bool just_left) {
             if (fading || stopping) g = {0, g.pan, 0.09f};
             else if (goal_ == MediaGoal::Hold || (ms_.user_paused && !resumed_)) g = {1, 0, 0.05f}; // callada: en Windows, lo que tenía el usuario
             level_->set(g, starts || (resumed_ && !ms_.playing));
-        } else if (selected || !ms_.playing || now_ - off_at_ > 2) level_->release();
+        } else if (selected && cfg_.spotify_world && ms_.playing && now_ - off_at_ < 0.6) level_->set({0, 0, 0.04f}); // callada mientras se para
+        else if (selected || !ms_.playing || now_ - off_at_ > 2) level_->release();
     }
     media_->set_goal(goal_, selected && panel_);
     if (!selected && !(level_ && now_ - off_at_ <= 2)) return;
@@ -581,7 +582,9 @@ void App::add_link() {
 
 void App::update_links() { // lo leído del portapapeles; solo se conserva si es un enlace de Spotify
     std::optional<std::string> t;
-    { std::lock_guard l(clip_->mu); t.swap(clip_->text); }
+    bool failed;
+    { std::lock_guard l(clip_->mu); t.swap(clip_->text); failed = std::exchange(clip_->failed, false); }
+    if (failed) say("Windows no encuentra la aplicación de Spotify");
     if (!t) return;
     auto l = parse_link(*t);
     if (!l) { say("Copia antes el enlace en Spotify: Compartir, Copiar enlace"); return; }
@@ -607,7 +610,11 @@ void App::name_link(const std::string& uri, const std::string& name) {
 void App::open_outside(const std::string& uri) {
     if (!open_uri_) { say("No se puede abrir Spotify desde aquí"); return; }
     say("Se abre Spotify: elige allí y vuelve al juego");
-    background([open = open_uri_, uri] { try { open(uri); } catch (...) {} });
+    background([open = open_uri_, uri, c = clip_] {
+        bool ok = false;
+        try { ok = open(uri); } catch (...) {}
+        if (!ok) { std::lock_guard l(c->mu); c->failed = true; }
+    });
 }
 
 void App::update_notice(const GameState& s, double now) {
@@ -780,6 +787,7 @@ void App::publish(double now) {
         v.title = t.substr(0, nl);
         v.artist = nl == std::string::npos ? "" : t.substr(nl + 1);
     }
+    else if (toast && now < hint_until_) { v.title = hint_; v.artist.clear(); } // volumen con una tecla
     if (panel) music_.render(v, now);
     if (now < hint_until_) v.hint = hint_;
     std::lock_guard l(view_mu_);
