@@ -54,7 +54,7 @@ bool get_game_ui(vise_gameui_api_v1& out) {
 // Mods conocidos que también manejan la radio del coche.
 std::string other_radio_mod() {
     for (const wchar_t* n : {L"spotify_radio.asi", L"gta6-fm.asi", L"gta6-custom-radio.asi", L"viceradio.asi"})
-        if (GetModuleHandleW(n)) { const std::wstring w(n); return std::string(w.begin(), w.end()); }
+        if (GetModuleHandleW(n)) return path_to_utf8(n);
     return {};
 }
 
