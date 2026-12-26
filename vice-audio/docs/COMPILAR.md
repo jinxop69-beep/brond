@@ -1,0 +1,60 @@
+# Compilación reproducible
+
+Con las mismas herramientas, `ViceAudio.asi` y `vice-audio-lab.exe` salen idénticos byte a byte, en cualquier carpeta y fecha. Con otra versión del compilador funcionan igual, pero la suma cambia.
+
+## Herramientas del paquete publicado
+
+| Herramienta | Versión |
+|---|---|
+| Imagen de GitHub Actions | `windows-2025-vs2026`, 20261213.340.1 |
+| Visual Studio | 2026 (18), herramientas C++ x64 |
+| MSVC | 14.52.37025 (`cl` 19.52.37032) |
+| Windows SDK | @SDK@ |
+| CMake | 4.5.0 |
+
+No se descarga nada durante la compilación. Las dependencias están en `third_party`, con sus sumas; C++/WinRT viene con el SDK de Windows.
+
+## Pasos
+
+Desde "x64 Native Tools Command Prompt", en la carpeta del código:
+
+```
+cmake -S . -B build -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Para fijar las herramientas si tienes varias versiones, añade a la primera orden `-T version=14.52` y `-DCMAKE_SYSTEM_VERSION=@SDK@`.
+
+Paquete instalable, desde Git Bash (comprueba antes las sumas de `third_party`):
+
+```
+tools/package.sh build dist
+```
+
+## Comprobar el resultado
+
+```
+certutil -hashfile build\Release\ViceAudio.asi SHA256
+```
+
+Compara con la línea `ViceAudio.asi` de `SHA256SUMS.txt`, dentro de `ViceAudio-0.2.1.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
+
+## Pruebas adicionales en Windows
+
+| Orden | Qué hace |
+|---|---|
+| `build\Release\va_asi_host.exe <ruta completa a ViceAudio.asi>` | Carga el `.asi` con un juego simulado. No toques el teclado durante 35 segundos |
+| `build\Release\va_smtc_test.exe` | Prueba los controles multimedia de Windows con un reproductor propio. Cierra Spotify antes |
+| `powershell -File tests\installer_tests.ps1 dist\ViceAudio` | Prueba el instalador en una carpeta temporal |
+
+## Linux: núcleo y detectores de errores
+
+```
+cmake -S . -B build-asan -DVA_SANITIZE=ON && cmake --build build-asan --parallel
+cmake -S . -B build-tsan -DVA_TSAN=ON && cmake --build build-tsan --parallel
+ctest --test-dir build-asan --output-on-failure
+ctest --test-dir build-tsan --output-on-failure
+```
+
+El `.asi` también se compila con MinGW-w64 si se indica `-DVA_WINRT_INCLUDE=<carpeta que contiene winrt/>`. Sirve para probar en Wine; el paquete publicado usa MSVC.

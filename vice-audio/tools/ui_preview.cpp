@@ -25,6 +25,8 @@ int wmain(int argc, wchar_t** argv) {
     ok &= render_view_png(v, 2560, 1440, dir / "ajustes-1440p.png");
     v.menu = false; v.toast = v.playing = true; v.title = "Océano de neón";
     ok &= render_view_png(v, 1920, 1080, dir / "aviso-1080p.png");
+    v.title = "Otro mod controla la radio"; v.artist = "Quita gta6-custom-radio.asi o Vice Audio"; v.playing = false;
+    ok &= render_view_png(v, 1920, 1080, dir / "conflicto-1080p.png");
     std::printf("%s\n", ok ? "ok" : "error");
     return !ok;
 }

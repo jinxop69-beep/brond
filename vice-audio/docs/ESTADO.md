@@ -1,4 +1,4 @@
-# Estado de las funciones en 0.2.0
+# Estado de las funciones en 0.2.1
 
 **Nada se ha probado dentro de GTA VI.** "Verificada" significa que pasa pruebas automáticas fuera del juego.
 
@@ -13,8 +13,12 @@
 | Menú: páginas, desplazamiento, cierre automático, teclado | Pruebas, capturas en Windows y el `.asi` cargado |
 | Guardar y recuperar ajustes | Pruebas |
 | Reintento ante errores y modo seguro (lógica) | Pruebas |
-| Instalar, actualizar, restaurar, deshacer y desinstalar | 24 comprobaciones en Windows PowerShell 5.1 |
-| Las 27 nativas existen con el mismo hash en la tabla de VISE | `tools/check_natives.py` |
+| Órdenes multimedia, pausa sin respuesta del juego, pausas del usuario, cierre y reapertura | Controles reales de Windows con un reproductor de prueba, no con Spotify |
+| Bloqueo por conflicto con otro mod | Segundo complemento cargado en el mismo proceso |
+| Decidir cuándo devolver la radio original | Pruebas y `.asi` con el juego simulado |
+| Cierre acotado y sin nativas | Pruebas con un servicio colgado y `.asi` cargado |
+| Instalar, actualizar, volver a la versión anterior, restaurar, deshacer y desinstalar | 35 comprobaciones en Windows PowerShell 5.1 |
+| Las 29 nativas existen con el mismo hash en la tabla de VISE | `tools/check_natives.py` |
 
 ## Experimentales
 
@@ -28,10 +32,15 @@ Están hechas y pasan pruebas con un juego **simulado**. Falta saber si el juego
 | Silencio en misiones | Que la señal de misión de VISE y la de radio por guion funcionen |
 | Menú sobre el juego | Visibilidad y efecto en Frame Generation |
 | Mando | Lectura de LB, RB y cruceta con un mando físico |
-| Spotify | Todo: no se ha probado con la aplicación real |
+| Spotify | Cómo responde la aplicación real, sobre todo al cambiar de canción y al cerrarse |
+| Detectar cargas, viajes rápidos y cambios de personaje | Que las nativas respondan como está documentado. Si una se queda en "sí", se ignora a los 2 minutos |
 | Avisos nativos del juego | Aspecto y acentos |
-| Aviso de otros mods de radio | Solo por nombre de archivo; ViceRadio no está confirmado |
+| Conflictos con otros mods | Solo se reconocen por nombre: AuxVI, Custom Radio y GTA6 FM. El nombre de ViceRadio no está confirmado |
 | `wheel_station` | Sustituye una emisora hasta reiniciar. No recomendada |
+
+## Limitación conocida
+
+VISE prohíbe llamar al juego mientras descarga un complemento. Si se descarga con la emisora encendida, la radio original no puede volver en ese instante: la devuelve la siguiente carga de Vice Audio en la misma sesión. Si no hay otra carga, basta con sintonizar una emisora. Al salir del juego no importa. Para evitarlo, apaga Vice Audio (F3) antes de quitarlo en caliente.
 
 ## Pendientes
 

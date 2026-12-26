@@ -1,5 +1,52 @@
 # Cambios
 
+## 0.2.1 (26 de diciembre de 2026)
+
+Versión de correcciones. Sin probar dentro del juego.
+
+### Spotify
+
+| Problema en 0.2.0 | Ahora |
+|---|---|
+| Seguía sonando en cargas, viajes rápidos o cambios de personaje | Se pausa a los 0,75 segundos y vuelve sola |
+| Seguía sonando si el juego dejaba de responder | Se pausa entre 1,5 y 2 segundos después, sin depender del juego |
+| Al cerrar y abrir Spotify no se reanudaba | Se reanuda, salvo que la hubieras pausado tú |
+| Una pausa hecha en Spotify no se distinguía de las del mod | Se respeta hasta que vuelvas a reproducir |
+| Una lectura antigua podía deshacer tu última pulsación, o una orden vieja llegar tarde | No hay cola de órdenes: el juego fija un objetivo y un solo hilo lo cumple |
+| Un fallo suelto y una avería se trataban igual | El aislado se ignora. Con tres seguidos se reconecta, espaciando los intentos de 0,3 a 30 segundos, y el menú lo indica |
+| Al descargar el mod, la música seguía | Se pausa si la puso el mod |
+
+### Otros mods de radio
+
+- Con un conflicto confirmado, Vice Audio no se puede encender por ningún camino: tecla, menú, rueda o ajuste guardado. Cada intento explica con qué mod choca.
+- Se comprueba antes del primer fotograma y se repite durante la partida. Mientras hay una sospecha, espera callada.
+- Hacen falta dos detecciones seguidas. Solo cuentan los complementos cargados desde `plugins` o `mods`, con nombre exacto y entrada de VISE o ViceHook.
+- Reconoce las copias que VISE crea al recargar complementos. La 0.2.0 no las veía.
+- El instalador ya no confunde las copias de seguridad de AuxVI con un mod activo.
+
+### Radio original
+
+- El mod recuerda si fue él quien la apagó. Solo entonces la devuelve; si la tenías apagada, sigue apagada.
+- Si no puede devolverla en ese momento (a pie, en una carga o con la misión al mando), espera. En 0.2.0 se perdía.
+- Vuelve también tras errores repetidos, en modo seguro y al recargar el complemento.
+- Corregido: tras una pausa por errores, el mod podía tomar la radio devuelta por una elección tuya y apagarse.
+- El modo seguro arranca con la emisora apagada y ya no cambia tus ajustes guardados.
+
+### Estabilidad
+
+- El cierre tiene un límite de 2,5 segundos aunque Spotify o el controlador de audio estén colgados.
+- Los errores aislados ya no se suman a lo largo de la partida.
+- Se detectan también el cambio de personaje y la pantalla de carga mediante dos nativas más.
+
+### Instalador
+
+- `Version-Anterior.cmd` vuelve a la versión previa sin tocar ajustes, música ni listas. Ejecutarlo otra vez deshace el cambio.
+- Reinstalar la misma versión ya no borra la copia de la anterior.
+
+### Compilación
+
+- El `.asi` sale idéntico, byte a byte, con las mismas herramientas. Ver `docs/COMPILAR.md`.
+
 ## 0.2.0 (26 de diciembre de 2026)
 
 Sin probar dentro del juego.

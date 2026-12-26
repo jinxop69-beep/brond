@@ -18,9 +18,13 @@ Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su
 - Vice Audio no lee memoria del juego, no usa direcciones y no instala hooks. Solo llama a funciones de la ABI.
 - Los hashes proceden de `vise_natives.hpp` y corresponden a 1.0.2.1. Por eso el mod se niega a arrancar con otra versión.
 
-## Versiones comprobadas para 0.2.0
+## Versiones comprobadas
 
-VISE 1.0.1 (`7dfdc11`), LMB 0.9.0 (`8f4174a`), ViceHook `c6df5f9` y AuxVI 0.8.1 (`a2b58c1`) no habían cambiado desde el primer análisis. Las 27 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
+VISE 1.0.1 (`7dfdc11`), LMB 0.9.0 (`8f4174a`), ViceHook `c6df5f9` y AuxVI 0.8.1 (`a2b58c1`) no habían cambiado desde el primer análisis. Las 29 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
+
+## Límites de VISE al descargar
+
+Su documentación prohíbe llamar a nativas desde la carga y la descarga de un complemento, y en 1.0.1 la llamada se rechaza sin llegar al juego. Por eso la radio original se devuelve siempre desde un fotograma. AuxVI, Custom Radio y GTA6 FM se reconocen por el nombre de archivo que publican.
 
 ## Ray Reconstruction y Frame Generation
 

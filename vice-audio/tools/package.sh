@@ -8,7 +8,7 @@ find "$build" -name vice-audio-lab.exe -exec cp {} "$out/" \; -quit
 cp "$root"/installer/*.ps1 "$root"/installer/*.cmd "$out/"
 cp "$root/docs/GUIA.md" "$out/LEEME.md"
 cp "$root/CHANGELOG.md" "$out/CAMBIOS.md"
-cp "$root/docs/PRUEBAS.md" "$root/docs/ESTADO.md" "$out/"
+cp "$root/docs/PRUEBAS.md" "$root/docs/ESTADO.md" "$root/docs/COMPILAR.md" "$out/"
 (cd "$root/third_party" && sha256sum --check --quiet SHA256SUMS.txt) # dependencias intactas
 {
   echo "Vice Audio incluye codigo de terceros con estas licencias."

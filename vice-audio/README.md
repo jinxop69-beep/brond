@@ -2,7 +2,7 @@
 
 Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` para [VISE](https://github.com/letilav0/VISE), pensado para el port LMB (Larp More Better).
 
-> **Estado: prototipo 0.2.0, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
+> **Estado: prototipo 0.2.1, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
 
 - **Música local** (MP3, FLAC, WAV, OGG) con listas, orden aleatorio, fundidos, título y artista.
 - **Audio espacial**: el sonido sale del coche, con distancia, dirección, puertas, ventanillas y techo.
@@ -15,8 +15,9 @@ Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` 
 |---|---|
 | [docs/GUIA.md](docs/GUIA.md) | Instalar, usar, configurar, desinstalar |
 | [docs/ESTADO.md](docs/ESTADO.md) | Funciones verificadas, experimentales y pendientes |
-| [CHANGELOG.md](CHANGELOG.md) | Cambios respecto a 0.1.0 |
+| [CHANGELOG.md](CHANGELOG.md) | Cambios de cada versión |
 | [docs/PRUEBAS.md](docs/PRUEBAS.md) | Resultados automáticos y protocolo para probar en el juego |
+| [docs/COMPILAR.md](docs/COMPILAR.md) | Compilación reproducible |
 | [docs/VIABILIDAD.md](docs/VIABILIDAD.md) | Análisis de SDK, licencias, LMB y decisiones |
 | [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) | Módulos, hilos y cómo adaptarlo a otra versión |
 
@@ -32,4 +33,4 @@ ctest --test-dir build -C Release --output-on-failure
 
 Linux (solo núcleo y pruebas): `cmake -S . -B build && cmake --build build && ctest --test-dir build`
 
-Paquete instalable, desde Git Bash: `tools/package.sh build dist`
+Paquete instalable, desde Git Bash: `tools/package.sh build dist`. Para obtener los mismos bytes: [docs/COMPILAR.md](docs/COMPILAR.md).

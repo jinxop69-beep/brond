@@ -61,14 +61,16 @@ jobs:
       - name: Compilacion reproducible
         shell: bash
         run: |
-          cmake -S . -B build2 -A x64 > /dev/null
+          otra="$RUNNER_TEMP/otra carpeta"; mkdir -p "$otra" # ni la ruta ni la fecha deben influir
+          git archive HEAD . | tar -x -C "$otra"
+          cmake -S "$otra" -B build2 -A x64 > /dev/null
           cmake --build build2 --config Release --parallel --target ViceAudio vice-audio-lab > /dev/null
           for f in ViceAudio.asi vice-audio-lab.exe; do
             sha256sum build/Release/$f build2/Release/$f
             cmp build/Release/$f build2/Release/$f
           done
-          cmake --version | head -1; ls "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC" || true
-          grep -E "CMAKE_VS_WINDOWS_TARGET|CMAKE_GENERATOR:" build/CMakeCache.txt; grep -rhE "CMAKE_CXX_COMPILER_VERSION|CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION" build/CMakeFiles/*/*.cmake | head -3
+          cmake --version | head -1; grep CMAKE_GENERATOR: build/CMakeCache.txt; grep -rhE "CMAKE_CXX_COMPILER_VERSION " build/CMakeFiles/*/*.cmake
+          grep -h -m1 "<WindowsTargetPlatformVersion>" build/ViceAudio.vcxproj
       - uses: actions/upload-artifact@v4
         if: always()
         with:

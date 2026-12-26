@@ -1,6 +1,6 @@
 # Guía de uso
 
-Vice Audio 0.2.0 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
+Vice Audio 0.2.1 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
 
 ## Requisitos
 
@@ -17,11 +17,12 @@ Vice Audio 0.2.0 es un prototipo que **todavía no se ha probado dentro del jueg
 
 El instalador comprueba la suma SHA-256 de cada archivo antes de copiar. Si algo falla a mitad, deja todo como estaba.
 
-**Si ya tienes la 0.1.0**, ejecuta el `Instalar.cmd` nuevo sin desinstalar. Conserva tus ajustes y tu música, y guarda la versión anterior en `ViceAudio\respaldo`.
+**Si ya tienes la 0.1.0 o la 0.2.0**, ejecuta el `Instalar.cmd` nuevo sin desinstalar. Conserva tus ajustes, tu música y tus listas, y guarda la versión anterior.
 
 | Archivo | Qué hace |
 |---|---|
 | `Comprobar.cmd` | Muestra el estado sin cambiar nada; avisa de otros mods de radio |
+| `Version-Anterior.cmd` | Vuelve a la versión que tenías antes de actualizar. Repítelo para deshacerlo |
 | `Restaurar.cmd` | Revierte `vise.ini` y devuelve los ajustes de Vice Audio a su valor inicial. No desinstala |
 | `Desinstalar.cmd` | Lo quita todo |
 
@@ -40,7 +41,7 @@ En la fila "cambiar canción", izquierda y derecha son anterior y siguiente; ace
 
 El menú se cierra solo a los 12 segundos sin tocarlo. Se cambia en Ajustes.
 
-Al encender Vice Audio se apaga la radio del juego. Si luego sintonizas una emisora original, Vice Audio se apaga y te deja la tuya.
+Al encender Vice Audio se apaga la radio del juego, y al apagarla vuelve si estaba sonando. A pie, vuelve al subir a un coche. Si luego sintonizas una emisora original, Vice Audio se apaga y te deja la tuya.
 
 ## Listas
 
@@ -54,7 +55,7 @@ Las direcciones web y las rutas de red dentro de una lista se ignoran por seguri
 
 ## Emisora en la rueda
 
-La 0.2.0 usa una emisora original como interruptor, sin modificarla:
+Vice Audio usa una emisora original como interruptor, sin modificarla:
 
 1. Sintoniza en la rueda la emisora que quieras usar.
 2. En Ajustes, fila "Emisora en la rueda", pulsa derecha.
@@ -82,7 +83,11 @@ Otro mod que obligue a VISE a activar su overlay puede desactivar Frame Generati
 
 ## Spotify
 
-Abre la aplicación oficial, pulsa reproducir una vez, elige "Spotify" en la fila Fuente y usa los mismos controles. Vice Audio envía reproducir, pausar, siguiente y anterior mediante los controles multimedia de Windows. No hay audio espacial ni control de volumen para Spotify, porque su sonido no pasa por el mod.
+Abre la aplicación oficial, pulsa reproducir una vez, elige "Spotify" en la fila Fuente y usa los mismos controles. Vice Audio envía reproducir, pausar, siguiente y anterior mediante los controles multimedia de Windows.
+
+Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas, y vuelve sola. Si la pausas tú, en la aplicación o en el menú, sigue en pausa hasta que la reanudes. Al cerrar el juego se pausa si la había puesto Vice Audio.
+
+No hay audio espacial ni control de volumen para Spotify, porque su sonido no pasa por el mod.
 
 ## Configuración
 
@@ -112,8 +117,9 @@ Abre la aplicación oficial, pulsa reproducir una vez, elige "Spotify" en la fil
 ## Si algo va mal
 
 - **Errores repetidos:** el mod se aparta, devuelve la radio original y lo intenta de nuevo a los 10, 30 y 120 segundos. Después se apaga hasta reiniciar.
-- **Dos arranques que acaban mal:** el siguiente es en modo seguro, sin ventana, Spotify ni `wheel_station`.
-- **Otro mod de radio cargado** (AuxVI, Custom Radio, GTA6 FM, ViceRadio): Vice Audio se queda apagada y avisa. Usa solo uno.
+- **Dos arranques que acaban mal:** el siguiente es en modo seguro, con la emisora apagada y sin ventana, Spotify ni `wheel_station`. Tus ajustes no cambian.
+- **Otro mod de radio cargado** (AuxVI, Custom Radio, GTA6 FM, ViceRadio): Vice Audio no se puede encender y te dice con cuál choca. Quita uno de los dos y reinicia.
+- **La actualización va peor:** `Version-Anterior.cmd`.
 - **Nada funciona:** borra `bin\plugins\ViceAudio.asi`. Con eso basta para que el juego arranque sin el mod.
 
 ## Desinstalar
