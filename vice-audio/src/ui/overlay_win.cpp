@@ -53,12 +53,12 @@ struct Art {
             Gdiplus::Bitmap full(stream);
             const float w = float(full.GetWidth()), h = float(full.GetHeight()), side = std::min(w, h);
             if (full.GetLastStatus() == Gdiplus::Ok && side >= 1) { // recorte central cuadrado
-                auto small = std::make_unique<Gdiplus::Bitmap>(px, px, PixelFormat32bppPARGB);
-                Gdiplus::Graphics g(small.get());
+                auto scaled = std::make_unique<Gdiplus::Bitmap>(px, px, PixelFormat32bppPARGB);
+                Gdiplus::Graphics g(scaled.get());
                 g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
                 g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
                 if (g.DrawImage(&full, Gdiplus::RectF(0, 0, float(px), float(px)), (w - side) / 2, (h - side) / 2, side, side, Gdiplus::UnitPixel) == Gdiplus::Ok)
-                    bmp = std::move(small);
+                    bmp = std::move(scaled);
             }
         }
         stream->Release();
