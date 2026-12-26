@@ -11,6 +11,7 @@
 #include <systemmediatransportcontrolsinterop.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Media.h>
+#include <winrt/Windows.Storage.Streams.h>
 
 namespace wm = winrt::Windows::Media;
 static constexpr wchar_t kClass[] = L"ViceAudioReproductorDePrueba";
@@ -42,6 +43,18 @@ static int player() {
     d.Type(wm::MediaPlaybackType::Music);
     d.MusicProperties().Title(L"Tema de prueba");
     d.MusicProperties().Artist(L"Artista");
+    d.MusicProperties().AlbumTitle(L"Disco de prueba");
+    namespace ws = winrt::Windows::Storage::Streams;
+    ws::InMemoryRandomAccessStream art;
+    {
+        static constexpr uint8_t png[64] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 32, 0, 0, 0, 32};
+        ws::DataWriter w(art);
+        w.WriteBytes(png);
+        w.StoreAsync().get();
+        w.DetachStream();
+        art.Seek(0);
+    }
+    d.Thumbnail(ws::RandomAccessStreamReference::CreateFromStream(art));
     d.Update();
     smtc.PlaybackStatus(wm::MediaPlaybackStatus::Paused);
     SetTimer(h, 1, 90000, [](HWND w, UINT, UINT_PTR, DWORD) { DestroyWindow(w); }); // nunca se queda huérfano
@@ -101,6 +114,10 @@ int wmain(int argc, wchar_t** argv) {
         return 77;
     }
     CHECK(st.track.title == "Tema de prueba" && st.track.artist == "Artista");
+    CHECK(st.track.album == "Disco de prueba" && !st.cover);
+    c->want_cover(true);
+    CHECK(beat(*c, G::Off, [&] { c->status(st); return st.cover && st.cover->size() == 64; }));
+    c->want_cover(false);
     CHECK(!st.playing && orders() == 0);                                  // mirar no ordena nada
     CHECK(beat(*c, G::Play, [] { return sounds(); }));
     CHECK(beat(*c, G::Play, [&] { c->status(st); return st.playing; }));

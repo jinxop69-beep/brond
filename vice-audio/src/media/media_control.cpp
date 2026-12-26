@@ -161,12 +161,20 @@ void MediaWorker::skip(bool forward) {
     cv_.notify_all();
 }
 
+void MediaWorker::want_cover(bool on) {
+    { std::lock_guard l(mu_); want_cover_ = on; wake_ = wake_ || on; }
+    if (on) cv_.notify_all();
+}
+
 void MediaWorker::run() {
     std::unique_ptr<MediaBackend> backend;
     MediaPilot pilot;
     Backoff backoff;
     uint32_t refused = 0, user_seen = 0;
     bool was_playing = false;
+    Cover cover;
+    std::string cover_of;
+    int cover_tries = 0;
     std::unique_lock l(mu_);
     while (!quit_) {
         if (goal_ == MediaGoal::Off && !watch_ && pilot.idle()) { // reposo: ni una consulta
@@ -187,6 +195,7 @@ void MediaWorker::run() {
         const uint32_t seq = user_seq_;
         const bool user_on = user_on_;
         const int skips = std::exchange(skips_, 0);
+        const bool art = want_cover_;
         wake_ = false;
         l.unlock();
 
@@ -199,6 +208,7 @@ void MediaWorker::run() {
             now = backend->read();
             if (now.available && !now.settled) now.playing = was_playing; // cambio de canción: aún suena
             was_playing = now.available && now.playing;
+            if (const std::string id = now.track.title + '\n' + now.track.artist; !art || id != cover_of) { cover = nullptr; cover_of = id; cover_tries = 0; }
             if (skips && now.available && goal == MediaGoal::Play && (skips > 0 ? now.can_next : now.can_prev)) {
                 for (int i = std::abs(skips); i > 0 && !quit_; --i)
                     if (!backend->command(skips > 0 ? MediaCommand::Next : MediaCommand::Prev)) { ++refused; break; }
@@ -212,6 +222,11 @@ void MediaWorker::run() {
                 if (!stale && !backend->command(o == MediaPilot::Order::Play ? MediaCommand::Play : MediaCommand::Pause)) ++refused;
                 acted = true;
             }
+            if (art && now.available && !acted && !cover && cover_tries < 4) { // a veces llega después que el título
+                ++cover_tries;
+                try { cover = backend->cover(); } catch (...) {} // sin carátula se puede vivir
+            }
+            now.cover = cover;
             backoff.ok();
         } catch (...) { // Spotify cerrado a mitad, servicio multimedia reiniciado...
             failed = true;

@@ -1,4 +1,5 @@
 #include "audio/engine.h"
+#include "core/cover.h"
 #include "core/text.h"
 #include "miniaudio.h"
 #include <chrono>
@@ -259,6 +260,7 @@ void Engine::begin(std::unique_ptr<Deck> d) {
     if (!fade_len_) out_deck_.reset();
     cur_id_ = cur_->id;
     publish_lists();
+    load_cover();
     std::lock_guard l(mu_);
     status_.track = cur_->info;
     status_.duration = cur_->duration;
@@ -268,6 +270,20 @@ void Engine::begin(std::unique_ptr<Deck> d) {
     status_.has_track = true;
     status_.error.clear();
     ++status_.serial;
+}
+
+void Engine::load_cover() {
+    Cover c = want_cover_ && cur_ && cur_id_ < lib_.tracks.size() ? read_cover(lib_.tracks[cur_id_].path) : nullptr;
+    std::lock_guard l(mu_);
+    status_.cover = std::move(c);
+}
+
+void Engine::want_cover(bool on) {
+    post([this, on] {
+        if (want_cover_ == on) return;
+        want_cover_ = on;
+        load_cover();
+    });
 }
 
 TrackList* Engine::find_list(const std::string& name) {

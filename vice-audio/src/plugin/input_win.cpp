@@ -19,7 +19,7 @@ LmbPage* lmb_page() {
 enum : uint32_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kLB = 64, kRB = 128 };
 } // namespace
 
-InputReader::InputReader(const Config& c) : menu_(c.key_menu), toggle_(c.key_toggle), next_(c.key_next), prev_(c.key_prev), pad_on_(c.pad_enabled) {
+InputReader::InputReader(const Config& c) : menu_(c.key_menu), toggle_(c.key_toggle), next_(c.key_next), prev_(c.key_prev), ears_(c.key_ears), pad_on_(c.pad_enabled) {
     if (!pad_on_) return;
     // Por nombre completo de System32: xinput1_4.dll junto al juego es el cargador de VISE.
     wchar_t dir[MAX_PATH];
@@ -94,6 +94,7 @@ Input InputReader::poll(double now, bool open) {
     in.toggle = key(toggle_);
     in.next = key(next_);
     in.prev = key(prev_);
+    in.ears = key(ears_);
     const uint32_t p = pad(), edge = p & ~pad_prev_;
     pad_prev_ = p;
     if ((p & kLB) && (edge & kDown)) in.menu = true; // LB + cruceta abajo

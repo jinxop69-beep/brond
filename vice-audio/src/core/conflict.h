@@ -14,7 +14,8 @@ inline std::string radio_mod_of(const std::string& path) {
     const auto slash = p.rfind('/');
     if (slash == std::string::npos || slash == 0) return {};
     std::string file = p.substr(slash + 1), dir = p.substr(0, slash);
-    if (file.size() < 5 || file.compare(file.size() - 4, 4, ".asi") != 0) return {};
+    if (file.size() < 5 || (file.compare(file.size() - 4, 4, ".asi") != 0 && file.compare(file.size() - 4, 4, ".dll") != 0)) return {};
+    const std::string ext = file.substr(file.size() - 4);
     file.resize(file.size() - 4);
     const auto ends = [&](std::string_view e) { return dir.size() >= e.size() && dir.compare(dir.size() - e.size(), e.size(), e) == 0; };
     if (ends("/.vise-hot")) {
@@ -24,8 +25,13 @@ inline std::string radio_mod_of(const std::string& path) {
             file.resize(dot);
         }
     } else if (!ends("/plugins") && !ends("/mods")) return {};
-    for (const char* n : {"spotify_radio", "gta6-custom-radio", "gta6-fm", "viceradio"})
-        if (file == n) return file + ".asi";
+    if (ext == ".asi")
+        for (const char* n : {"spotify_radio", "gta6-custom-radio", "gta6-fm", "viceradio", "thebigradviovise", "spotifyradiovise"})
+            if (file == n) return file + ext;
+    // TheBigRadVIo para ViceHook, con el nombre actual y el antiguo. No exporta ningún punto de entrada.
+    if (ext == ".dll")
+        for (const char* n : {"zthebigradvio", "zspotifyradiotrial"})
+            if (file == n) return file + ext;
     return {};
 }
 

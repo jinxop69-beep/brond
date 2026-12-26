@@ -58,13 +58,13 @@ void parse_id3v2(std::ifstream& in, TrackInfo& t) {
         const uint32_t size = ver == 2 ? be24(h + 3) : ver == 4 ? syncsafe(h + 4) : be32(h + 4);
         if (size == 0 || at + hs + size > end) break;
         const std::string_view id(h, ver == 2 ? 3 : 4);
-        const bool title = id == "TIT2" || id == "TT2", artist = id == "TPE1" || id == "TP1";
-        if ((title || artist) && size < 65536) {
+        const bool title = id == "TIT2" || id == "TT2", artist = id == "TPE1" || id == "TP1", album = id == "TALB" || id == "TAL";
+        if ((title || artist || album) && size < 65536) {
             std::string body(size, '\0');
             if (!in.read(body.data(), size)) break;
-            (title ? t.title : t.artist) = id3_text(body);
+            (title ? t.title : artist ? t.artist : t.album) = id3_text(body);
         }
-        if (!t.title.empty() && !t.artist.empty()) break;
+        if (!t.title.empty() && !t.artist.empty() && !t.album.empty()) break;
         at += hs + size;
     }
 }
@@ -76,6 +76,7 @@ void parse_id3v1(std::ifstream& in, TrackInfo& t) {
     if (!in.read(b, 128) || std::memcmp(b, "TAG", 3) != 0) return;
     if (t.title.empty()) t.title = sanitize_utf8(latin1_to_utf8({b + 3, 30}));
     if (t.artist.empty()) t.artist = sanitize_utf8(latin1_to_utf8({b + 33, 30}));
+    if (t.album.empty()) t.album = sanitize_utf8(latin1_to_utf8({b + 63, 30}));
 }
 
 void vorbis_comment(std::string_view d, TrackInfo& t) {
@@ -94,6 +95,7 @@ void vorbis_comment(std::string_view d, TrackInfo& t) {
         if (eq == std::string_view::npos) continue;
         const std::string k = lower_ascii(kv.substr(0, eq));
         if (k == "title" && t.title.empty()) t.title = sanitize_utf8(kv.substr(eq + 1));
+        if (k == "album" && t.album.empty()) t.album = sanitize_utf8(kv.substr(eq + 1));
         if (k == "artist" && t.artist.empty()) t.artist = sanitize_utf8(kv.substr(eq + 1));
     }
 }

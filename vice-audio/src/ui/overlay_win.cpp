@@ -33,7 +33,40 @@ void round_path(Gdiplus::GraphicsPath& p, float x, float y, float w, float h, fl
     p.CloseFigure();
 }
 
-void paint(Gdiplus::Graphics& g, const Scene& s) {
+// La carátula, descodificada una vez y reducida al tamaño que se dibuja. Solo memoria.
+struct Art {
+    Cover of;
+    int size = 0;
+    std::unique_ptr<Gdiplus::Bitmap> bmp;
+    Gdiplus::Bitmap* get(const Cover& c, int px) {
+        if (c == of && px == size) return bmp.get();
+        of = c; size = px; bmp.reset();
+        if (!c || px <= 0) return nullptr;
+        const HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, c->size());
+        void* at = mem ? GlobalLock(mem) : nullptr;
+        if (!at) { if (mem) GlobalFree(mem); return nullptr; }
+        std::copy(c->begin(), c->end(), static_cast<uint8_t*>(at));
+        GlobalUnlock(mem);
+        IStream* stream = nullptr;
+        if (CreateStreamOnHGlobal(mem, TRUE, &stream) != S_OK) { GlobalFree(mem); return nullptr; }
+        {
+            Gdiplus::Bitmap full(stream);
+            const float w = float(full.GetWidth()), h = float(full.GetHeight()), side = std::min(w, h);
+            if (full.GetLastStatus() == Gdiplus::Ok && side >= 1) { // recorte central cuadrado
+                auto small = std::make_unique<Gdiplus::Bitmap>(px, px, PixelFormat32bppPARGB);
+                Gdiplus::Graphics g(small.get());
+                g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+                if (g.DrawImage(&full, Gdiplus::RectF(0, 0, float(px), float(px)), (w - side) / 2, (h - side) / 2, side, side, Gdiplus::UnitPixel) == Gdiplus::Ok)
+                    bmp = std::move(small);
+            }
+        }
+        stream->Release();
+        return bmp.get();
+    }
+};
+
+void paint(Gdiplus::Graphics& g, const Scene& s, Art& art) {
     g.Clear(Gdiplus::Color(0, 0, 0, 0));
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
@@ -49,6 +82,19 @@ void paint(Gdiplus::Graphics& g, const Scene& s) {
             Gdiplus::GraphicsPath p;
             round_path(p, c.x, c.y, c.w, c.h, c.r);
             g.FillPath(&brush, &p);
+            break;
+        }
+        case DrawCmd::Image: {
+            Gdiplus::GraphicsPath p;
+            round_path(p, c.x, c.y, c.w, c.h, c.r);
+            if (Gdiplus::Bitmap* b = art.get(s.cover, int(c.w))) {
+                Gdiplus::TextureBrush t(b);
+                t.TranslateTransform(c.x, c.y);
+                g.FillPath(&t, &p);
+            } else {
+                Gdiplus::SolidBrush empty(Gdiplus::Color(c.color.a, 24, 33, 30));
+                g.FillPath(&empty, &p);
+            }
             break;
         }
         case DrawCmd::Stroke: {
@@ -101,6 +147,7 @@ struct Overlay::Impl {
     void* bits = nullptr;
     bool visible = false;
     Scene drawn;
+    Art art;
     POINT drawn_at{};
 
     void free_bitmap() {
@@ -129,6 +176,7 @@ struct Overlay::Impl {
         if (visible) ShowWindow(hwnd, SW_HIDE);
         visible = false;
         drawn = {};
+        art = {}; // antes de cerrar GDI+
         free_bitmap();
     }
     void destroy_window() {
@@ -147,7 +195,7 @@ struct Overlay::Impl {
         {
             Gdiplus::Bitmap target(bw, bh, bw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
             Gdiplus::Graphics g(&target);
-            paint(g, s);
+            paint(g, s, art);
         }
         POINT pos{origin.x + s.x, origin.y + s.y}, zero{0, 0};
         SIZE size{s.w, s.h};
@@ -188,7 +236,7 @@ struct Overlay::Impl {
                 // Con la ventana creada hay que atender sus mensajes: si no, los avisos generales
                 // de Windows se quedarían esperándola. A los 10 s sin uso se destruye.
                 const DWORD r = MsgWaitForMultipleObjects(1, &event, FALSE, 10000, QS_ALLINPUT);
-                if (r == WAIT_TIMEOUT) { destroy_window(); gdi.reset(); continue; }
+                if (r == WAIT_TIMEOUT) { art = {}; destroy_window(); gdi.reset(); continue; }
                 last_t = std::chrono::duration<double>(clk::now() - t0).count() - 0.016;
             }
             else MsgWaitForMultipleObjects(1, &event, FALSE, 33, QS_ALLINPUT);
@@ -200,7 +248,7 @@ struct Overlay::Impl {
             const double t = std::chrono::duration<double>(clk::now() - t0).count();
             const float dt = std::min(0.1f, float(t - last_t));
             last_t = t;
-            const bool show = v.menu || v.toast;
+            const bool show = v.menu || v.toast || v.phone;
             if (show) last = v;
             const float speed = last.animations ? dt / 0.18f : 1.0f;
             appear = clamp01(appear + (show ? speed : -speed));
@@ -229,6 +277,7 @@ struct Overlay::Impl {
             if (s.w > 0 && s.h > 0) present(s, origin);
             last_draw = t;
         }
+        art = {};
         free_bitmap();
         destroy_window();
         UnregisterClassW(wc.lpszClassName, self);
@@ -261,7 +310,7 @@ bool render_view_png(const View& v, int gw, int gh, const std::filesystem::path&
     const Scene s = build_scene(v, gw, gh, 1.3, 1);
     if (s.w <= 0) return false;
     Gdiplus::Bitmap b(s.w, s.h, PixelFormat32bppPARGB);
-    { Gdiplus::Graphics g(&b); paint(g, s); }
+    { Art art; Gdiplus::Graphics g(&b); paint(g, s, art); }
     const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     return b.Save(out.c_str(), &png, nullptr) == Gdiplus::Ok;
 }

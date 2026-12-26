@@ -2,7 +2,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace va {
 
@@ -26,12 +28,16 @@ inline float lerp(float a, float b, float t) { return a + (b - a) * t; }
 struct TrackInfo {
     std::string title;
     std::string artist;
+    std::string album;
 };
+using Cover = std::shared_ptr<const std::vector<uint8_t>>; // JPEG o PNG tal cual; nulo si no hay
 
 enum class Source { Local, Spotify };
 // Qué ocurre al bajarse del vehículo.
 enum class ExitMode { World, Pause, Follow };
 // Cuándo callar en misiones: Auto = cinemáticas y radio controlada por el guion; Always = toda la misión.
 enum class MissionMode { Auto, Always, Never };
+// Auriculares del personaje: detectados, puestos o quitados a mano.
+enum class EarsMode { Auto, On, Off };
 
 } // namespace va

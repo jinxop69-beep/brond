@@ -39,11 +39,78 @@ void progress(Painter& p, float x, float y, float w, const View& v) {
     p.rect(x, y, w, 4, 2, kTrack);
     if (f > 0.005f) p.rect(x, y, std::max(4.0f, w * f), 4, 2, kGreen);
 }
+
+void transport(Painter& p, float cx, float cy, float u, bool on, bool playing) {
+    const Color side = on ? kText : kDim, ink{255, 12, 17, 16};
+    p.tri(cx - 80 * u, cy - 9 * u, 15 * u, 18 * u, -1, side);
+    p.rect(cx - 84 * u, cy - 9 * u, 3 * u, 18 * u, 1, side);
+    p.tri(cx + 65 * u, cy - 9 * u, 15 * u, 18 * u, 1, side);
+    p.rect(cx + 81 * u, cy - 9 * u, 3 * u, 18 * u, 1, side);
+    p.rect(cx - 23 * u, cy - 23 * u, 46 * u, 46 * u, 23 * u, kGreen);
+    if (playing) {
+        p.rect(cx - 8 * u, cy - 9 * u, 5 * u, 18 * u, 1.5f, ink);
+        p.rect(cx + 3 * u, cy - 9 * u, 5 * u, 18 * u, 1.5f, ink);
+    } else p.tri(cx - 6 * u, cy - 10 * u, 17 * u, 20 * u, 1, ink);
+}
+
+// Vice Music: ocupa justo la pantalla del móvil del personaje.
+Scene phone_scene(const View& v, int gw, int gh, double time, float fade) {
+    Scene s;
+    s.w = std::clamp(int(v.rect[2] * float(gw)), std::min(200, gw), gw);
+    s.h = std::clamp(int(v.rect[3] * float(gh)), std::min(310, gh), gh);
+    s.x = std::clamp(int(v.rect[0] * float(gw)), 0, gw - s.w);
+    s.y = std::clamp(int(v.rect[1] * float(gh)), 0, gh - s.h);
+    const float k = std::min(float(s.w) / 300, float(s.h) / 474), W = float(s.w) / k, H = float(s.h) / k;
+    Painter p{s, k, fade};
+    p.rect(0, 0, W, H, 18, {248, 12, 17, 16});
+    p.stroke(0.75f, 0.75f, W - 1.5f, H - 1.5f, 17, {70, 61, 220, 132});
+    p.text(20, 10, W - 90, 13, kGreen, "Vice Music", true);
+    equalizer(p, W - 44, 13, 13, v, time);
+
+    const float side = std::min(W - 60, H - 306), cx = (W - side) / 2;
+    if (v.cover) {
+        s.cover = v.cover;
+        s.cmds.push_back({DrawCmd::Image, cx * k, 36 * k, side * k, side * k, 10 * k, p.c({255, 0, 0, 0}), {}, false, 0});
+    } else { // sin carátula: un disco
+        const float m = side / 2, x = W / 2, y = 36 + m;
+        p.rect(cx, 36, side, side, 10, {255, 24, 33, 30});
+        p.stroke(x - m * 0.62f, y - m * 0.62f, m * 1.24f, m * 1.24f, m * 0.62f, kTrack);
+        p.stroke(x - m * 0.42f, y - m * 0.42f, m * 0.84f, m * 0.84f, m * 0.42f, kTrack);
+        p.rect(x - m * 0.2f, y - m * 0.2f, m * 0.4f, m * 0.4f, m * 0.2f, kGreen);
+    }
+    float y = 36 + side + 6;
+    p.text(20, y, W - 40, 17, kText, v.title.empty() ? "Sin canción" : v.title, true, 1);
+    p.text(20, y + 24, W - 40, 12, kDim, v.artist, false, 1);
+    p.text(20, y + 41, W - 40, 11, kDim, v.album, false, 1);
+    progress(p, 24, y + 62, W - 48, v);
+    if (v.duration > 0) {
+        p.text(24, y + 68, 70, 10, kDim, mmss(v.position));
+        p.text(W - 94, y + 68, 70, 10, kDim, mmss(v.duration), false, 2);
+    }
+    if (v.selected == 0) p.rect(W / 2 - 80, y + 78, 160, 36, 10, {40, 61, 220, 132});
+    transport(p, W / 2, y + 96, 0.7f, v.selected == 0, v.playing);
+    y += 118;
+    for (size_t i = 0; i < v.rows.size() && i < 4; ++i, y += 26) {
+        const MenuRow& r = v.rows[i];
+        const bool sel = v.selected == int(i) + 1;
+        if (sel) p.rect(12, y, W - 24, 24, 8, {40, 61, 220, 132});
+        p.text(22, y + 3, 110, 12, sel ? kText : kDim, r.label, sel);
+        if (r.bar >= 0) {
+            p.rect(W - 142, y + 10, 66, 4, 2, kTrack);
+            if (r.bar > 0) p.rect(W - 142, y + 10, std::max(4.0f, 66 * clamp01(r.bar)), 4, 2, kGreen);
+        }
+        p.text(W - 166, y + 3, 144, 12, sel ? kText : kDim, r.value, sel, 2);
+    }
+    p.text(20, H - 34, W - 40, 10, kDim, v.link, false, 1);
+    p.text(20, H - 20, W - 40, 10, kDim, v.hint, false, 1);
+    return s;
+}
 } // namespace
 
 Scene build_scene(const View& v, int gw, int gh, double time, float appear, float cursor) {
     Scene s;
-    if (gw < 320 || gh < 240 || appear <= 0 || (!v.menu && !v.toast)) return s;
+    if (gw < 320 || gh < 240 || appear <= 0 || (!v.menu && !v.toast && !v.phone)) return s;
+    if (v.phone) return phone_scene(v, gw, gh, time, appear);
     const float W = v.menu ? 420.0f : 380.0f, row_h = 38, list_y = 248;
     const float H = v.menu ? list_y + row_h * kVisibleRows + 52 : 92.0f; // altura fija: no salta al cambiar de página
     // En ventanas pequeñas o muy estrechas se reduce para que quepa siempre.
@@ -82,18 +149,7 @@ Scene build_scene(const View& v, int gw, int gh, double time, float appear, floa
     }
 
     // Transporte: anterior, reproducir/pausar, siguiente.
-    const float cy = 172, cx = W / 2;
-    const bool on = v.tab == 0 && v.selected == 1;
-    const Color side = on ? kText : kDim;
-    p.tri(cx - 80, cy - 9, 15, 18, -1, side);
-    p.rect(cx - 84, cy - 9, 3, 18, 1, side);
-    p.tri(cx + 65, cy - 9, 15, 18, 1, side);
-    p.rect(cx + 81, cy - 9, 3, 18, 1, side);
-    p.rect(cx - 23, cy - 23, 46, 46, 23, kGreen);
-    if (v.playing) {
-        p.rect(cx - 8, cy - 9, 5, 18, 1.5f, {255, 12, 17, 16});
-        p.rect(cx + 3, cy - 9, 5, 18, 1.5f, {255, 12, 17, 16});
-    } else p.tri(cx - 6, cy - 10, 17, 20, 1, {255, 12, 17, 16});
+    transport(p, W / 2, 172, 1, v.tab == 0 && v.selected == 1, v.playing);
 
     if (!v.tabs.empty()) {
         const float tw = (W - 48) / float(v.tabs.size());

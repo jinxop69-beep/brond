@@ -22,10 +22,11 @@ public:
         fit_ = true;
     }
     // Una vez por consulta. true: hay que pedir al juego que la encienda.
-    bool step(const GameState& s, double now) {
+    // here: el jugador está donde se apagó (en un coche con radio o con los auriculares).
+    bool step(const GameState& s, bool here, double now) {
         if (state_ != Returning) return false;
-        // Sin coche, en una carga o con la radio en manos de la misión se espera.
-        if (!s.ready || s.blocked || s.scripted_radio || !s.in_vehicle || !s.vehicle_has_radio) { fit_ = false; return false; }
+        // En otro sitio, en una carga o con la radio en manos de la misión se espera.
+        if (!s.ready || s.blocked || s.scripted_radio || !here) { fit_ = false; return false; }
         if (s.game_radio_on) { state_ = Free; return false; }
         if (!fit_) { fit_ = true; next_ = now + 1; } // al subir, el juego suele encenderla él mismo
         if (now < next_) return false;

@@ -9,7 +9,7 @@ struct Color {
 };
 
 struct DrawCmd {
-    enum Kind { Rect, Stroke, Triangle, Text } kind;
+    enum Kind { Rect, Stroke, Triangle, Text, Image } kind; // Image: la carátula de la escena
     float x = 0, y = 0, w = 0, h = 0; // píxeles; en Triangle, la caja que lo contiene
     float r = 0;                      // radio, grosor del texto (px) o sentido del triángulo (+1/-1)
     Color color{};
@@ -22,6 +22,7 @@ struct DrawCmd {
 struct Scene {
     int x = 0, y = 0, w = 0, h = 0; // ventana, relativa al área cliente del juego
     std::vector<DrawCmd> cmds;
+    Cover cover;
     bool operator==(const Scene&) const = default; // si nada cambia, no se vuelve a pintar
 };
 

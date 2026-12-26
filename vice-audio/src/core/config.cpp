@@ -102,6 +102,8 @@ Config Config::parse(std::string_view ini) {
         else if (key == "radio.spotify") b(c.spotify_enabled);
         else if (key == "radio.playlist") c.playlist = val;
         else if (key == "radio.missions") c.missions = lv == "always" ? MissionMode::Always : lv == "never" ? MissionMode::Never : MissionMode::Auto;
+        else if (key == "radio.headphones") c.ears = lv == "on" ? EarsMode::On : lv == "off" ? EarsMode::Off : EarsMode::Auto;
+        else if (key == "radio.swim_pause") b(c.swim_pause);
         else if (key == "radio.wheel_carrier") {
             uint32_t v = 0;
             if (lv.size() > 2 && lv[0] == '0' && lv[1] == 'x') std::from_chars(lv.data() + 2, lv.data() + lv.size(), v, 16);
@@ -121,11 +123,13 @@ Config Config::parse(std::string_view ini) {
         else if (key == "ui.scale") f(c.ui_scale);
         else if (key == "ui.opacity") f(c.ui_opacity);
         else if (key == "ui.animations") b(c.ui_animations);
+        else if (key == "ui.phone_app") b(c.phone_app);
         else if (key == "ui.auto_hide") f(c.ui_auto_hide);
         else if (key == "input.menu") k(c.key_menu);
         else if (key == "input.toggle") k(c.key_toggle);
         else if (key == "input.next") k(c.key_next);
         else if (key == "input.prev") k(c.key_prev);
+        else if (key == "input.headphones") k(c.key_ears);
         else if (key == "input.gamepad") b(c.pad_enabled);
     }
     c.clamp();
@@ -149,6 +153,9 @@ std::string Config::serialize() const {
       << "\n; lista elegida; vacio = toda la musica\nplaylist = " << playlist
       << "\n; auto: calla en cinematicas y cuando el guion controla la radio | always: toda la mision | never\nmissions = "
       << (missions == MissionMode::Always ? "always" : missions == MissionMode::Never ? "never" : "auto")
+      << "\n; auriculares del personaje. auto: los detecta | on: puestos | off: quitados\nheadphones = "
+      << (ears == EarsMode::On ? "on" : ears == EarsMode::Off ? "off" : "auto")
+      << "\n; con auriculares, callar al nadar\nswim_pause = " << b(swim_pause)
       << "\n; emisora original que enciende Vice Audio al sintonizarla (se elige en el menu). No la modifica\nwheel_carrier = " << carrier
       << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
       << "\n\n[spatial]\nenabled = " << b(spatial) << "\ndoors_windows = " << b(use_doors_windows)
@@ -156,10 +163,11 @@ std::string Config::serialize() const {
       << "\nopen_gain = " << open_gain << "\nclosed_cutoff_hz = " << closed_cutoff_hz << "\nopen_cutoff_hz = " << open_cutoff_hz
       << "\n\n[ui]\n; ventana externa: no intercepta DirectX\nwindow = " << b(ui_window) << "\nnative_notices = " << b(native_notices)
       << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
+      << "\n; EXPERIMENTAL: icono de Vice Music en el movil del personaje\nphone_app = " << b(phone_app)
       << "\n; segundos sin uso antes de cerrar el menu; 0 = nunca\nauto_hide = " << ui_auto_hide
       << "\n\n[input]\n; F1..F24, A..Z, 0..9, PageUp, PageDown, Home, End, Insert, Delete, MediaNext, MediaPrev, MediaPlay, none\nmenu = "
       << key_name(key_menu) << "\ntoggle = " << key_name(key_toggle) << "\nnext = " << key_name(key_next)
-      << "\nprev = " << key_name(key_prev) << "\n; LB + cruceta abajo abre el menu\ngamepad = " << b(pad_enabled) << "\n";
+      << "\nprev = " << key_name(key_prev) << "\n; poner o quitar los auriculares a mano\nheadphones = " << key_name(key_ears) << "\n; LB + cruceta abajo abre el menu\ngamepad = " << b(pad_enabled) << "\n";
     return o.str();
 }
 

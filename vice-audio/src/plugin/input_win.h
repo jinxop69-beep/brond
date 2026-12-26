@@ -15,7 +15,7 @@ private:
     bool key(int vk);
     uint32_t pad();
     void lmb_hold(bool open);
-    int menu_, toggle_, next_, prev_;
+    int menu_, toggle_, next_, prev_, ears_;
     bool pad_on_;
     bool down_[256] = {};
     uint32_t pad_prev_ = 0;

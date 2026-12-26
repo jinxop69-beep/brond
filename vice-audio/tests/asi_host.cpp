@@ -36,6 +36,7 @@ static void tap(BYTE vk) {
 }
 static bool exists(const std::wstring& f) { return GetFileAttributesW(f.c_str()) != INVALID_FILE_ATTRIBUTES; }
 static bool owed() { return GetEnvironmentVariableW(L"VICE_AUDIO_RADIO_OWED", nullptr, 0) != 0; }
+static std::wstring owed_what() { wchar_t v[8] = {}; GetEnvironmentVariableW(L"VICE_AUDIO_RADIO_OWED", v, 8); return v; }
 static HWND overlay() { return FindWindowW(L"ViceAudioOverlay", nullptr); }
 
 int wmain(int argc, wchar_t** argv) {
@@ -46,6 +47,11 @@ int wmain(int argc, wchar_t** argv) {
     RegisterClassW(&c);
     HWND game = CreateWindowW(L"Juego", L"Juego", WS_POPUP | WS_VISIBLE, 0, 0, 1920, 1080, nullptr, nullptr, c.hInstance, nullptr);
     SetForegroundWindow(game);
+    const HMODULE core = LoadLibraryW(L"vise_core.dll"); // el de mentira, junto a este programa
+    CHECK(core != nullptr);
+    if (!core) return 1;
+    const auto phone = reinterpret_cast<void (*)(int32_t)>(reinterpret_cast<void*>(GetProcAddress(core, "fake_phone")));
+    const auto claim = reinterpret_cast<uint32_t (*)()>(reinterpret_cast<void*>(GetProcAddress(core, "fake_claim")));
     std::wstring guard = argv[1];
     guard = guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"ViceAudio\\arranque.tmp";
     w.in_tick = false;
@@ -113,12 +119,36 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(w.radio_on && !owed());
             tap(VK_F3); // se descarga encendida: la siguiente vuelta hereda la deuda
             run(400);
+            CHECK(owed_what() == L"1");
+            w.dress(); // a pie, con los auriculares puestos y su propia radio sonando
+            w.worn(0x2B6BA4B2, true);
+            w.in_vehicle = false; w.radio_on = true;
+            run(3500);
+            CHECK(!w.radio_on && owed_what() == L"3");
+            phone(1);
+            run(200);
+            tap(VK_F6);
+            run(700);
+            RECT q{};
+            CHECK(overlay() && IsWindowVisible(overlay()) && GetWindowRect(overlay(), &q));
+            CHECK(std::abs(q.right - q.left - 336) <= 2 && std::abs(q.left - 1488) <= 2 && claim() != 0); // justo sobre la pantalla del móvil
+            tap(VK_RIGHT);
+            phone(0);
+            run(800);
+            CHECK(claim() == 0);
+            { RECT z{}; const HWND o = overlay(); if (o && IsWindowVisible(o)) { GetWindowRect(o, &z); std::printf("visible %ld,%ld %ldx%ld\n", z.left, z.top, z.right - z.left, z.bottom - z.top); } }
+            CHECK(!IsWindowVisible(overlay()));
         }
         if (round == 2) { // recarga con otro mod de radio: bloqueada, y la radio original vuelve sola
             w.in_vehicle = true;
             run(4000);
             CHECK(w.log.find("Conflicto con spotify_radio.asi") != std::string::npos);
+            CHECK(w.radio_on && owed_what() == L"2"); // la de los auriculares espera a que vuelva a ir a pie
+            w.in_vehicle = false;
+            run(3500);
             CHECK(w.radio_on && !owed());
+            w.in_vehicle = true;
+            run(500);
             const int offs = w.radio_off_calls;
             tap(VK_F3);
             run(1500);

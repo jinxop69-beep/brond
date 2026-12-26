@@ -77,11 +77,11 @@ Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto)) -and -not (Test-Path -
 [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini, $ansi).Replace('=auto', ' = safe'), $ansi)
 [IO.File]::WriteAllText((Join-Path $d 'instalacion.json'), '{"producto":"Vice Audio","asi":"x","viseIni":{"clave":"frame_gen_compat","antes":"auto","puesto":"safe","creado":false}}')
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', $bin)
-Check ($rc -eq 0 -and $salida -match '0\.2\.1, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
+Check ($rc -eq 0 -and $salida -match '0\.3\.0, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
 Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'viejo') 'guarda la version anterior'
 Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
 Check ($rc -eq 0 -and [IO.File]::ReadAllText($ini, $ansi).Contains('auto') -and -not (Test-Path -LiteralPath $d)) 'desinstala tras actualizar y revierte vise.ini'
-# Actualizar desde 0.2.0 y volver atras, con ajustes, musica y listas del usuario
+# Actualizar desde 0.2.x y volver atras, con ajustes, musica y listas del usuario
 Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
 [void][IO.Directory]::CreateDirectory((Join-Path $d 'music'))
 [IO.File]::WriteAllText($asi, 'asi-020')
@@ -96,7 +96,7 @@ Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
 $env:VICE_AUDIO_PRUEBA_FALLO = $null
 Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto))) 'una actualizacion fallida deja 0.2.0 intacta'
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
-Check ($rc -eq 0 -and $salida -match '0\.2\.1, integro' -and (Mios)) 'actualiza desde 0.2.0 conservando ajustes, musica y listas'; if ($rc) { $salida }
+Check ($rc -eq 0 -and $salida -match '0\.3\.0, integro' -and (Mios)) 'actualiza desde 0.2.0 conservando ajustes, musica y listas'; if ($rc) { $salida }
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
 Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'asi-020') 'reinstalar no pierde la copia de la version anterior'
 $local = Join-Path $d 'ViceAudio-Setup.ps1'; $h021 = (Get-FileHash -LiteralPath $asi).Hash
@@ -130,6 +130,56 @@ Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
 Check ($rc -eq 0 -and (Test-Path -LiteralPath (Join-Path $d 'music/noche.m3u8')) -and @(Get-ChildItem -LiteralPath $d -Recurse -File).Count -eq 2) 'desinstalar solo deja la musica y las listas'
 Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-BorrarMusica', '-Bin', $bin)
 Check (-not (Test-Path -LiteralPath $d) -and -not (Test-Path -LiteralPath $asi)) 'y se puede borrar todo'
+
+# TheBigRadVIo, en cualquiera de las carpetas de mods de LMB
+foreach ($c in @((Join-Path (Split-Path -Parent $bin) 'mods/zTheBigRadVIo.dll'), (Join-Path $base 'larp/mods/zSpotifyRadioTrial.dll'), (Join-Path $bin 'plugins/TheBigRadVIoVise.asi'))) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $c)); [IO.File]::WriteAllText($c, 'x')
+    Correr $setup @('-Accion', 'Comprobar', '-Bin', $bin)
+    Check ($salida -match ('Otro mod de radio: ' + [regex]::Escape((Split-Path -Leaf $c)))) "avisa de $(Split-Path -Leaf $c)"
+    Remove-Item -LiteralPath $c
+}
+$iniAntes = [IO.File]::ReadAllBytes($ini)
+[IO.File]::WriteAllText($ini, "[vise]`nenable_overlay = true`n")
+Correr $setup @('-Accion', 'Comprobar', '-Bin', $bin)
+Check ($salida -match 'enable_overlay activado') 'avisa del overlay de VISE'
+[IO.File]::WriteAllBytes($ini, $iniAntes)
+
+# LMB independiente, sin Americas Launcher
+$suelto = Join-Path $base 'Mi LMB [1]'
+[void][IO.Directory]::CreateDirectory($suelto)
+foreach ($f in 'larp-launcher.exe', 'larp.exe') { [IO.File]::WriteAllText((Join-Path $suelto $f), 'x') }
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $suelto)
+Check ($rc -ne 0 -and $salida -match 'no VISE') 'LMB sin VISE: explica que falta'
+[IO.File]::WriteAllText((Join-Path $suelto 'vise_core.dll'), 'x')
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $suelto)
+Check ($rc -eq 0 -and (Test-Path -LiteralPath (Join-Path $suelto 'plugins/ViceAudio.asi'))) 'instala en LMB independiente indicando su carpeta'; if ($rc) { $salida }
+Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $suelto)
+Check (@(Get-ChildItem -LiteralPath $suelto -Recurse -File).Count -eq 3) 'y la deja como estaba'
+$movido = Join-Path $base 'AmericasLauncher'; Move-Item -LiteralPath $movido -Destination "$movido.off"
+$perfil = $env:USERPROFILE
+$env:USERPROFILE = Join-Path $base 'perfil'
+$enDescargas = Join-Path $env:USERPROFILE 'Downloads/lmb'
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $enDescargas)); Copy-Item -LiteralPath $suelto -Destination $enDescargas -Recurse
+Correr $setup @('-Accion', 'Comprobar', '-SinPreguntas')
+Check ($rc -eq 0 -and $salida -match 'Carpeta: .*lmb') 'encuentra LMB en Descargas'; if ($rc) { $salida }
+Remove-Item -LiteralPath $enDescargas -Recurse -Force
+if ($env:OS -eq 'Windows_NT') { # las rutas que Windows recuerda; en una clave de prueba, no en las reales
+    $env:VICE_AUDIO_PRUEBA_REG = 'HKCU:\Software\ViceAudioPrueba'
+    $k = "$env:VICE_AUDIO_PRUEBA_REG\Software\Microsoft\DirectX\UserGpuPreferences"
+    [void](New-Item -Path $k -Force); [void](New-ItemProperty -LiteralPath $k -Name (Join-Path $suelto 'larp.exe') -Value 'GpuPreference=2;')
+    Correr $setup @('-Accion', 'Comprobar', '-SinPreguntas')
+    Check ($rc -eq 0 -and $salida -match 'Mi LMB') 'encuentra LMB por la preferencia de GPU'; if ($rc) { $salida }
+    Remove-Item -LiteralPath $k -Recurse
+    $k = "$env:VICE_AUDIO_PRUEBA_REG\System\GameConfigStore\Children\1"
+    [void](New-Item -Path $k -Force); [void](New-ItemProperty -LiteralPath $k -Name 'MatchedExeFullPath' -Value (Join-Path $suelto 'larp.exe'))
+    Correr $setup @('-Accion', 'Comprobar', '-SinPreguntas')
+    Check ($rc -eq 0 -and $salida -match 'Mi LMB') 'encuentra LMB por el Modo Juego'; if ($rc) { $salida }
+    Remove-Item -LiteralPath 'HKCU:\Software\ViceAudioPrueba' -Recurse
+}
+Correr $setup @('-Accion', 'Comprobar', '-SinPreguntas')
+Check ($rc -ne 0) 'sin pistas y sin preguntas, no adivina'
+$env:VICE_AUDIO_PRUEBA_REG = $null; $env:USERPROFILE = $perfil
+Move-Item -LiteralPath "$movido.off" -Destination $movido
 
 $vacio = Join-Path $base 'vacio'; Copy-Item -LiteralPath $Paquete -Destination $vacio -Recurse
 [IO.File]::WriteAllText((Join-Path $vacio 'SHA256SUMS.txt'), '')

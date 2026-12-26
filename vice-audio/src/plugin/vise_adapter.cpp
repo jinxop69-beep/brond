@@ -2,6 +2,7 @@
 #include "core/text.h"
 #include <cstddef>
 #include <cstdio>
+#include <vector>
 #include <vise_natives.hpp>
 
 namespace va {
@@ -65,6 +66,7 @@ template <class R, class... A> R ViseAdapter::call(uint64_t hash, A... a) {
         else if constexpr (std::is_same_v<V, bool>) c.push_bool(v);
         else if constexpr (std::is_same_v<V, int32_t>) c.push_i32(v);
         else if constexpr (std::is_same_v<V, uint32_t>) c.push_u32(v);
+        else if constexpr (std::is_same_v<V, void*>) c.push_u64(reinterpret_cast<uintptr_t>(v)); // memoria nuestra
         else static_assert(sizeof(V) == 0, "tipo no admitido");
     };
     (push(a), ...);
@@ -96,6 +98,100 @@ template <class R, class... A> R ViseAdapter::maybe(int slot, R def, uint64_t ha
     return def;
 }
 
+// La tabla crece por el final: un VISE anterior puede no traer la función.
+template <class F> bool ViseAdapter::has(F vise_gameui_api_v1::*f) const {
+    const auto at = size_t(reinterpret_cast<const char*>(&(ui_.*f)) - reinterpret_cast<const char*>(&ui_));
+    return ui_ready_ && ui_.size >= at + sizeof(F) && ui_.*f;
+}
+
+namespace {
+// Icono propio: disco con tres barras, sin archivos. 128 x 128, RGBA.
+std::vector<uint8_t> music_icon() {
+    constexpr int n = 128;
+    std::vector<uint8_t> p(size_t(n) * n * 4);
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x) {
+            const float fx = float(x) - 63.5f, fy = float(y) - 63.5f, d = std::sqrt(fx * fx + fy * fy), t = float(y) / n;
+            bool on = std::fabs(d - 46) < 4;
+            for (int i = -1; i <= 1; ++i) on = on || (std::fabs(fx - float(i) * 16) < 4.5f && std::fabs(fy) < (i ? 14 : 25));
+            uint8_t* o = &p[size_t(y * n + x) * 4];
+            const float c[3] = {on ? 240 : 24 + 60 * t, on ? 246 : 120 - 74 * t, on ? 243 : 92 + 20 * t};
+            for (int i = 0; i < 3; ++i) o[i] = uint8_t(c[i]);
+            o[3] = 255;
+        }
+    return p;
+}
+constexpr uint32_t kMusicToken = joaat("vice_audio_music");
+} // namespace
+
+void ViseAdapter::poll_phone() {
+    if (!has(&vise_gameui_api_v1::phone_is_open) || !has(&vise_gameui_api_v1::phone_screen_rect)) return;
+    int32_t open = 0;
+    float q[4] = {};
+    if (ui_.phone_is_open(ui_.ctx, &open) == VISE_OK && open && ui_.phone_screen_rect(ui_.ctx, q, q + 1, q + 2, q + 3) == VISE_OK) {
+        bool ok = q[2] > 0.02f && q[3] > 0.05f; // también descarta NaN
+        for (float v : q) ok = ok && v >= 0 && v <= 1;
+        slow_.phone_open = ok;
+        if (ok) std::copy(q, q + 4, slow_.phone_rect);
+    }
+
+    // Experimental y apagado de fábrica: poner el icono es lo único que hace escribir a VISE en el guion del móvil.
+    if (want_icon_ && !app_id_ && !icon_failed_) {
+        uint64_t key = 0;
+        const auto px = music_icon();
+        if (has(&vise_gameui_api_v1::picture_rgba) && has(&vise_gameui_api_v1::phone_app_add) && has(&vise_gameui_api_v1::phone_app_poll)
+            && ui_.picture_rgba(ui_.ctx, "vice_audio_music", 128, 128, px.data(), px.size(), &key) == VISE_OK && key)
+            ui_.phone_app_add(ui_.ctx, "vice_audio_music", "Vice Music", key, &app_id_); // con el móvil cerrado queda en espera y da el número igual
+        icon_failed_ = app_id_ == 0;
+        log(icon_failed_ ? VISE_LOG_WARN : VISE_LOG_INFO, icon_failed_ ? "El movil no acepto el icono; abre Vice Music con el atajo del menu" : "Icono de Vice Music pedido (experimental)");
+    } else if (!want_icon_) {
+        icon_failed_ = false;
+        if (app_id_ && has(&vise_gameui_api_v1::phone_app_remove)) { ui_.phone_app_remove(ui_.ctx, app_id_); app_id_ = 0; }
+    }
+    if (app_id_) {
+        uint32_t opened = 0;
+        slow_.app_launch = ui_.phone_app_poll(ui_.ctx, app_id_, &opened) == VISE_OK && opened == app_id_;
+    }
+}
+
+void ViseAdapter::phone_claim(bool on) {
+    if (!has(&vise_gameui_api_v1::phone_overlay_set)) return;
+    if (on) {
+        claim_token_ = app_id_ ? app_id_ : kMusicToken;
+        claimed_ = ui_.phone_overlay_set(ui_.ctx, claim_token_, 1, "Vice Music") == VISE_OK;
+    } else if (claimed_ || app_id_) {
+        ui_.phone_overlay_set(ui_.ctx, claimed_ ? claim_token_ : app_id_, 0, nullptr);
+        claimed_ = false;
+    }
+}
+
+int ViseAdapter::read_worn(vise::NativeHandle ped, uint32_t character, double now) {
+    struct Inv {
+        ViseAdapter& a;
+        vise::NativeHandle ped;
+        int32_t id() { return a.maybe<int32_t>(12, 0, n::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED, ped); }
+        bool find(int32_t inv, uint32_t item, uint32_t slot, ItemGuid& out) {
+            alignas(16) uint64_t none[4]{}, g[4]{};
+            const bool ok = a.maybe<bool>(13, false, n::INVENTORY::INVENTORY_GET_GUID_FROM_ITEMID, inv, static_cast<void*>(none), item, slot, static_cast<void*>(g));
+            out = {g[0], g[1]};
+            return ok;
+        }
+        bool item(int32_t inv, const ItemGuid& of, InvRecord& r) {
+            alignas(16) uint64_t g[4]{of[0], of[1]};
+            r = {};
+            return a.maybe<bool>(14, false, n::INVENTORY::INVENTORY_GET_INVENTORY_ITEM, inv, static_cast<void*>(g), static_cast<void*>(r.b), false);
+        }
+        bool child(int32_t inv, const ItemGuid& of, int32_t index, InvRecord& r) {
+            alignas(16) uint64_t g[4]{of[0], of[1]};
+            r = {};
+            return a.maybe<bool>(15, false, n::INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_CHILD, inv, static_cast<void*>(g), index, static_cast<void*>(r.b));
+        }
+    } inv{*this, ped};
+    const int worn = wardrobe_.step(inv, character, now);
+    for (int slot = 12; slot <= 15; ++slot) if (optional_fails_[slot] >= 3) return -1; // VISE no las ofrece
+    return worn;
+}
+
 void ViseAdapter::poll_ui(double now) {
     if (ui_ready_ || !get_ui_ || now < next_ui_try_) return;
     next_ui_try_ = now + 2;
@@ -104,6 +200,7 @@ void ViseAdapter::poll_ui(double now) {
         || t.size < offsetof(vise_gameui_api_v1, mission_flag_get) + sizeof t.mission_flag_get) return; // tabla más antigua: sin gameui
     ui_ = t;
     ui_ready_ = true;
+    if (has(&vise_gameui_api_v1::phone_is_open) == false) log(VISE_LOG_INFO, "Este VISE no informa del movil: Vice Music no estara disponible");
     if (!want_wheel_ || !ui_.radio_station_add || !ui_.text_key) return;
     // Experimental. VISE solo ha comprobado esta función por bytes, no dentro del juego.
     if (ui_.text_key(ui_.ctx, station_.c_str(), &station_hash_) == VISE_OK
@@ -137,7 +234,7 @@ Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
     return c;
 }
 
-GameState ViseAdapter::poll(double now, const Handle& source, bool need_source) {
+GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need) {
     GameState s;
     if (now < retry_at_) return s;
     failed_ = false;
@@ -154,25 +251,34 @@ GameState ViseAdapter::poll(double now, const Handle& source, bool need_source) 
         next_slow_ = now + 0.1;
         slow_ = {};
         if (!call<bool>(n::ENTITY::DOES_ENTITY_EXIST, ped)) return s;
-        slow_.blocked = maybe<bool>(0, false, n::CAMERA::IS_SCREEN_FADED_OUT) || maybe<bool>(1, false, n::ANIMSCENE::_IS_CUTSCENE_PLAYING);
+        const bool scene = maybe<bool>(1, false, n::ANIMSCENE::_IS_CUTSCENE_PLAYING);
         // Cambio de personaje y pantallas de carga. Ninguna dura minutos: si una consulta se queda
         // en "sí" (nadie las ha comprobado dentro del juego), se ignora hasta que diga "no".
-        const bool busy = maybe<bool>(6, false, n::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS) || maybe<bool>(7, false, n::DLC::GET_IS_LOADING_SCREEN_ACTIVE);
+        const bool change = maybe<bool>(6, false, n::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS);
+        const bool busy = change || maybe<bool>(7, false, n::DLC::GET_IS_LOADING_SCREEN_ACTIVE);
         if (!busy) busy_since_ = -1;
         else if (busy_since_ < 0) busy_since_ = now;
-        slow_.blocked = slow_.blocked || (busy && now - busy_since_ < 120);
+        if (busy && now - busy_since_ < 120) slow_.why = change ? Block::Switch : Block::Loading;
+        else if (scene) slow_.why = Block::Cutscene;
+        else if (maybe<bool>(0, false, n::CAMERA::IS_SCREEN_FADED_OUT)) slow_.why = Block::Loading;
+        slow_.blocked = slow_.why != Block::None;
+        if (const uint32_t c = maybe<uint32_t>(8, 0u, n::PLAYER::_GET_PLAYER_CHARACTER_HASH, int32_t{0}); c == kJason || c == kLucia) slow_.character = c;
         // "In any vehicle" (y no "using"): durante la animación de entrada aún se oye desde fuera.
-        slow_.in_vehicle = call<bool>(n::PED::IS_PED_IN_ANY_VEHICLE, ped, false, false, false);
-        if (slow_.in_vehicle) {
+        // En una bicicleta, sin radio, la música va por los auriculares como a pie.
+        if (call<bool>(n::PED::IS_PED_IN_ANY_VEHICLE, ped, false, false, false) && call<bool>(n::AUDIO::DOES_PLAYER_VEH_HAVE_RADIO)) {
             const auto v = call<vise::NativeHandle>(n::PED::GET_VEHICLE_PED_IS_USING, ped, false);
             slow_.vehicle = {v.lo, v.hi};
-            slow_.in_vehicle = v.valid();
-            slow_.vehicle_has_radio = call<bool>(n::AUDIO::DOES_PLAYER_VEH_HAVE_RADIO);
+            slow_.in_vehicle = slow_.vehicle_has_radio = v.valid();
+        } else slow_.swimming = maybe<bool>(9, false, n::PED::IS_PED_SWIMMING, ped) || maybe<bool>(10, false, n::PED::IS_PED_SWIMMING_UNDER_WATER, ped);
+        if (slow_.in_vehicle || need.foot) {
             slow_.game_radio_on = call<bool>(n::AUDIO::_GET_LOCAL_PLAYER_RADIO_IS_ON);
-            const uint32_t h = maybe<uint32_t>(2, 0u, n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
+            uint32_t h = maybe<uint32_t>(2, 0u, n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
+            if (!h && slow_.game_radio_on && !slow_.in_vehicle) h = maybe<uint32_t>(16, 0u, n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION, ped); // a pie, la primera puede callar
             slow_.station = slow_.game_radio_on && h != kRadioOff ? h : 0;
-            if (station_id_) slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
+            if (station_id_ && slow_.in_vehicle) slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
         }
+        if (need.foot && !slow_.in_vehicle) slow_.activity = maybe<bool>(11, false, n::PED::IS_PED_USING_ANY_SCENARIO, ped, false);
+        poll_phone();
         slow_.scripted_radio = maybe<bool>(3, false, n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE);
         if (ui_ready_ && ui_.mission_flag_get && mission_fails_ < 3) {
             int32_t on = 0;
@@ -182,7 +288,9 @@ GameState ViseAdapter::poll(double now, const Handle& source, bool need_source) 
         slow_.ready = !failed_;
     }
     s = slow_;
-    if (!s.ready || s.in_vehicle || !need_source || !source.valid()) return s;
+    slow_.app_launch = false; // una sola vez
+    if (s.ready && !s.blocked && need.ears) s.worn = read_worn(ped, s.character, now);
+    if (!s.ready || s.in_vehicle || !need.source || !source.valid()) return s;
 
     // Fuera del coche: posición y cámara en cada fotograma, carrocería a 8 Hz.
     const vise::NativeHandle v{source.lo, source.hi};

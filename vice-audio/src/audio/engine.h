@@ -13,6 +13,7 @@ namespace va {
 
 struct EngineStatus {
     TrackInfo track;
+    Cover cover;           // solo si alguien la ha pedido
     size_t index = 0, count = 0;
     double position = 0, duration = 0; // segundos; duration 0 = desconocida
     bool scanning = false;
@@ -49,6 +50,7 @@ public:
     ListInfos lists() const;                    // nunca nulo
     void set_shuffle(bool on);
     void set_crossfade_ms(int ms);
+    void want_cover(bool on); // con false no se lee ninguna imagen
     void next();
     void prev();
     void set_playing(bool on);
@@ -78,6 +80,7 @@ private:
     void post(std::function<void()> f, bool droppable = false);
     void update_device();
     void load();
+    void load_cover();
     void apply_list();
     void publish_lists();
     void note(std::string text);
@@ -104,6 +107,7 @@ private:
     size_t cur_id_ = SIZE_MAX;
     Playlist list_;
     int crossfade_frames_ = 43200;
+    bool want_cover_ = false;
     std::unique_ptr<Deck> cur_, out_deck_;
     size_t fade_pos_ = 0, fade_len_ = 0;
     std::vector<float> mix_, tmp_;

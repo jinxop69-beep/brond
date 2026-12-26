@@ -1,4 +1,5 @@
 #pragma once
+#include "core/wardrobe.h"
 #include "game/adapter.h"
 #include <functional>
 #include <vise.hpp>
@@ -20,16 +21,21 @@ public:
     struct Options { bool notices = true, wheel = false; std::string station = "Vice Audio"; };
     ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, Options o);
 
-    GameState poll(double now, const Handle& source, bool need_source) override;
+    GameState poll(double now, const Handle& source, const Demand& need) override;
     void set_game_radio(bool on) override;
     bool notice(std::string_view title, std::string_view body) override;
     void hold_menu_controls() override;
+    void phone_icon(bool on) override { want_icon_ = on; }
+    void phone_claim(bool on) override;
 
 private:
     template <class R, class... A> R call(uint64_t hash, A... a);
     // Consulta prescindible: si falla devuelve def, no invalida el estado y al tercer fallo no se repite.
     template <class R, class... A> R maybe(int slot, R def, uint64_t hash, A... a);
     void poll_ui(double now);
+    void poll_phone();
+    int read_worn(vise::NativeHandle ped, uint32_t character, double now);
+    template <class F> bool has(F vise_gameui_api_v1::*f) const;
     Cabin read_cabin(vise::NativeHandle v);
     void log(vise_log_level_t l, std::string_view m) const;
 
@@ -43,7 +49,10 @@ private:
     bool failed_ = false; // hubo un error en la consulta actual
     int fails_ = 0;        // consultas fallidas seguidas
     double retry_at_ = 0;
-    int optional_fails_[8] = {};
+    int optional_fails_[20] = {};
+    Wardrobe wardrobe_;
+    bool want_icon_ = false, icon_failed_ = false, claimed_ = false;
+    uint32_t app_id_ = 0, claim_token_ = 0;
     double busy_since_ = -1;
     int mission_fails_ = 0;
     uint32_t logged_errors_ = 0;

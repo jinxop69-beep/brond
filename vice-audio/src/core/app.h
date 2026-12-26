@@ -1,5 +1,6 @@
 #pragma once
 #include "audio/engine.h"
+#include "core/context.h"
 #include "core/radio_guard.h"
 #include "core/view.h"
 #include "game/adapter.h"
@@ -13,8 +14,8 @@ public:
     struct Options {
         bool open_device = true;
         bool safe = false;       // modo seguro: arranca apagada sin olvidar que estaba encendida
-        bool radio_owed = false; // una instancia anterior del mod dejó apagada la radio original
-        std::function<void(bool)> on_radio_owed; // cambia radio_owed; hilo de script, debe ser inmediata
+        int radio_owed = 0;      // radios originales que dejó apagadas una instancia anterior: 1 coche, 2 auriculares
+        std::function<void(int)> on_radio_owed; // cambia radio_owed; hilo de script, debe ser inmediata
     };
     App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o);
     // Conflicto confirmado con otro mod de radio; vacío cuando desaparece. Mientras dure no se puede encender.
@@ -37,8 +38,9 @@ public:
     View view() const;                      // cualquier hilo
     const Config& config() const { return cfg_; }
     Config& config_for_tests() { return cfg_; }
-    bool menu_open() const { return menu_; }
-    bool wants_overlay() const { return window() && (menu_ || now_ < toast_until_); } // hilo de script
+    bool menu_open() const { return menu_ || music_; } // la interfaz retiene los controles
+    Context context() const; // cualquier hilo
+    bool wants_overlay() const { return window() && (menu_ || music_ || now_ < toast_until_); } // hilo de script
     Engine& engine() { return engine_; }
 
 private:
@@ -47,13 +49,17 @@ private:
     void announce(std::string text);
     void flush_announce(const GameState& s);
     void step_radio(const GameState& s);
+    void remember(const GameState& s);
     void publish_owed();
     void toggle_play();
     void skip(bool forward);
-    enum class Id { Station, Track, Volume, SourceRow, Shuffle, Close, NewList, List, Exit, Spatial, Missions, Wheel, AutoHide, Rescan };
+    enum class Id { Station, Track, Volume, SourceRow, Shuffle, Close, Ears, Swim, PhoneIcon, NewList, List, Exit, Spatial, Missions, Wheel, AutoHide, Rescan };
     struct Item { Id id; std::string arg; };
     void activate(const Item& it, int dir); // dir 0 = aceptar
     void navigate(Nav n);
+    void navigate_music(Nav n);
+    void open_music(bool on);
+    std::string source_state() const;
     void build_items();
     MenuRow row(const Item& it) const;
     std::string help(const Item& it) const;
@@ -62,7 +68,7 @@ private:
     void arbitrate_radio(const GameState& s, double now);
     void update_local(const GameState& s, double now);
     void update_away(const GameState& s);
-    void update_spotify(const GameState& s);
+    void update_spotify();
     void update_notice(const GameState& s, double now);
     void publish(double now);
     void changed() { dirty_ = true; dirty_at_ = now_; }
@@ -81,9 +87,16 @@ private:
     bool user_paused_ = false;
     Handle car_;
     bool was_in_vehicle_ = false, was_radio_on_ = false;
-    RadioGuard radio_;
-    bool owed_told_ = false;
-    std::function<void(bool)> on_radio_owed_;
+    RadioGuard radio_, foot_radio_; // la del coche y la de los auriculares
+    EarsTracker ears_;
+    ContextMachine ctx_;
+    Route route_ = Route::Silent;
+    std::atomic<Context> shown_ctx_{Context::Loading};
+    std::atomic<int64_t> beat_{0};
+    bool here_car_ = false, was_ears_ = false;
+    uint32_t who_ = 0;
+    int owed_told_ = 0;
+    std::function<void(int)> on_radio_owed_;
     Wheel last_wheel_ = Wheel::Unavailable;
     double entered_at_ = -100, last_off_ = -100, silent_since_ = -1;
     // Emisora de la rueda
@@ -112,6 +125,9 @@ private:
     std::string hint_;
     bool menu_ = false;
     int tab_ = 0, selected_ = 0;
+    bool music_ = false; // Vice Music sobre el móvil
+    int music_row_ = 0;
+    float phone_rect_[4] = {};
     double last_input_ = 0;
     std::vector<Item> items_;
     ListInfos lists_;

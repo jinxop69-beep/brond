@@ -5,18 +5,34 @@
 namespace va {
 
 enum class Wheel { Unavailable, Tuned, NotTuned };
+enum class Block { None, Loading, Switch, Cutscene };
+
+// Lo que hace falta saber ahora: el resto no se le pregunta al juego.
+struct Demand {
+    bool source = false; // posición y carrocería del coche emisor
+    bool foot = false;   // radio del juego y actividad fuera del coche
+    bool ears = false;   // vestuario
+};
 
 struct GameState {
     bool ready = false;   // hay jugador y los datos son fiables
-    bool blocked = false; // cinemática o pantalla en negro
-    bool in_vehicle = false;
+    bool blocked = false; // cinemática, carga, cambio de personaje o pantalla en negro
+    Block why = Block::None;
+    bool in_vehicle = false; // en un vehículo con radio: una bicicleta cuenta como ir a pie
     Handle vehicle;       // vehículo ocupado
     bool vehicle_has_radio = true;
-    bool game_radio_on = false;
+    bool game_radio_on = false;  // la del coche o, a pie, la que se oye por los auriculares
     Wheel wheel = Wheel::Unavailable;
     uint32_t station = 0;        // emisora original sintonizada; 0 si está apagada o no se sabe
     bool scripted_radio = false; // el guion controla la radio del coche
     int mission = -1;            // 1 en misión, 0 fuera, -1 desconocido
+    int worn = -1;               // auriculares puestos según el vestuario; -1 desconocido
+    uint32_t character = 0;      // 0 desconocido
+    bool swimming = false, activity = false;
+    bool ears = false;           // lo decide App con EarsTracker
+    bool phone_open = false;
+    float phone_rect[4] = {};    // de 0 a 1
+    bool app_launch = false;     // acaba de pulsar el icono de Vice Music
     // Datos del vehículo emisor pedido a poll():
     bool source_ok = false; // existe, no está destruido ni hundido
     Vec3 source_pos;
@@ -30,13 +46,15 @@ struct GameState {
 class GameAdapter {
 public:
     virtual ~GameAdapter() = default;
-    // Hilo de script. need_source=false evita consultas que no se van a usar.
-    virtual GameState poll(double now, const Handle& source, bool need_source) = 0;
+    // Hilo de script.
+    virtual GameState poll(double now, const Handle& source, const Demand& need) = 0;
     virtual void set_game_radio(bool on) = 0;
     // true si el juego aceptó el aviso nativo.
     virtual bool notice(std::string_view title, std::string_view body) = 0;
     // Bloquea durante este fotograma los controles que usa el menú.
     virtual void hold_menu_controls() = 0;
+    virtual void phone_icon(bool) {}  // poner o quitar el icono de Vice Music
+    virtual void phone_claim(bool) {} // la pantalla del móvil la ocupa Vice Music
 };
 
 } // namespace va

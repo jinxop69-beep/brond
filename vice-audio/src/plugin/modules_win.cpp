@@ -26,7 +26,7 @@ std::string find_other_radio_mod() {
         // Se retiene mientras se mira: podría descargarse a la vez.
         HMODULE held = nullptr;
         if (!GetModuleHandleExW(0, std::wstring(w).c_str(), &held)) continue;
-        bool plugin = false; // sin punto de entrada de VISE o ViceHook no es un complemento
+        bool plugin = name.ends_with(".dll"); // sin punto de entrada de VISE o ViceHook no es un complemento
         for (const char* e : {"vise_plugin_init", "shvi_plugin_load", "ViceHookOnLoad"}) plugin = plugin || GetProcAddress(held, e);
         FreeLibrary(held);
         if (plugin) return name;

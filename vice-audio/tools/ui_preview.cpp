@@ -1,6 +1,9 @@
 // Guarda en PNG el menú y el aviso con el mismo código de dibujo que usa el mod.
+#include "core/cover.h"
 #include "ui/overlay_win.h"
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 using namespace va;
 int wmain(int argc, wchar_t** argv) {
     const std::filesystem::path dir = argc > 1 ? argv[1] : L".";
@@ -27,6 +30,22 @@ int wmain(int argc, wchar_t** argv) {
     ok &= render_view_png(v, 1920, 1080, dir / "aviso-1080p.png");
     v.title = "Otro mod controla la radio"; v.artist = "Quita gta6-custom-radio.asi o Vice Audio"; v.playing = false;
     ok &= render_view_png(v, 1920, 1080, dir / "conflicto-1080p.png");
+    v = {};
+    v.phone = v.active = v.playing = true;
+    v.title = "Océano de neón"; v.artist = "Artista de ejemplo"; v.album = "Álbum de ejemplo";
+    v.position = 83; v.duration = 214;
+    const float rect[4] = {0.775f, 0.445f, 0.175f, 0.485f};
+    std::copy(rect, rect + 4, v.rect);
+    v.rows = {{"Volumen", "80 %", 0.8f, true}, {"Fuente", "Spotify", -1, true}, {"Auriculares", "Auto: puestos", -1, true}, {"Emisora", "Encendida", -1, true}};
+    v.link = "Spotify conectado"; v.hint = "Con auriculares, en una actividad";
+    ok &= render_view_png(v, 2560, 1440, dir / "movil-1440p.png");
+    ok &= render_view_png(v, 1920, 1080, dir / "movil-1080p.png");
+    { // cualquier PNG vale como carátula: una captura de las anteriores
+        std::ifstream in(dir / "menu-1080p.png", std::ios::binary);
+        v.cover = make_cover({std::istreambuf_iterator<char>(in), {}});
+        v.selected = 2;
+        ok &= v.cover && render_view_png(v, 2560, 1440, dir / "movil-caratula-1440p.png");
+    }
     std::printf("%s\n", ok ? "ok" : "error");
     return !ok;
 }

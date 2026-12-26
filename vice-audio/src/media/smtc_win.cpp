@@ -1,5 +1,6 @@
 // Control de Spotify mediante los controles multimedia del sistema (SMTC), la misma API
 // pública que usan las teclas multimedia y el panel de Windows. Sin red, sin cuenta y sin audio.
+#include "core/cover.h"
 #include "core/text.h"
 #include "media/media_control.h"
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
+#include <winrt/Windows.Storage.Streams.h>
 
 namespace va {
 namespace {
@@ -25,11 +27,25 @@ public:
         catch (...) { winrt::uninit_apartment(); throw; }
     }
     ~Smtc() override {
+        art_ = nullptr;
         session_ = nullptr;
         mgr_ = nullptr;
         winrt::uninit_apartment();
     }
+    // La miniatura que la propia aplicación entrega a Windows para mostrarla. No se guarda en disco.
+    Cover cover() override {
+        if (!art_) return nullptr;
+        const auto stream = wait(art_.OpenReadAsync());
+        const uint64_t size = stream ? stream.Size() : 0;
+        if (!size || size > kMaxCover) return nullptr;
+        winrt::Windows::Storage::Streams::DataReader in(stream);
+        const uint32_t got = wait(in.LoadAsync(uint32_t(size)));
+        std::vector<uint8_t> b(got);
+        in.ReadBytes(b);
+        return make_cover(std::move(b));
+    }
     MediaStatus read() override {
+        art_ = nullptr;
         session_ = spotify(mgr_);
         if (session_) return read(session_);
         const auto t = std::chrono::steady_clock::now();
@@ -93,6 +109,8 @@ private:
         if (const auto p = wait(s.TryGetMediaPropertiesAsync())) {
             r.track.title = sanitize_utf8(winrt::to_string(p.Title()));
             r.track.artist = sanitize_utf8(winrt::to_string(p.Artist()));
+            r.track.album = sanitize_utf8(winrt::to_string(p.AlbumTitle()));
+            art_ = p.Thumbnail();
         }
         if (const auto t = s.GetTimelineProperties()) {
             r.duration = std::chrono::duration<double>(t.EndTime() - t.StartTime()).count();
@@ -106,6 +124,7 @@ private:
     const std::atomic<bool>& quit_;
     mc::GlobalSystemMediaTransportControlsSessionManager mgr_{nullptr};
     mc::GlobalSystemMediaTransportControlsSession session_{nullptr};
+    winrt::Windows::Storage::Streams::IRandomAccessStreamReference art_{nullptr};
     std::chrono::steady_clock::time_point next_scan_{};
     bool running_ = false;
 };

@@ -10,7 +10,31 @@
 #include <vise.hpp>
 #include <vise_natives.hpp>
 
+// Vestuario simulado con la disposición que documenta el menú de VISE.
+struct FakeItem { uint32_t item, slot; int parent; bool worn = false; };
+
 struct FakeWorld {
+    std::vector<FakeItem> items;      // el guid es la posición + 1
+    int32_t inventory = 0;
+    uint32_t character = 0x072B3FF4;
+    bool veh_radio = true, swimming = false, scenario = false, station_known = true;
+    bool worn(uint32_t item, bool on) { for (auto& i : items) if (i.item == item) { i.worn = on; return true; } return false; }
+    void dress() { // raíz > (Jason, Lucía) > vestuario > prendas
+        inventory = 5;
+        items = {{1, 0, -1}, {0x4F31C2D3, 11, 0}, {0x4F31C2D3, 12, 0}, {0x350BCC77, 0x3DABBFA7, 1}, {0x350BCC77, 0x3DABBFA7, 2}};
+        for (uint32_t i = 0; i < 700; ++i) items.push_back({0x1000 + i, 0, i % 2 ? 3 : 4, true});
+        items.push_back({0x28B9713F, 0, 3, true}); items.push_back({0xF31883A7, 0, 4, true});
+        items.push_back({0x2B6BA4B2, 0, 3}); items.push_back({0x9BDFDDF5, 0, 4, true}); // Jason se los quitó; Lucía los lleva
+    }
+    void record(int at, uint64_t out) const {
+        uint8_t b[128] = {};
+        const uint64_t id = uint64_t(at) + 1, up = uint64_t(items[size_t(at)].parent + 1);
+        uint32_t kids = 0;
+        for (auto& i : items) kids += i.parent == at;
+        std::memcpy(b, &id, 8); std::memcpy(b + 0x10, &items[size_t(at)].item, 4); std::memcpy(b + 0x14, &up, 8);
+        std::memcpy(b + 0x24, &items[size_t(at)].slot, 4); b[0x28] = items[size_t(at)].worn; std::memcpy(b + 0x38, &kids, 4);
+        std::memcpy(reinterpret_cast<void*>(uintptr_t(out)), b, sizeof b);
+    }
     bool in_vehicle = true, radio_on = true, exists = true, dead = false, natives = true;
     float car[3] = {0, 0, 0}, cam[3] = {0, 0, 1}, yaw = 0, door_fl = 0;
     float forward[3] = {0, 1, 0};
@@ -65,10 +89,12 @@ struct FakeWorld {
         auto handle = [&](uint64_t id) { x->returns[0] = id; x->returns[1] = id ? 7 : 0; x->return_count = 2; };
         if (no_optional && (h == n::ENTITY::GET_ENTITY_FORWARD_VECTOR || h == n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH || h == n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE
             || h == n::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS || h == n::DLC::GET_IS_LOADING_SCREEN_ACTIVE
+            || h == n::PLAYER::_GET_PLAYER_CHARACTER_HASH || h == n::PED::IS_PED_SWIMMING || h == n::PED::IS_PED_SWIMMING_UNDER_WATER || h == n::PED::IS_PED_USING_ANY_SCENARIO
+            || h == n::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED || h == n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION
             || h == n::ENTITY::GET_ENTITY_SUBMERGED_LEVEL || h == n::ANIMSCENE::_IS_CUTSCENE_PLAYING || h == n::CAMERA::IS_SCREEN_FADED_OUT)) return VISE_ERR_NOT_FOUND;
         switch (h) {
         case n::ENTITY::GET_ENTITY_FORWARD_VECTOR: want(2); vec(forward); break;
-        case n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH: want(0); ret(radio_on ? station : 0); break;
+        case n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH: want(0); ret(radio_on && station_known ? station : 0); break;
         case n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE: want(0); ret(scripted); break;
         case n::PLAYER::PLAYER_PED_ID: want(0); handle(100); break;
         case n::ENTITY::DOES_ENTITY_EXIST: want(2); ret(x->args[0] == 100 || (x->args[0] == 200 && x->args[1] == 7 && exists)); break;
@@ -82,7 +108,7 @@ struct FakeWorld {
         case n::CAMERA::GET_FINAL_RENDERED_CAM_ROT: { want(1); const float r[3] = {0, 0, yaw}; vec(r); break; }
         case n::PED::IS_PED_IN_ANY_VEHICLE: want(5); ret(in_vehicle); break;
         case n::PED::GET_VEHICLE_PED_IS_USING: want(3); handle(in_vehicle ? 200 : 0); break;
-        case n::AUDIO::DOES_PLAYER_VEH_HAVE_RADIO: want(0); ret(1); break;
+        case n::AUDIO::DOES_PLAYER_VEH_HAVE_RADIO: want(0); ret(veh_radio); break;
         case n::AUDIO::_GET_LOCAL_PLAYER_RADIO_IS_ON: want(0); ret(radio_on); break;
         case n::AUDIO::_TURN_PLAYER_RADIO_OFF: want(1); radio_on = false; ++radio_off_calls; x->return_count = 0; break;
         case n::AUDIO::_TURN_PLAYER_RADIO_ON: want(1); radio_on = true; ret(1); break;
@@ -94,6 +120,38 @@ struct FakeWorld {
         case n::VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO: want(3); ret(f(x->args[2] == 0 ? door_fl : 0)); break;
         case n::VEHICLE::IS_VEHICLE_WINDOW_INTACT: want(3); ret(1); break;
         case n::PAD::DISABLE_CONTROL_ACTION: want(3); ++disabled; x->return_count = 0; break;
+        case n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION: want(2); ret(station); break;
+        case n::PLAYER::_GET_PLAYER_CHARACTER_HASH: want(1); ret(character); break;
+        case n::PED::IS_PED_SWIMMING: case n::PED::IS_PED_SWIMMING_UNDER_WATER: want(2); ret(swimming); break;
+        case n::PED::IS_PED_USING_ANY_SCENARIO: want(3); ret(scenario); break;
+        case n::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED: want(2); ret(uint32_t(inventory)); break;
+        case n::INVENTORY::INVENTORY_GET_GUID_FROM_ITEMID: {
+            want(5);
+            ret(0);
+            for (size_t i = 0; i < items.size(); ++i)
+                if (items[i].item == x->args[2] && items[i].slot == x->args[3]) {
+                    *reinterpret_cast<uint64_t*>(uintptr_t(x->args[4])) = i + 1; ret(1); break;
+                }
+            break;
+        }
+        case n::INVENTORY::INVENTORY_GET_INVENTORY_ITEM: {
+            want(4);
+            const uint64_t id = *reinterpret_cast<const uint64_t*>(uintptr_t(x->args[1]));
+            if (x->args[2] % 16) ++bad; // el juego copia el registro alineado
+            const bool ok = id && id <= items.size();
+            if (ok) record(int(id - 1), x->args[2]);
+            ret(ok); break;
+        }
+        case n::INVENTORY::_INVENTORY_GET_INVENTORY_ITEM_CHILD: {
+            want(4);
+            const int up = int(*reinterpret_cast<const uint64_t*>(uintptr_t(x->args[1]))) - 1;
+            int k = int(x->args[2]);
+            if (x->args[3] % 16) ++bad;
+            ret(0);
+            for (size_t i = 0; i < items.size(); ++i)
+                if (items[i].parent == up && k-- == 0) { record(int(i), x->args[3]); ret(1); break; }
+            break;
+        }
         default: ++bad; std::printf("nativa no prevista 0x%llX\n", (unsigned long long)h); return VISE_ERR_NOT_FOUND;
         }
         return VISE_OK;

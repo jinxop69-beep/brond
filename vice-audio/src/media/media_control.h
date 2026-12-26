@@ -30,6 +30,7 @@ struct MediaStatus {
     bool fault = false;     // Windows no responde; se reintenta cada vez más despacio
     uint32_t refused = 0;   // aumenta cuando Spotify rechaza una orden
     TrackInfo track;
+    Cover cover;            // la que publica Windows; solo si se ha pedido
     double position = 0, duration = 0;
 };
 
@@ -45,6 +46,7 @@ public:
     virtual void set_goal(MediaGoal g, bool watch) = 0; // en cada fotograma; watch: el menú quiere ver el estado
     virtual void user_play(bool on) = 0;                // decisión del usuario en el menú
     virtual void skip(bool forward) = 0;
+    virtual void want_cover(bool) {}
 };
 
 // Decide qué orden enviar comparando el objetivo con lo observado. Sin hilos ni reloj propios.
@@ -82,6 +84,7 @@ public:
     virtual ~MediaBackend() = default;
     virtual MediaStatus read() = 0;
     virtual bool command(MediaCommand c) = 0; // false: la aplicación la rechazó
+    virtual Cover cover() { return nullptr; } // de la canción que devolvió la última lectura
 };
 
 class MediaWorker final : public MediaControl {
@@ -94,6 +97,7 @@ public:
     void set_goal(MediaGoal g, bool watch) override;
     void user_play(bool on) override;
     void skip(bool forward) override;
+    void want_cover(bool on) override;
 
 private:
     void run();
@@ -104,7 +108,7 @@ private:
     std::condition_variable cv_;
     MediaStatus st_;
     MediaGoal goal_ = MediaGoal::Off;
-    bool watch_ = false, wake_ = false, user_on_ = true;
+    bool watch_ = false, wake_ = false, user_on_ = true, want_cover_ = false;
     double beat_ = 0;
     uint32_t user_seq_ = 0, user_done_ = 0;
     int skips_ = 0;

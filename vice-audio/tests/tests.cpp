@@ -1,5 +1,7 @@
 #include "core/app.h"
 #include "core/conflict.h"
+#include "core/context.h"
+#include "core/cover.h"
 #include "core/recovery.h"
 #include "miniaudio.h"
 #include "core/text.h"
@@ -68,7 +70,18 @@ struct FakeGame : GameAdapter {
     int radio_calls = 0, notices = 0, holds = 0;
     bool accept_notice = false, stubborn = false, last_need = false;
     std::string last_notice;
-    GameState poll(double, const Handle&, bool need) override { last_need = need; return s; }
+    Demand need;
+    bool icon = false, claimed = false;
+    GameState poll(double, const Handle&, const Demand& d) override {
+        need = d; last_need = d.source;
+        GameState o = s;
+        if (!s.in_vehicle && !d.foot) { o.game_radio_on = false; o.station = 0; o.activity = false; } // lo que no se pide, no se sabe
+        if (!d.ears) o.worn = -1;
+        s.app_launch = false;
+        return o;
+    }
+    void phone_icon(bool on) override { icon = on; }
+    void phone_claim(bool on) override { claimed = on; }
     void set_game_radio(bool on) override { ++radio_calls; if (!stubborn) s.game_radio_on = on; }
     bool notice(std::string_view, std::string_view b) override { ++notices; last_notice = b; return accept_notice; }
     void hold_menu_controls() override { ++holds; }
@@ -342,6 +355,7 @@ struct Rig {
     }
     void key(Nav n) { Input i; i.nav = n; run(0.05, i); }
     void select(int row) { while (app->view().selected != row) key(Nav::Down); }
+    void select(const std::string& label) { for (int i = 0; i < 40 && app->view().rows[size_t(app->view().selected)].label != label; ++i) key(Nav::Down); }
     void tab(int n) { while (app->view().tab != n) key(Nav::TabNext); }
     void enter(uint64_t id) { game.s.in_vehicle = true; game.s.vehicle = {id, 1}; }
     void leave(float x = 0) { game.s.in_vehicle = false; game.s.source_ok = true; game.s.source_pos = {x, 0, 0}; }
@@ -638,7 +652,7 @@ static void test_app_carrier() {
     tune(0xAA); r.run(5);
     CHECK(!r.app->config().active);
     r.run(0.1, Rig::menu());
-    r.tab(2); r.select(3); r.key(Nav::Right);
+    r.tab(2); r.select("Emisora en la rueda"); r.key(Nav::Right);
     CHECK(r.app->config().wheel_carrier == 0xAA);
     r.key(Nav::Back);
     r.run(3);
@@ -1040,9 +1054,11 @@ static void test_app_conflict() {
     CHECK(radio_mod_of("C:\\LMB\\bin\\plugins\\Spotify_Radio.asi") == "spotify_radio.asi");
     CHECK(radio_mod_of("C:\\LMB\\bin\\plugins\\.vise-hot\\gta6-custom-radio.3.1234.asi") == "gta6-custom-radio.asi");
     CHECK(radio_mod_of("D:/x/mods/viceradio.asi") == "viceradio.asi");
+    CHECK(radio_mod_of("C:\\LMB\\mods\\zTheBigRadVIo.dll") == "zthebigradvio.dll" && radio_mod_of("C:\\LMB\\mods\\zSpotifyRadioTrial.dll") == "zspotifyradiotrial.dll");
+    CHECK(radio_mod_of("C:\\LMB\\bin\\vise\\plugins\\TheBigRadVIoVise.asi") == "thebigradviovise.asi" && radio_mod_of("C:/a/plugins/.vise-hot/SpotifyRadioVise.2.77.asi") == "spotifyradiovise.asi");
     for (const char* no : {"C:\\Windows\\spotify_radio.asi", "C:\\b\\plugins\\spotify_radio\\backup\\20261223\\plugins\\old\\spotify_radio.asi", "C:\\b\\plugins\\spotify_radio.dll",
              "C:\\b\\plugins\\spotify_radio.asi.off", "C:\\b\\plugins\\my_spotify_radio.asi", "C:\\b\\plugins\\ViceAudio.asi", "C:\\b\\plugins\\.vise-hot\\gta6-fm.asi",
-             "C:\\b\\plugins\\gta6-fm.1.2.asi", "spotify_radio.asi", "", "\\"})
+             "C:\\b\\plugins\\gta6-fm.1.2.asi", "C:\\b\\mods\\TheBigRadVIoAudio.exe", "C:\\b\\zTheBigRadVIo.dll", "spotify_radio.asi", "", "\\"})
         CHECK(radio_mod_of(no).empty());
     ConflictTracker c;
     CHECK(!c.update("") && !c.update("x.asi") && c.suspect() && !c.update("")); // visto una sola vez: nada
@@ -1148,6 +1164,263 @@ static void test_app_restore() {
     CHECK(r.app->config().source == Source::Spotify && r.app->config().active);
 }
 
+// ---- 0.3.0 ----------------------------------------------------------------------------------------
+
+static void test_config_030() {
+    const auto f = tmp_dir("config030") / "vice-audio.ini";
+    Config a, b;
+    CHECK(a.ears == EarsMode::Auto && a.swim_pause && !a.phone_app && !a.key_ears); // lo experimental, apagado
+    for (EarsMode m : {EarsMode::On, EarsMode::Off, EarsMode::Auto}) {
+        a.ears = m; a.swim_pause = false; a.phone_app = true; a.key_ears = parse_key("F7");
+        std::ofstream(f, std::ios::binary) << a.serialize();
+        CHECK(Config::load(f, b) && b.ears == m && !b.swim_pause && b.phone_app && b.key_ears == a.key_ears && a.key_ears);
+    }
+    std::ofstream(f, std::ios::binary) << "[radio]\nheadphones = quizas\n"; // de 0.2.1 o editado a mano
+    Config c;
+    CHECK(Config::load(f, c) && c.ears == EarsMode::Auto && c.swim_pause && !c.phone_app);
+}
+
+static void test_ears() {
+    GameState s;
+    s.ready = true;
+    double t = 0;
+    auto run = [&](EarsTracker& e, double sec, EarsMode m = EarsMode::Auto, bool act = false) { for (double k = 0; k < sec; k += 0.1) e.step(s, m, act, t += 0.1); return e.on(); };
+    { // vestuario: ponérselos es inmediato; quitárselos, tras confirmarlo
+        EarsTracker e;
+        CHECK(!run(e, 1));
+        s.worn = 1; CHECK(run(e, 0.1) && !e.guessed());
+        s.worn = 0; CHECK(run(e, 1)); s.worn = 1; CHECK(run(e, 1)); // un cambio de ropa no corta
+        s.worn = 0; CHECK(!run(e, 2));
+        s.worn = 1; run(e, 0.1); s.worn = 0; CHECK(run(e, 3, EarsMode::Auto, true) && !run(e, 2, EarsMode::Auto, true)); // en el gimnasio, más paciencia
+        s.worn = 1; run(e, 0.1); s.worn = -1; CHECK(run(e, 60)); // deja de saberse: se conserva lo último
+        s.character = 1; CHECK(run(e, 0.1)); s.character = 2; CHECK(!run(e, 0.1)); // otro personaje: no hereda
+    }
+    s = {}; s.ready = true;
+    { // sin vestuario, el indicio es la radio del juego sonando a pie
+        EarsTracker e;
+        s.game_radio_on = true; CHECK(!run(e, 0.5)); s.game_radio_on = false; run(e, 0.2); // la del coche, apagándose
+        s.game_radio_on = true; CHECK(run(e, 1.5) && e.guessed());
+        s.game_radio_on = false; CHECK(run(e, 60)); // la ha callado Vice Audio
+        s.in_vehicle = true; s.game_radio_on = true; CHECK(!run(e, 5));
+        s.in_vehicle = false; s.game_radio_on = false; CHECK(!run(e, 5));
+    }
+    EarsTracker e;
+    CHECK(run(e, 0.1, EarsMode::On)); s.worn = 1; CHECK(!run(e, 0.1, EarsMode::Off) && run(e, 0.1));
+}
+
+static void test_context() {
+    ContextMachine m;
+    GameState s;
+    s.ready = true;
+    double t = 0;
+    bool ears = false, away = false, mission = false;
+    auto run = [&](double sec) { for (double k = 0; k < sec; k += 0.1) m.step(s, ears, away, mission, t += 0.1); return m.now(); };
+    CHECK(run(0.1) == Context::OnFoot);
+    ears = true; CHECK(run(0.1) == Context::Ears);
+    s.activity = true; CHECK(run(0.5) == Context::Ears && run(1) == Context::Activity);
+    s.activity = false; CHECK(run(1) == Context::Activity && run(1.5) == Context::Ears);
+    s.swimming = true; CHECK(run(1) == Context::Ears && run(1) == Context::Swimming); // un chapuzón no corta
+    s.swimming = false; CHECK(run(1) == Context::Swimming && run(1) == Context::Ears);
+    s.in_vehicle = true; CHECK(run(0.1) == Context::Vehicle);
+    mission = true; CHECK(run(0.1) == Context::Mission); mission = false; run(0.1);
+    s.blocked = true; s.why = Block::Cutscene; CHECK(run(0.3) == Context::Vehicle); away = true; CHECK(run(0.1) == Context::Cutscene);
+    s.why = Block::Switch; CHECK(run(0.1) == Context::Switching);
+    s.blocked = false; s.why = Block::None; CHECK(run(0.2) == Context::Switching); // aún estabilizándose
+    s.ready = false; CHECK(run(0.1) == Context::Loading);
+    Config c;
+    for (int i = 0; i < 10; ++i) for (bool e : {false, true}) for (ExitMode x : {ExitMode::World, ExitMode::Pause, ExitMode::Follow}) for (bool swim : {false, true}) {
+        c.exit_mode = x; c.swim_pause = swim;
+        const Context k = Context(i); const Route r = route_of(k, c, e);
+        const bool still = k == Context::Loading || k == Context::Switching || k == Context::Cutscene || k == Context::Mission || k == Context::Paused;
+        if (still) CHECK(r == Route::Silent);
+        if (k == Context::Vehicle) CHECK(r == Route::Cabin);
+        if (k == Context::Ears || k == Context::Activity) CHECK(r == Route::Ears); // no depende de "Al salir del coche"
+        if (k == Context::Swimming && e) CHECK(r == (swim ? Route::Silent : Route::Ears));
+        if (k == Context::OnFoot) CHECK((r == Route::World) == (x == ExitMode::World) && (r == Route::Ears) == (x == ExitMode::Follow));
+        CHECK(*context_name(k));
+    }
+}
+
+static void test_app_ears() {
+    Rig r("app13");
+    auto& e = r.app->engine();
+    r.game.s.worn = 1; r.game.s.character = 1;
+    r.enter(1); r.run(0.5, Rig::toggle());
+    CHECK(e.playing());
+    pull(e, 24000);
+    const uint32_t serial = e.status().serial;
+    r.leave(4); r.run(1); // del coche a los oídos: misma canción, seguida y en estéreo centrado
+    CHECK(e.playing() && e.status().serial == serial && r.app->context() == Context::Ears && !r.game.last_need);
+    auto v = pull(e, 24000); CHECK(v.max_step < 0.06f);
+    v = pull(e, 24000); CHECK(std::fabs(v.rms_l - v.rms_r) < 0.01f && e.audible_level() > 0.7f);
+    r.game.s.activity = true; r.run(3); CHECK(e.playing() && r.app->context() == Context::Activity);
+    r.game.s.worn = 0; r.run(2); CHECK(e.playing()); r.game.s.worn = 1; r.run(1); // una animación los quita un momento
+    r.game.s.activity = false; r.run(3);
+    r.game.s.swimming = true; r.run(6); CHECK(!e.playing() && r.app->context() == Context::Swimming);
+    r.game.s.swimming = false; r.run(2); CHECK(e.playing());
+    r.app->config_for_tests().exit_mode = ExitMode::Pause;
+    r.game.s.worn = 0; r.run(6); CHECK(!e.playing() && r.app->config().active); // sin auriculares, silencio; la emisora sigue elegida
+    r.game.s.worn = 1; r.run(1); CHECK(e.playing());
+    // Cambio de personaje: el otro no los lleva; al volver, sigue.
+    r.game.s.blocked = true; r.game.s.why = Block::Switch; r.run(6); CHECK(!e.playing() && r.app->context() == Context::Switching);
+    r.game.s.character = 2; r.game.s.worn = 0; r.game.s.blocked = false; r.game.s.why = Block::None; r.run(6); CHECK(!e.playing());
+    r.game.s.character = 1; r.game.s.worn = 1; r.run(2); CHECK(e.playing());
+    // Atajo manual.
+    Input ears; ears.ears = true;
+    r.run(6, ears); CHECK(r.app->config().ears == EarsMode::Off && !e.playing());
+    r.run(1, ears); CHECK(r.app->config().ears == EarsMode::On && e.playing() && !r.game.need.ears); // a mano no se consulta el vestuario
+    // Los hilos lo dicen si el juego deja de llamar.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1600));
+    CHECK(r.app->context() == Context::Paused);
+}
+
+static void test_app_ears_radio() {
+    Rig r("app14");
+    r.game.s.worn = 1;
+    auto tune = [&](uint32_t st) { r.game.s.station = st; r.game.s.game_radio_on = st != 0; };
+    r.run(0.5, Rig::toggle());
+    CHECK(r.app->engine().playing() && r.game.radio_calls == 0);
+    r.run(6);
+    tune(0xBB); r.run(1); // elige otra en la rueda a pie: manda el jugador
+    CHECK(!r.app->config().active && r.game.s.game_radio_on && !r.app->engine().playing());
+    r.run(0.5, Rig::toggle()); CHECK(!r.game.s.game_radio_on);
+    r.run(6); r.run(0.5, Rig::toggle()); CHECK(r.game.s.game_radio_on); // y se le devuelve
+    // Con emisora de la rueda, sintonizarla a pie enciende la nuestra.
+    r.app->config_for_tests().wheel_carrier = 0xAA;
+    r.run(6); tune(0xAA); r.run(2);
+    CHECK(r.app->config().active && !r.game.s.game_radio_on && r.app->engine().playing());
+    // La radio del coche y la de los auriculares se devuelven cada una en su sitio.
+    r.enter(1); r.run(0.2); tune(0xCC); r.run(1); CHECK(!r.game.s.game_radio_on);
+    r.run(6); r.game.radio_calls = 0;
+    r.run(1, Rig::toggle()); CHECK(r.game.s.game_radio_on && r.game.radio_calls == 1);
+    r.app->config_for_tests().wheel_carrier = 0;
+    r.game.s.game_radio_on = false; r.leave(); r.run(2.5); CHECK(r.game.radio_calls == 2 && r.game.s.game_radio_on);
+    r.run(10); CHECK(r.game.radio_calls == 2); // sin insistir
+    // Sin auriculares, la radio de a pie no se toca.
+    Rig q("app15");
+    q.game.s.worn = 0; q.run(0.5, Rig::toggle()); q.run(6);
+    CHECK(q.game.radio_calls == 0 && q.app->config().active);
+}
+
+static void test_app_ears_spotify() {
+    Rig r("app16");
+    r.ms.available = true; r.app->config_for_tests().source = Source::Spotify;
+    r.game.s.worn = 1; r.enter(1); r.run(1, Rig::toggle());
+    CHECK(r.ms.playing);
+    const size_t n = r.log.size();
+    for (int i = 0; i < 20; ++i) { r.leave(); r.run(0.6); r.enter(1); r.run(0.6); }
+    CHECK(r.log.size() == n && r.ms.playing); // coche y auriculares, 20 veces: ni una orden
+    r.leave(); r.game.s.worn = 0; r.run(3); CHECK(!r.ms.playing && r.log.size() == n + 1);
+    r.game.s.worn = 1; r.run(1); CHECK(r.ms.playing && r.log.size() == n + 2);
+    // Pausada a mano: ni quitárselos y ponérselos ni nadar la reanudan.
+    r.ms.playing = false; r.run(1.5);
+    r.game.s.worn = 0; r.run(3); r.game.s.worn = 1; r.run(3);
+    r.game.s.swimming = true; r.run(3); r.game.s.swimming = false; r.run(3);
+    CHECK(!r.ms.playing && r.log.size() == n + 2);
+}
+
+static void test_app_music() {
+    Rig r("app17");
+    std::ofstream(r.dir / "music/cover.png", std::ios::binary) << std::string("\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x20\0\0\0\x20", 24) << std::string(40, 'x');
+    auto open_phone = [&](bool on) { r.game.s.phone_open = on; const float q[4] = {0.775f, 0.445f, 0.175f, 0.485f}; std::copy(q, q + 4, r.game.s.phone_rect); };
+    r.game.s.worn = 1; r.run(0.5, Rig::toggle());
+    CHECK(!r.app->engine().status().cover); // cerrada, no se leen imágenes
+    open_phone(true); r.run(0.1, Rig::menu());
+    auto v = r.app->view();
+    CHECK(v.phone && !v.menu && !v.toast && r.game.claimed && r.app->menu_open() && v.rows.size() == 4 && v.rect[2] == 0.175f && !v.link.empty());
+    CHECK(wait_for([&] { r.run(0.05); return r.app->view().cover != nullptr; }));
+    const auto serial = r.app->engine().status().serial;
+    r.key(Nav::Right); CHECK(wait_for([&] { return r.app->engine().status().serial != serial; }));
+    r.key(Nav::Accept); r.run(0.2); CHECK(!r.app->engine().playing());
+    r.key(Nav::Accept); r.run(0.2); CHECK(r.app->engine().playing());
+    r.key(Nav::Down); r.key(Nav::Left); CHECK(std::fabs(r.app->config().volume - 0.75f) < 1e-4f);
+    r.key(Nav::Down); r.key(Nav::Accept); r.run(0.2); CHECK(r.app->config().source == Source::Spotify && r.app->view().link == "Spotify cerrado");
+    r.ms.available = true; r.ms.track = {"Tema", "Grupo", "Disco"}; r.run(0.2);
+    CHECK(r.app->view().album == "Disco" && r.app->view().link == "Spotify conectado");
+    r.key(Nav::Accept);
+    r.key(Nav::Down); r.key(Nav::Right); CHECK(r.app->config().ears == EarsMode::On);
+    r.key(Nav::Back); CHECK(!r.app->view().phone && !r.game.claimed && !r.app->menu_open());
+    CHECK(wait_for([&] { return !r.app->engine().status().cover; }));
+    r.run(0.1, Rig::menu()); r.run(0.1, Rig::menu()); v = r.app->view(); CHECK(v.menu && !v.phone); // otra pulsación: el menú completo
+    r.run(0.1, Rig::menu()); CHECK(!r.app->menu_open());
+    // Guardar el móvil, una cinemática o una carga la cierran.
+    r.run(0.1, Rig::menu()); open_phone(false); r.run(0.1); CHECK(!r.app->menu_open() && !r.game.claimed);
+    for (bool GameState::*f : {&GameState::blocked, &GameState::ready}) {
+        open_phone(true); r.run(0.1, Rig::menu()); CHECK(r.app->menu_open());
+        r.game.s.*f = !(r.game.s.*f); r.run(0.1); CHECK(!r.app->menu_open() && !r.game.claimed);
+        r.game.s.*f = !(r.game.s.*f); r.run(0.1);
+    }
+    // Icono: apagado de fábrica.
+    CHECK(!r.game.icon);
+    r.game.s.app_launch = true; r.run(0.1); CHECK(r.app->view().phone && r.game.claimed);
+    r.key(Nav::Back); open_phone(false);
+    r.run(0.1, Rig::menu()); r.tab(2); r.select("Icono en el móvil"); r.key(Nav::Right); CHECK(r.game.icon && r.app->config().phone_app);
+    r.key(Nav::Back);
+    std::mt19937 rng(9);
+    for (int i = 0; i < 3000; ++i) { open_phone(rng() % 50); if (!r.app->menu_open()) r.run(0.05, Rig::menu()); r.key(Nav(1 + rng() % 8)); }
+}
+
+static std::string be(uint32_t v, int n = 4) { std::string s; while (n--) s += char(v >> (8 * n)); return s; }
+static void test_covers() {
+    auto d = tmp_dir("caratulas");
+    const std::string png = std::string("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16) + be(64) + be(48) + std::string(30, 'p');
+    const std::string jpg = std::string("\xFF\xD8\xFF\xE0\0\x04zz\xFF\xC0\0\x11\x08", 13) + be(90, 2) + be(120, 2) + std::string(30, 'j');
+    auto size = [](const std::string& s) { return cover_size(reinterpret_cast<const uint8_t*>(s.data()), s.size()); };
+    CHECK(size(png).w == 64 && size(png).h == 48 && size(jpg).w == 120 && size(jpg).h == 90);
+    CHECK(!size(std::string(16, 'x')).w && !size("").w && !size(png.substr(0, 20)).w && !size(jpg.substr(0, 12)).w);
+    CHECK(!size(std::string("\x89PNG\r\n\x1a\n\0\0\0\rIHDR", 16) + be(60000) + be(60000)).w); // bomba de descompresión
+    CHECK(!make_cover(std::vector<uint8_t>(kMaxCover + 1, 0xFF)));
+    auto put = [&](const char* n, const std::string& s) { std::ofstream(d / n, std::ios::binary) << s; return d / n; };
+    auto is = [](const Cover& c, const std::string& s) { return c && std::string(c->begin(), c->end()) == s; };
+    auto ss = [](uint32_t v) { std::string s; for (int i = 3; i >= 0; --i) s += char(v >> (7 * i) & 127); return s; };
+    auto frame3 = [&](const std::string& id, const std::string& b) { return id + be(uint32_t(b.size())) + std::string(2, '\0') + b; };
+    const std::string back = std::string("\0image/png\0\x04x\0", 14) + png, front = std::string("\x01image/jpeg\0\x03\xFF\xFE" "a\0\0\0", 19) + jpg;
+    const std::string body = frame3("TIT2", std::string("\0Hola", 5)) + frame3("TALB", std::string("\0Disco", 6)) + frame3("APIC", back) + frame3("APIC", front);
+    CHECK(is(read_cover(put("a.mp3", std::string("ID3\3\0\0", 6) + ss(uint32_t(body.size())) + body)), jpg)); // la portada gana a la contraportada
+    CHECK(read_tags(d / "a.mp3").album == "Disco");
+    const std::string pic = be(3) + be(9) + "image/png" + be(0) + be(64) + be(48) + be(24) + be(0) + be(uint32_t(png.size())) + png;
+    CHECK(is(read_cover(put("a.flac", "fLaC" + std::string("\0\0\0\x04zzzz", 8) + "\x86" + be(uint32_t(pic.size()), 3) + pic)), png));
+    CHECK(!read_cover(put("solo.wav", "RIFF")) && !read_cover(d / "no existe.mp3"));
+    put("folder.jpg", jpg); CHECK(is(read_cover(d / "solo.wav"), jpg));
+    fs::remove(d / "folder.jpg");
+    // Archivos rotos: ni lecturas fuera de sitio ni excepciones.
+    std::mt19937 rng(3);
+    std::string src[2];
+    for (int k = 0; k < 2; ++k) { std::ifstream in(d / (k ? "a.flac" : "a.mp3"), std::ios::binary); src[k].assign((std::istreambuf_iterator<char>(in)), {}); }
+    for (int i = 0; i < 1500; ++i) {
+        std::string s = src[i % 2];
+        for (int k = 1 + int(rng() % 4); k > 0; --k) s[rng() % s.size()] = char(rng() % 3 ? rng() : 0xFF);
+        if (rng() % 4 == 0) s.resize(rng() % s.size());
+        if (auto c = read_cover(put(i % 2 ? "x.flac" : "x.mp3", s))) CHECK(cover_size(c->data(), c->size()).w);
+    }
+}
+
+static void test_media_cover() {
+    struct Art : PlayerBackend {
+        using PlayerBackend::PlayerBackend;
+        std::shared_ptr<std::atomic<int>> n;
+        std::shared_ptr<std::atomic<int>> song;
+        MediaStatus read() override { auto r = PlayerBackend::read(); r.track.title = std::to_string(*song); return r; }
+        Cover cover() override {
+            if (++*n == 1) throw 1; // la primera vez aún no está
+            return std::make_shared<const std::vector<uint8_t>>(1, uint8_t(*song));
+        }
+    };
+    auto p = std::make_shared<Player>();
+    auto n = std::make_shared<std::atomic<int>>(0), song = std::make_shared<std::atomic<int>>(1);
+    MediaWorker w([=](const std::atomic<bool>&) { auto a = std::make_unique<Art>(p); a->n = n; a->song = song; return a; });
+    MediaStatus st;
+    beat(w, MediaGoal::Play, [&] { w.status(st); return st.playing; });
+    CHECK(*n == 0 && !st.cover); // con Vice Music cerrada no se pide
+    w.want_cover(true);
+    CHECK(beat(w, MediaGoal::Play, [&] { w.status(st); return st.cover != nullptr; }) && !st.fault);
+    beat(w, MediaGoal::Play, [] { return false; }, 900); CHECK(*n == 2); // una sola por canción
+    *song = 7;
+    CHECK(beat(w, MediaGoal::Play, [&] { w.status(st); return st.cover && (*st.cover)[0] == 7; }) && *n == 3);
+    w.want_cover(false);
+    CHECK(beat(w, MediaGoal::Play, [&] { w.status(st); return !st.cover; }));
+}
+
 int main(int argc, char** argv) {
     const fs::path fx = argc > 1 ? fs::path(argv[1]) : fs::path(__FILE__).parent_path() / "fixtures";
     const std::pair<const char*, std::function<void()>> all[] = {
@@ -1159,7 +1432,9 @@ int main(int argc, char** argv) {
         {"app: misiones y conflictos", test_app_missions}, {"app: páginas", test_app_pages},
         {"spotify: decisiones", test_pilot}, {"spotify: hilos", test_media_worker}, {"spotify: averías", test_media_errors},
         {"cortacircuitos", test_breaker_runs}, {"app: spotify y cargas", test_app_spotify_pauses},
-        {"app: conflicto", test_app_conflict}, {"app: devolver la radio", test_app_restore}};
+        {"app: conflicto", test_app_conflict}, {"app: devolver la radio", test_app_restore},
+        {"configuración 0.3.0", test_config_030}, {"auriculares", test_ears}, {"contexto", test_context}, {"app: auriculares", test_app_ears}, {"app: radio a pie", test_app_ears_radio},
+        {"app: Spotify a pie", test_app_ears_spotify}, {"app: Vice Music", test_app_music}, {"carátulas", test_covers}, {"spotify: carátula", test_media_cover}};
     for (auto& [n, f] : all) {
         const int before = failures;
         const auto t0 = std::chrono::steady_clock::now();

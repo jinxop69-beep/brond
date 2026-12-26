@@ -66,6 +66,11 @@ bool get_game_ui(vise_gameui_api_v1& out) {
 // La marca vive en el entorno del proceso: la hereda la instancia que VISE cargue en lugar de esta
 // y desaparece al cerrar el juego. No se escribe en disco.
 constexpr wchar_t kOwed[] = L"VICE_AUDIO_RADIO_OWED";
+int owed_before() {
+    wchar_t v[8] = {};
+    const DWORD n = GetEnvironmentVariableW(kOwed, v, 8);
+    return n == 1 && v[0] >= L'1' && v[0] <= L'3' ? v[0] - L'0' : 0;
+}
 
 void apply_scan(Mod& m, const std::string& found) {
     const bool changed = m.conflict.update(found);
@@ -160,8 +165,8 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         Config::load(data / "vice-audio.ini", cfg);
         m->game = std::make_unique<ViseAdapter>(host, get_game_ui, ViseAdapter::Options{cfg.native_notices, cfg.wheel_station && !safe, cfg.station_name});
         m->app = std::make_unique<App>(data, *m->game, cfg.spotify_enabled && !safe ? make_system_media_control() : nullptr,
-            App::Options{true, safe, GetEnvironmentVariableW(kOwed, nullptr, 0) != 0,
-                         [](bool owed) { SetEnvironmentVariableW(kOwed, owed ? L"1" : nullptr); }});
+            App::Options{true, safe, owed_before(),
+                         [](int owed) { const wchar_t v[] = {wchar_t(L'0' + owed), 0}; SetEnvironmentVariableW(kOwed, owed ? v : nullptr); }});
         m->input = std::make_unique<InputReader>(cfg);
         if (cfg.ui_window && !safe) m->overlay = std::make_unique<Overlay>([a = m->app.get()] { return a->view(); });
         std::string other;

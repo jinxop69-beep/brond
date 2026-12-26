@@ -4,7 +4,7 @@ No descarga nada, no pide permisos de administrador, no toca archivos del juego 
   -Accion Instalar | Desinstalar | Restaurar | Anterior | Comprobar
                    Restaurar deshace el cambio de vise.ini y devuelve los ajustes de Vice Audio a su valor inicial
                    Anterior vuelve a la version que habia antes de actualizar; repetirlo deshace el cambio
-  -Bin "ruta"      carpeta donde esta vise_core.dll (la carpeta bin de LMB)
+  -Bin "ruta"      carpeta de LMB, o la de vise_core.dll. Sin ella se busca y, si hace falta, se pregunta
   -AjustarVise     pone frame_gen_compat = safe en vise.ini (con copia; se revierte al desinstalar)
   -BorrarMusica    al desinstalar, borra tambien la carpeta de musica
 #>
@@ -17,41 +17,120 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
-$Version = '0.2.1'
+$Version = '0.3.0'
 
 function Fallo([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
+# Carpeta de VISE a partir de una de LMB: la misma, su bin, o la de encima si es bin.
+function Con-Vise([string]$c) {
+    if (-not $c) { return $null }
+    foreach ($x in @($c, (Join-Path $c 'bin'))) {
+        if (Test-Path -LiteralPath (Join-Path $x 'vise_core.dll')) { return (Resolve-Path -LiteralPath $x).ProviderPath }
+    }
+    if ((Split-Path -Leaf $c) -eq 'bin') {
+        $p = Split-Path -Parent $c
+        if ($p -and (Test-Path -LiteralPath (Join-Path $p 'vise_core.dll'))) { return (Resolve-Path -LiteralPath $p).ProviderPath }
+    }
+    return $null
+}
+function Es-Lmb([string]$c) {
+    foreach ($x in @($c, (Join-Path $c 'bin'))) {
+        if (@(Get-ChildItem -LiteralPath $x -Filter 'larp*.exe' -File -ErrorAction SilentlyContinue).Count) { return $true }
+    }
+    return $false
+}
+
+# LMB Launcher se puede descomprimir en cualquier sitio. Pistas, todas de solo lectura: el propio programa si esta
+# abierto y las rutas que Windows recuerda de el (preferencia de GPU y Modo Juego).
+function Rutas-De-Lmb {
+    $rutas = @()
+    foreach ($p in @(Get-Process -Name 'larp*' -ErrorAction SilentlyContinue)) { try { $rutas += $p.Path } catch { } }
+    $reg = 'HKCU:'
+    if ($env:VICE_AUDIO_PRUEBA_REG) { $reg = $env:VICE_AUDIO_PRUEBA_REG }
+    try {
+        $k = "$reg\Software\Microsoft\DirectX\UserGpuPreferences"
+        if (Test-Path -LiteralPath $k) { $rutas += @((Get-Item -LiteralPath $k).GetValueNames()) }
+        $k = "$reg\System\GameConfigStore\Children"
+        if (Test-Path -LiteralPath $k) {
+            foreach ($h in @(Get-ChildItem -LiteralPath $k -ErrorAction SilentlyContinue)) { $rutas += $h.GetValue('MatchedExeFullPath') }
+        }
+    } catch { }
+    $dirs = @()
+    foreach ($r in $rutas) {
+        if ($r -and $r -match '[\\/]larp[^\\/]*\.exe$') {
+            $d = Split-Path -Parent $r
+            if ($d -and (Test-Path -LiteralPath $d)) { $dirs += $d }
+        }
+    }
+    return @($dirs | Sort-Object -Unique)
+}
+
+# Sitios habituales, sin bajar mucho: no se recorre el disco entero.
+function Rutas-Habituales {
+    $dirs = @()
+    if ($env:LOCALAPPDATA) {
+        $am = Join-Path (Join-Path $env:LOCALAPPDATA 'AmericasLauncher') 'sources'
+        if (Test-Path -LiteralPath $am) {
+            $dirs += @(Get-ChildItem -LiteralPath $am -Filter 'vise_core.dll' -Recurse -Depth 5 -File -ErrorAction SilentlyContinue | ForEach-Object { $_.DirectoryName })
+        }
+        $dirs += (Join-Path $env:LOCALAPPDATA 'Programs')
+    }
+    $raices = @()
+    if ($env:USERPROFILE) { foreach ($n in 'Desktop', 'Downloads', 'Documents', 'Games', 'Juegos') { $raices += (Join-Path $env:USERPROFILE $n) } }
+    foreach ($u in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | Where-Object { $_.Root -match '^[A-Za-z]:\\$' })) {
+        foreach ($n in 'Games', 'Juegos', 'LMB', 'larp', 'Larp More Better') { $raices += (Join-Path $u.Root $n) }
+    }
+    foreach ($r in $raices) {
+        if (Test-Path -LiteralPath $r) { $dirs += @(Get-ChildItem -LiteralPath $r -Filter 'larp*.exe' -Recurse -Depth 3 -File -ErrorAction SilentlyContinue | ForEach-Object { $_.DirectoryName }) }
+    }
+    return @($dirs | Sort-Object -Unique)
+}
+
+function Pedir-Carpeta {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $v = New-Object System.Windows.Forms.FolderBrowserDialog
+        $v.Description = 'Elige la carpeta de LMB Launcher (donde esta larp-launcher.exe o vise_core.dll)'
+        $v.ShowNewFolderButton = $false
+        if ($v.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { return $v.SelectedPath }
+    } catch { }
+    return (Read-Host 'Pega la ruta de la carpeta de LMB (vacio para salir)').Trim().Trim('"')
+}
+
+$SinVise = 'Tiene LMB pero no VISE. Abre LMB Launcher e instala VISE desde el, o copia los archivos de VISE junto a larp.exe, y repite.'
 function Buscar-Bin {
     if ($Bin) {
-        foreach ($c in @($Bin, (Join-Path $Bin 'bin'))) {
-            if (Test-Path -LiteralPath (Join-Path $c 'vise_core.dll')) { return (Resolve-Path -LiteralPath $c).ProviderPath }
-        }
-        Fallo "No encuentro vise_core.dll en '$Bin'. Instala primero VISE en la carpeta bin de LMB."
+        $c = Con-Vise $Bin
+        if ($c) { return $c }
+        if (Es-Lmb $Bin) { Fallo "'$Bin': $SinVise" }
+        Fallo "No encuentro vise_core.dll en '$Bin'. Indica la carpeta de LMB con VISE ya instalado."
     }
-    # Este script tambien se guarda en bin\plugins\ViceAudio para poder desinstalar sin el paquete.
+    # Este script tambien se guarda en plugins\ViceAudio para poder desinstalar sin el paquete.
     $propio = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     if ($propio -and (Test-Path -LiteralPath (Join-Path $propio 'vise_core.dll'))) { return $propio }
-    $raices = @()
-    if ($env:LOCALAPPDATA) { $raices += (Join-Path (Join-Path $env:LOCALAPPDATA 'AmericasLauncher') 'sources') }
-    $hallados = @()
-    foreach ($r in $raices) {
-        if (Test-Path -LiteralPath $r) {
-            $hallados += @(Get-ChildItem -LiteralPath $r -Filter 'vise_core.dll' -Recurse -Depth 5 -File -ErrorAction SilentlyContinue | ForEach-Object { $_.DirectoryName })
+    $hallados = @(); $sin = @()
+    foreach ($donde in 'Rutas-De-Lmb', 'Rutas-Habituales') {
+        foreach ($d in @(& $donde)) {
+            $c = Con-Vise $d
+            if ($c) { $hallados += $c } elseif (Es-Lmb $d) { $sin += $d }
         }
     }
     $hallados = @($hallados | Sort-Object -Unique)
-    if ($hallados.Count -eq 1) { return $hallados[0] }
+    if ($hallados.Count -eq 1) { Write-Host "Encontrado: $($hallados[0])"; return $hallados[0] }
     if ($hallados.Count -gt 1) {
         Write-Host 'Hay varias instalaciones:'
         for ($i = 0; $i -lt $hallados.Count; $i++) { Write-Host "  $($i + 1)) $($hallados[$i])" }
         if ($SinPreguntas) { Fallo 'Indica cual con -Bin.' }
         $n = 0
-        if ([int]::TryParse((Read-Host 'Numero'), [ref]$n) -and $n -ge 1 -and $n -le $hallados.Count) { return $hallados[$n - 1] }
-        Fallo 'Seleccion no valida.'
+        if ([int]::TryParse((Read-Host 'Numero (0 para elegir otra carpeta)'), [ref]$n) -and $n -ge 1 -and $n -le $hallados.Count) { return $hallados[$n - 1] }
+        if ($n -ne 0) { Fallo 'Seleccion no valida.' }
+    } else {
+        foreach ($d in @($sin | Sort-Object -Unique)) { Write-Host "$d`: $SinVise" }
+        if ($SinPreguntas) { Fallo 'No encuentro VISE. Indica la carpeta con -Bin.' }
+        Write-Host 'No encuentro una instalacion con VISE.'
     }
-    if ($SinPreguntas) { Fallo 'No encuentro VISE. Indica la carpeta con -Bin.' }
-    $script:Bin = (Read-Host 'No encuentro VISE. Pega la ruta de la carpeta bin de LMB').Trim().Trim('"')
-    if (-not $script:Bin) { Fallo 'Sin ruta.' }
+    $script:Bin = Pedir-Carpeta
+    if (-not $script:Bin) { Fallo 'Sin carpeta.' }
     return (Buscar-Bin)
 }
 
@@ -59,7 +138,7 @@ function Comprobar-Cerrado([string]$carpeta) {
     foreach ($p in @(Get-Process -Name 'larp*' -ErrorAction SilentlyContinue)) {
         $ruta = $null
         try { $ruta = $p.Path } catch { }
-        if (-not $ruta -or $ruta.StartsWith($carpeta, [StringComparison]::OrdinalIgnoreCase)) { Fallo 'El juego esta abierto. Cierralo y repite.' }
+        if (-not $ruta -or $ruta.StartsWith($carpeta, [StringComparison]::OrdinalIgnoreCase)) { Fallo 'El juego o LMB Launcher estan abiertos. Cierralos y repite.' }
     }
 }
 
@@ -133,10 +212,16 @@ $copiaIni = "$ini.vice-audio.bak"
 $propios = 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'Restaurar.cmd', 'Version-Anterior.cmd', 'Comprobar.cmd', 'LICENCIAS.txt'
 
 function Otros-Mods {
-    if (-not (Test-Path -LiteralPath $plugins)) { return @() }
-    # Nombres exactos y solo donde VISE los carga: las copias de seguridad de otros mods no cuentan.
-    return @(Get-ChildItem -LiteralPath $plugins -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^(spotify_radio|gta6-fm|gta6-custom-radio|viceradio)\.asi$' } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+    # Nombres exactos y solo donde VISE o LMB los cargan: las copias de seguridad de otros mods no cuentan.
+    $carpetas = @($plugins, (Join-Path (Join-Path $destino 'vise') 'plugins'), (Join-Path $destino 'mods'), (Join-Path (Split-Path -Parent $destino) 'mods'))
+    if ($env:LOCALAPPDATA) { $carpetas += (Join-Path (Join-Path $env:LOCALAPPDATA 'larp') 'mods') }
+    $r = @()
+    foreach ($c in $carpetas) {
+        if (-not (Test-Path -LiteralPath $c)) { continue }
+        $r += @(Get-ChildItem -LiteralPath $c -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^((spotify_radio|gta6-fm|gta6-custom-radio|viceradio|TheBigRadVIoVise|SpotifyRadioVise)\.asi|(zTheBigRadVIo|zSpotifyRadioTrial)\.dll)$' } | ForEach-Object { $_.FullName })
+    }
+    return @($r | Sort-Object -Unique)
 }
 
 # Deshace el cambio en vise.ini. Si nadie mas lo ha tocado, vuelve byte a byte a la copia.
@@ -163,7 +248,7 @@ function Revertir-Vise($previo) {
 function Informe {
     Write-Host "Carpeta: $destino"
     $exe = @(Get-ChildItem -LiteralPath $destino -Filter 'larp*.exe' -File -ErrorAction SilentlyContinue)
-    if ($exe.Count) { Write-Host "[ok] LMB: $(($exe | ForEach-Object { $_.Name }) -join ', ')" } else { Write-Host '[?]  No veo larp.exe aqui; comprueba que es la carpeta bin de LMB' }
+    if ($exe.Count) { Write-Host "[ok] LMB: $(($exe | ForEach-Object { $_.Name }) -join ', ')" } else { Write-Host '[?]  No veo larp.exe aqui; comprueba que es la carpeta de LMB' }
     if (Test-Path -LiteralPath (Join-Path $destino 'xinput1_4.dll')) { Write-Host '[ok] Cargador de VISE (xinput1_4.dll)' } else { Write-Host '[!]  Falta xinput1_4.dll: VISE no se cargara' }
     if (Test-Path -LiteralPath $asi) {
         $reg = Leer-Registro
@@ -172,7 +257,7 @@ function Informe {
         elseif ((Campo $reg 'asi') -eq (Huella $asi)) { Write-Host "[ok] ViceAudio.asi $ver, integro" }
         else { Write-Host '[!]  ViceAudio.asi no coincide con el que se instalo: vuelve a instalar' }
     } else { Write-Host '[ ]  ViceAudio.asi no instalado' }
-    foreach ($o in (Otros-Mods)) { Write-Host "[!]  Otro mod de radio: $o. Usa solo uno a la vez" }
+    foreach ($o in (Otros-Mods)) { Write-Host "[!]  Otro mod de radio: $(Split-Path -Leaf $o), en $(Split-Path -Parent $o). Usa solo uno a la vez: Vice Audio queda bloqueada mientras este cargado" }
     $xe = Join-Path (Join-Path $destino 'bin') 'xess'
     if (-not (Test-Path -LiteralPath $xe)) { $xe = Join-Path $destino 'xess' }
     foreach ($d in 'libxess_fg.dll', 'libxell.dll') {
@@ -183,6 +268,7 @@ function Informe {
     $fg = Leer-Clave $l 'frame_gen_compat'
     if ($fg -eq 'safe') { Write-Host '[ok] vise.ini: frame_gen_compat = safe' }
     else { Write-Host "[!]  vise.ini: frame_gen_compat = $(if ($fg) { $fg } else { '(sin definir, auto)' }). Para XeSS FG se recomienda safe: repite con -AjustarVise" }
+    if ((Leer-Clave $l 'enable_overlay') -match '^(1|true|yes|on)$') { Write-Host '[!]  vise.ini: enable_overlay activado. El overlay de VISE puede desactivar Frame Generation; Vice Audio no lo necesita' }
 }
 
 if ($Accion -eq 'Comprobar') { Informe; exit 0 }

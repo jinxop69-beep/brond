@@ -18,6 +18,8 @@ struct Config {
     bool spotify_enabled = true;
     std::string playlist; // vacío: toda la música
     MissionMode missions = MissionMode::Auto;
+    EarsMode ears = EarsMode::Auto;
+    bool swim_pause = true; // con auriculares, callar al nadar
     // Emisora original que enciende Vice Audio al sintonizarla en la rueda. 0 = ninguna. No la modifica.
     uint32_t wheel_carrier = 0;
     // Experimental: VISE sustituye un hueco de la rueda hasta reiniciar el juego.
@@ -39,6 +41,8 @@ struct Config {
     float ui_scale = 1.0f;
     float ui_opacity = 0.86f;
     bool ui_animations = true;
+    // Experimental: icono de Vice Music en el móvil. VISE escribe en la memoria del guion del móvil para ponerlo.
+    bool phone_app = false;
     float ui_auto_hide = 12; // segundos sin tocar nada; 0 = no se cierra solo
 
     // [input] códigos de tecla virtual de Windows; 0 = sin asignar
@@ -46,6 +50,7 @@ struct Config {
     int key_toggle = 0x72; // F3
     int key_next = 0;
     int key_prev = 0;
+    int key_ears = 0; // ponerse o quitarse los auriculares a mano
     bool pad_enabled = true;
 
     // Deja todos los valores dentro de rangos seguros.
