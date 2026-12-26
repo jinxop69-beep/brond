@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(ViceAudio VERSION 0.3.0 LANGUAGES C CXX)
+project(ViceAudio VERSION 0.4.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -29,7 +29,7 @@ if(UNIX)
 endif()
 
 add_library(va_core STATIC
-  src/core/text.cpp src/core/config.cpp src/core/library.cpp src/core/cover.cpp src/core/acoustics.cpp src/core/app.cpp
+  src/core/text.cpp src/core/config.cpp src/core/library.cpp src/core/cover.cpp src/core/acoustics.cpp src/core/app.cpp src/core/music_app.cpp
   src/audio/dsp.cpp src/audio/engine.cpp src/media/media_control.cpp)
 target_include_directories(va_core PUBLIC src)
 target_link_libraries(va_core PUBLIC va_miniaudio)

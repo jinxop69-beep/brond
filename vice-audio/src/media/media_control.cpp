@@ -166,6 +166,18 @@ void MediaWorker::want_cover(bool on) {
     if (on) cv_.notify_all();
 }
 
+void MediaWorker::ask(MediaCommand c, double value) {
+    const int k = int(c) - int(MediaCommand::Shuffle);
+    if (k < 0 || k > 2 || !(value >= 0)) return;
+    { std::lock_guard l(mu_); asked_[k] = value; wake_ = true; }
+    cv_.notify_all();
+}
+
+void MediaWorker::hold_when_idle(bool on) {
+    std::lock_guard l(mu_);
+    idle_hold_ = on;
+}
+
 void MediaWorker::run() {
     std::unique_ptr<MediaBackend> backend;
     MediaPilot pilot;
@@ -180,6 +192,7 @@ void MediaWorker::run() {
         if (goal_ == MediaGoal::Off && !watch_ && pilot.idle()) { // reposo: ni una consulta
             st_ = {};
             st_.refused = refused;
+            std::fill(std::begin(asked_), std::end(asked_), -1);
             user_done_ = user_seen = user_seq_;
             l.unlock();
             backend.reset();
@@ -191,11 +204,13 @@ void MediaWorker::run() {
         const double t = clock();
         // Si el juego deja de latir (carga, menú de pausa, bloqueo) nadie publicará Hold: se deduce aquí.
         const MediaGoal asked = goal_;
-        const MediaGoal goal = asked == MediaGoal::Play && t - beat_ > 1.5 ? MediaGoal::Hold : asked;
+        const MediaGoal goal = asked == MediaGoal::Play && idle_hold_ && t - beat_ > 1.5 ? MediaGoal::Hold : asked;
         const uint32_t seq = user_seq_;
         const bool user_on = user_on_;
         const int skips = std::exchange(skips_, 0);
         const bool art = want_cover_;
+        double want[3];
+        for (int i = 0; i < 3; ++i) want[i] = std::exchange(asked_[i], -1);
         wake_ = false;
         l.unlock();
 
@@ -220,6 +235,11 @@ void MediaWorker::run() {
                 const bool stale = quit_ || goal_ != asked || user_seq_ != seq || (goal != asked && clock() - beat_ <= 1.5);
                 l.unlock();
                 if (!stale && !backend->command(o == MediaPilot::Order::Play ? MediaCommand::Play : MediaCommand::Pause)) ++refused;
+                acted = true;
+            }
+            const bool can[3] = {now.can_shuffle, now.can_repeat, now.can_seek};
+            for (int i = 0; i < 3 && now.available; ++i) if (want[i] >= 0 && can[i]) {
+                if (!backend->command(MediaCommand(int(MediaCommand::Shuffle) + i), want[i])) ++refused;
                 acted = true;
             }
             if (art && now.available && !acted && !cover && cover_tries < 4) { // a veces llega después que el título

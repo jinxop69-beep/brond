@@ -16,10 +16,10 @@ LmbPage* lmb_page() {
     return at->magic == 0x5A524F58 && at->version == 1 ? at : nullptr;
 }
 
-enum : uint32_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kLB = 64, kRB = 128 };
+enum : uint32_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kLB = 64, kRB = 128, kX = 256, kY = 512 };
 } // namespace
 
-InputReader::InputReader(const Config& c) : menu_(c.key_menu), toggle_(c.key_toggle), next_(c.key_next), prev_(c.key_prev), ears_(c.key_ears), pad_on_(c.pad_enabled) {
+InputReader::InputReader(const Config& c) : menu_(c.key_menu), toggle_(c.key_toggle), next_(c.key_next), prev_(c.key_prev), ears_(c.key_ears), pad_on_(c.pad_enabled), chords_(c.pad_shortcuts) {
     if (!pad_on_) return;
     // Por nombre completo de System32: xinput1_4.dll junto al juego es el cargador de VISE.
     wchar_t dir[MAX_PATH];
@@ -49,7 +49,7 @@ uint32_t InputReader::pad() {
     if (LmbPage* p = lmb_page()) { // botones que LMB ya ha leído (formato GameInput)
         const auto b = uint32_t(p->buttons);
         r = (b & 0x40 ? kUp : 0) | (b & 0x80 ? kDown : 0) | (b & 0x100 ? kLeft : 0) | (b & 0x200 ? kRight : 0)
-            | (b & 0x4 ? kA : 0) | (b & 0x8 ? kB : 0) | (b & 0x400 ? kLB : 0) | (b & 0x800 ? kRB : 0);
+            | (b & 0x4 ? kA : 0) | (b & 0x8 ? kB : 0) | (b & 0x10 ? kX : 0) | (b & 0x20 ? kY : 0) | (b & 0x400 ? kLB : 0) | (b & 0x800 ? kRB : 0);
         return r;
     }
     if (!get_state_) return 0;
@@ -65,6 +65,7 @@ uint32_t InputReader::pad() {
     const WORD b = s.Gamepad.wButtons;
     return (b & XINPUT_GAMEPAD_DPAD_UP ? kUp : 0) | (b & XINPUT_GAMEPAD_DPAD_DOWN ? kDown : 0) | (b & XINPUT_GAMEPAD_DPAD_LEFT ? kLeft : 0)
         | (b & XINPUT_GAMEPAD_DPAD_RIGHT ? kRight : 0) | (b & XINPUT_GAMEPAD_A ? kA : 0) | (b & XINPUT_GAMEPAD_B ? kB : 0)
+        | (b & XINPUT_GAMEPAD_X ? kX : 0) | (b & XINPUT_GAMEPAD_Y ? kY : 0)
         | (b & XINPUT_GAMEPAD_LEFT_SHOULDER ? kLB : 0) | (b & XINPUT_GAMEPAD_RIGHT_SHOULDER ? kRB : 0);
 }
 
@@ -78,7 +79,7 @@ void InputReader::lmb_hold(bool open) {
     holding_ = open && p;
 }
 
-Input InputReader::poll(double now, bool open) {
+Input InputReader::poll(double now, bool open, bool text) {
     now_ = now;
     Input in;
     DWORD pid = 0;
@@ -90,14 +91,23 @@ Input InputReader::poll(double now, bool open) {
         held_ = Nav::None;
         return in;
     }
-    in.menu = key(menu_);
-    in.toggle = key(toggle_);
-    in.next = key(next_);
-    in.prev = key(prev_);
-    in.ears = key(ears_);
+    // Una tecla asignada que también escribe no actúa mientras hay un campo de texto.
+    const auto writes = [](int vk) { return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') || (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) || vk == VK_SPACE; };
+    const auto hot = [&](int vk) { return (text && writes(vk)) ? false : key(vk); };
+    in.menu = hot(menu_);
+    in.toggle = hot(toggle_);
+    in.next = hot(next_);
+    in.prev = hot(prev_);
+    in.ears = hot(ears_);
     const uint32_t p = pad(), edge = p & ~pad_prev_;
     pad_prev_ = p;
     if ((p & kLB) && (edge & kDown)) in.menu = true; // LB + cruceta abajo
+
+    if (chords_ && !open && (p & kLB)) {
+        if (edge & kRight) in.next = true;
+        if (edge & kLeft) in.prev = true;
+        if (edge & kUp) in.toggle = true;
+    }
 
     // Tras cerrar se retiene el mando hasta soltar los botones, para que B no llegue al juego.
     if (open) waiting_release_ = true;
@@ -106,23 +116,35 @@ Input InputReader::poll(double now, bool open) {
     static constexpr struct { int vk; uint32_t pad; Nav nav; } map[] = {
         {VK_UP, kUp, Nav::Up}, {VK_DOWN, kDown, Nav::Down}, {VK_LEFT, kLeft, Nav::Left},
         {VK_RIGHT, kRight, Nav::Right}, {VK_RETURN, kA, Nav::Accept}, {VK_BACK, kB, Nav::Back},
-        {VK_PRIOR, kLB, Nav::TabPrev}, {VK_NEXT, kRB, Nav::TabNext}};
+        {VK_PRIOR, kLB, Nav::TabPrev}, {VK_NEXT, kRB, Nav::TabNext},
+        {VK_INSERT, kX, Nav::Options}, {VK_END, kY, Nav::Play}};
     if (!open) { // se siguen leyendo: si no, la primera pulsación al volver a abrir se perdería
         for (const auto& m : map) key(m.vk);
+        typing_ = false;
         held_ = Nav::None;
         return in;
     }
     if (in.menu) return in;
 
+    if (text) {
+        const auto type = [&](int vk, char c) { const bool k = key(vk); if (k && typing_ && !in.typed) in.typed = c; };
+        for (int c = 'A'; c <= 'Z'; ++c) type(c, char(c + 32));
+        for (int c = '0'; c <= '9'; ++c) { type(c, char(c)); type(VK_NUMPAD0 + c - '0', char(c)); }
+        type(VK_SPACE, ' ');
+        type(VK_BACK, '\b');
+    }
+    typing_ = text; // lo que ya estaba pulsado al llegar al campo no se escribe
+    if (in.typed) return in;
+
     Nav cur = Nav::None;
     for (const auto& m : map) {
-        const bool k = key(m.vk);
+        const bool k = !(text && m.vk == VK_BACK) && key(m.vk);
         if (k || (edge & m.pad)) in.nav = m.nav;
-        if (down_[m.vk] || (p & m.pad)) cur = m.nav;
+        if ((down_[m.vk] && !(text && m.vk == VK_BACK)) || (p & m.pad)) cur = m.nav;
     }
     if (in.nav != Nav::None) { held_ = in.nav; repeat_at_ = now + 0.40; }
     else if (cur == Nav::None || cur != held_) held_ = Nav::None;
-    else if (now >= repeat_at_ && held_ != Nav::Accept && held_ != Nav::Back && held_ != Nav::TabPrev && held_ != Nav::TabNext) { in.nav = held_; repeat_at_ = now + 0.09; }
+    else if (now >= repeat_at_ && (held_ == Nav::Up || held_ == Nav::Down || held_ == Nav::Left || held_ == Nav::Right)) { in.nav = held_; repeat_at_ = now + 0.09; }
     return in;
 }
 

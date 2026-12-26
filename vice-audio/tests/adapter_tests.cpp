@@ -15,6 +15,7 @@ static vise_status_t mission_status = VISE_OK;
 static int32_t phone_open = 0;
 static float phone_y = 0.445f;
 static int phone_bad = 0, apps = 0;
+static int32_t calling = 0;
 static uint32_t launched = 0, claim = 0;
 static bool in_tick = false;
 static bool gameui(vise_gameui_api_v1& t) {
@@ -33,6 +34,7 @@ static bool gameui(vise_gameui_api_v1& t) {
     };
     t.phone_app_add = [](void*, const char*, const char*, uint64_t k, uint32_t* id) { if (!in_tick || k != 77) ++phone_bad; ++apps; *id = 501; return phone_open ? VISE_OK : VISE_ERR_UNAVAILABLE; };
     t.phone_app_remove = [](void*, uint32_t id) { if (!in_tick || id != 501) ++phone_bad; --apps; return VISE_OK; };
+    t.phone_call_state = [](void*, vise_gameui_phone_call_info_t* i) { if (i->size != sizeof *i) ++phone_bad; i->screen_registered = uint32_t(calling); return VISE_OK; };
     t.phone_app_poll = [](void*, uint32_t, uint32_t* o) { *o = std::exchange(launched, 0u); return VISE_OK; };
     t.phone_overlay_set = [](void*, uint32_t token, int32_t on, const char*) { if (!token) ++phone_bad; claim = on ? token : 0; return VISE_OK; };
     t.text_key = [](void*, const char*, uint32_t* h) { *h = 1234; return VISE_OK; };
@@ -66,8 +68,10 @@ int main() {
     CHECK(s.cabin.door[0] == 0.5f && !s.cabin.window[0] && s.source_forward.y == 1 && !s.cabin.open_body && s.cabin.roof == 0);
     w.dead = true; CHECK(!a.poll(t += 0.2, {200, 7}, kAll).source_ok); w.dead = false;
     w.exists = false; CHECK(!a.poll(t += 0.2, {200, 7}, kAll).source_ok); w.exists = true;
-    a.hold_menu_controls();
-    CHECK(w.disabled > 20);
+    a.hold_menu_controls(false);
+    const int held = w.disabled;
+    CHECK(held > 20);
+    a.hold_menu_controls(true); CHECK(w.disabled > held * 2 + 10); // escribiendo, también los de andar y conducir
     CHECK(a.notice("Vice Audio", std::string(600, 'x')) && notices == 1);
     notice_result = VISE_ERR_NOT_SUPPORTED;
     CHECK(!a.notice("a", "b") && !a.notice("a", "b") && notices == 2); // no insiste
@@ -168,6 +172,38 @@ int main() {
         old.phone_icon(true);
         CHECK(!old.poll(u += 0.2, {}, kFoot).phone_open && apps == 0); // VISE anterior
         phone_open = 0;
+    }
+
+    // Conversaciones, combate, llamadas e interiores: solo se preguntan si sirven para algo.
+    {
+        FakeWorld q;
+        ViseAdapter o(&q.api, gameui, {});
+        double u = 1;
+        namespace n = vise::natives;
+        Demand d = kFoot;
+        q.talking = q.combat = true; calling = 1;
+        auto z = o.poll(u += 0.2, {}, d);
+        CHECK(!z.talking && !z.combat && !z.calling && !q.calls[n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING] && !q.calls[n::PED::IS_PED_IN_COMBAT]);
+        d.talk = d.call = d.combat = true;
+        z = o.poll(u += 0.2, {}, d); CHECK(z.talking && z.combat && z.calling);
+        q.talking = q.combat = false; q.melee = true; calling = 0; z = o.poll(u += 0.2, {}, d); CHECK(!z.talking && z.combat && !z.calling);
+        q.melee = false; CHECK(!o.poll(u += 0.2, {}, d).combat);
+        // Dentro del coche, las ventanillas; a pie, las paredes.
+        d = {true, true, false}; d.cabin = true; q.door_fl = 1;
+        z = o.poll(u += 0.3, {}, d); CHECK(z.in_vehicle && z.cabin.door[0] == 1);
+        q.calls.clear(); for (int i = 0; i < 100; ++i) o.poll(u += 0.01, {}, d);
+        CHECK(q.calls[n::VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO] <= 30); // 4 veces por segundo
+        q.in_vehicle = false; q.car[0] = 9;
+        o.poll(u += 0.11, {}, d); z = o.poll(u += 0.01, {200, 7}, d); CHECK(z.source_ok && z.source_pos.x == 9 && z.source_forward.y == 1 && !z.walls); // al bajar, los datos completos ya
+        q.ped_room = 7; z = o.poll(u += 0.6, {200, 7}, d); CHECK(z.walls);
+        q.car_room = 7; CHECK(!o.poll(u += 0.6, {200, 7}, d).walls); // los dos en el mismo garaje
+        q.ped_room = 0; CHECK(!o.poll(u += 0.6, {200, 7}, d).walls);
+        CHECK(q.bad == 0);
+        FakeWorld w3; w3.no_optional = true; w3.in_vehicle = false;
+        ViseAdapter p(&w3.api, gameui, {});
+        d.talk = d.combat = d.call = true;
+        for (int i = 0; i < 200; ++i) { z = p.poll(u += 0.6, {200, 7}, d); CHECK(z.ready && !z.talking && !z.combat && !z.walls); }
+        CHECK(w3.calls[n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING] == 3 && w3.calls[n::PED::IS_PED_IN_COMBAT] == 3 && w3.calls[n::INTERIOR::GET_INTERIOR_FROM_ENTITY] == 3);
     }
 
     // Llamadas nativas por segundo a 120 fps, fuera del coche.

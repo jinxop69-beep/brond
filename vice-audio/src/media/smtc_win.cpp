@@ -10,12 +10,14 @@
 #include <tlhelp32.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Media.h>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.Storage.Streams.h>
 
 namespace va {
 namespace {
 namespace mc = winrt::Windows::Media::Control;
+using Mode = winrt::Windows::Media::MediaPlaybackAutoRepeatMode;
 using Status = mc::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
 // Vive entero en el hilo de MediaWorker.
@@ -54,13 +56,16 @@ public:
         r.running = running_;
         return r;
     }
-    bool command(MediaCommand c) override { // sobre la misma sesión que se acaba de leer
+    bool command(MediaCommand c, double v) override { // sobre la misma sesión que se acaba de leer
         if (!session_) return false;
         switch (c) {
         case MediaCommand::Play: return wait(session_.TryPlayAsync());
         case MediaCommand::Pause: return wait(session_.TryPauseAsync());
         case MediaCommand::Next: return wait(session_.TrySkipNextAsync());
         case MediaCommand::Prev: return wait(session_.TrySkipPreviousAsync());
+        case MediaCommand::Shuffle: return wait(session_.TryChangeShuffleActiveAsync(v > 0));
+        case MediaCommand::Repeat: return wait(session_.TryChangeAutoRepeatModeAsync(v == double(Repeat::One) ? Mode::Track : v == double(Repeat::List) ? Mode::List : Mode::None));
+        case MediaCommand::Seek: return wait(session_.TryChangePlaybackPositionAsync(int64_t(v * 1e7) + start_)); // unidades de 100 ns
         }
         return false;
     }
@@ -105,7 +110,17 @@ private:
         const auto st = pb ? pb.PlaybackStatus() : Status::Closed;
         r.playing = st == Status::Playing;
         r.settled = st != Status::Changing && st != Status::Opened;
-        if (const auto c = pb ? pb.Controls() : nullptr) { r.can_next = c.IsNextEnabled(); r.can_prev = c.IsPreviousEnabled(); }
+        if (const auto c = pb ? pb.Controls() : nullptr) {
+            r.can_next = c.IsNextEnabled();
+            r.can_prev = c.IsPreviousEnabled();
+            r.can_shuffle = c.IsShuffleEnabled();
+            r.can_repeat = c.IsRepeatEnabled();
+            r.can_seek = c.IsPlaybackPositionEnabled();
+        }
+        if (pb) { // nulos si la aplicación no los publica
+            if (const auto s = pb.IsShuffleActive()) r.shuffle = s.Value();
+            if (const auto m = pb.AutoRepeatMode()) r.repeat = m.Value() == Mode::Track ? Repeat::One : m.Value() == Mode::List ? Repeat::List : Repeat::Off;
+        }
         if (const auto p = wait(s.TryGetMediaPropertiesAsync())) {
             r.track.title = sanitize_utf8(winrt::to_string(p.Title()));
             r.track.artist = sanitize_utf8(winrt::to_string(p.Artist()));
@@ -113,6 +128,7 @@ private:
             art_ = p.Thumbnail();
         }
         if (const auto t = s.GetTimelineProperties()) {
+            start_ = t.StartTime().count();
             r.duration = std::chrono::duration<double>(t.EndTime() - t.StartTime()).count();
             r.position = std::chrono::duration<double>(t.Position() - t.StartTime()).count();
             if (r.playing && t.LastUpdatedTime().time_since_epoch().count() > 0)
@@ -127,6 +143,7 @@ private:
     winrt::Windows::Storage::Streams::IRandomAccessStreamReference art_{nullptr};
     std::chrono::steady_clock::time_point next_scan_{};
     bool running_ = false;
+    int64_t start_ = 0;
 };
 } // namespace
 

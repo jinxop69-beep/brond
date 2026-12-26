@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include <array>
 #include <filesystem>
 #include <string_view>
 
@@ -12,18 +13,24 @@ struct Config {
     Source source = Source::Local;
     float volume = 0.8f;
     bool shuffle = true;
+    Repeat repeat = Repeat::List;
     int crossfade_ms = 900;
     std::string music_dir; // vacío: <datos>/music
     ExitMode exit_mode = ExitMode::World;
     bool spotify_enabled = true;
-    std::string playlist; // vacío: toda la música
+    std::string playlist; // vacío: toda la música. Nombre de lista, "artista:..." o "album:..."
     MissionMode missions = MissionMode::Auto;
     EarsMode ears = EarsMode::Auto;
-    bool swim_pause = true; // con auriculares, callar al nadar
     // Emisora original que enciende Vice Audio al sintonizarla en la rueda. 0 = ninguna. No la modifica.
     uint32_t wheel_carrier = 0;
     // Experimental: VISE sustituye un hueco de la rueda hasta reiniciar el juego.
     bool wheel_station = false;
+
+    // [situations], en el orden de Moment
+    std::array<Rule, kMoments> rules{Rule::Mute, Rule::Duck, Rule::Keep, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute};
+    float duck_level = 0.3f;
+    Rule rule(Moment m) const { return rules[size_t(m)]; }
+    Rule& rule(Moment m) { return rules[size_t(m)]; }
 
     // [spatial]
     bool spatial = true;
@@ -34,6 +41,7 @@ struct Config {
     float open_gain = 0.85f;
     float closed_cutoff_hz = 480.0f;
     float open_cutoff_hz = 9000.0f;
+    bool cabin_sound = true; // dentro del coche, ventanillas, puertas y techo abiertos quitan graves
 
     // [ui]
     bool ui_window = true;
@@ -52,6 +60,7 @@ struct Config {
     int key_prev = 0;
     int key_ears = 0; // ponerse o quitarse los auriculares a mano
     bool pad_enabled = true;
+    bool pad_shortcuts = false; // LB + cruceta: derecha e izquierda cambian de canción, arriba enciende y apaga
 
     // Deja todos los valores dentro de rangos seguros.
     void clamp();

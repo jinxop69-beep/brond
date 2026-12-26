@@ -41,6 +41,8 @@ struct FakeWorld {
     uint32_t station = 0x8AA15692;
     bool scripted = false, no_optional = false, switching = false, loading = false;
     bool in_tick = true; // fuera del fotograma, VISE rechaza las nativas
+    bool talking = false, combat = false, melee = false;
+    int32_t ped_room = 0, car_room = 0;
     int stray = 0;
     int disabled = 0, radio_off_calls = 0, bad = 0, fail_status = 0;
     std::string build = "1.0.2.1", log;
@@ -91,11 +93,18 @@ struct FakeWorld {
             || h == n::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS || h == n::DLC::GET_IS_LOADING_SCREEN_ACTIVE
             || h == n::PLAYER::_GET_PLAYER_CHARACTER_HASH || h == n::PED::IS_PED_SWIMMING || h == n::PED::IS_PED_SWIMMING_UNDER_WATER || h == n::PED::IS_PED_USING_ANY_SCENARIO
             || h == n::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED || h == n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION
+            || h == n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING || h == n::PED::IS_PED_IN_COMBAT || h == n::PED::IS_PED_IN_MELEE_COMBAT
+            || h == n::INTERIOR::GET_INTERIOR_FROM_ENTITY || h == n::INTERIOR::IS_VALID_INTERIOR
             || h == n::ENTITY::GET_ENTITY_SUBMERGED_LEVEL || h == n::ANIMSCENE::_IS_CUTSCENE_PLAYING || h == n::CAMERA::IS_SCREEN_FADED_OUT)) return VISE_ERR_NOT_FOUND;
         switch (h) {
         case n::ENTITY::GET_ENTITY_FORWARD_VECTOR: want(2); vec(forward); break;
         case n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH: want(0); ret(radio_on && station_known ? station : 0); break;
         case n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE: want(0); ret(scripted); break;
+        case n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING: want(1); if (x->args[0]) ++bad; ret(talking); break;
+        case n::PED::IS_PED_IN_COMBAT: want(4); if (x->args[2] || x->args[3]) ++bad; ret(combat); break;
+        case n::PED::IS_PED_IN_MELEE_COMBAT: want(2); ret(melee); break;
+        case n::INTERIOR::GET_INTERIOR_FROM_ENTITY: want(2); ret(uint32_t(x->args[0] == 100 ? ped_room : car_room)); break;
+        case n::INTERIOR::IS_VALID_INTERIOR: want(1); ret(uint32_t(x->args[0]) != 0); break;
         case n::PLAYER::PLAYER_PED_ID: want(0); handle(100); break;
         case n::ENTITY::DOES_ENTITY_EXIST: want(2); ret(x->args[0] == 100 || (x->args[0] == 200 && x->args[1] == 7 && exists)); break;
         case n::ENTITY::IS_ENTITY_DEAD: want(2); ret(dead); break;

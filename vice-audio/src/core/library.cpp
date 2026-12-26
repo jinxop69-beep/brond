@@ -1,10 +1,11 @@
 #include "core/library.h"
 #include "core/text.h"
 #include <cstring>
-#include <map>
+#include <charconv>
 #include <fstream>
+#include <map>
 #include <numeric>
-#include <unordered_map>
+#include <utility>
 
 namespace va {
 namespace fs = std::filesystem;
@@ -21,6 +22,12 @@ uint32_t be32(const char* p) { auto u = reinterpret_cast<const uint8_t*>(p); ret
 uint32_t be24(const char* p) { auto u = reinterpret_cast<const uint8_t*>(p); return uint32_t(u[0]) << 16 | u[1] << 8 | u[2]; }
 uint32_t le32(const char* p) { auto u = reinterpret_cast<const uint8_t*>(p); return uint32_t(u[3]) << 24 | u[2] << 16 | u[1] << 8 | u[0]; }
 uint32_t syncsafe(const char* p) { auto u = reinterpret_cast<const uint8_t*>(p); return uint32_t(u[0] & 127) << 21 | (u[1] & 127) << 14 | (u[2] & 127) << 7 | (u[3] & 127); }
+
+int track_number(std::string_view s) { // "3", "03/12"
+    int n = 0;
+    std::from_chars(s.data(), s.data() + s.size(), n);
+    return n > 0 && n < 10000 ? n : 0;
+}
 
 std::string id3_text(std::string_view f) {
     if (f.empty()) return {};
@@ -58,13 +65,14 @@ void parse_id3v2(std::ifstream& in, TrackInfo& t) {
         const uint32_t size = ver == 2 ? be24(h + 3) : ver == 4 ? syncsafe(h + 4) : be32(h + 4);
         if (size == 0 || at + hs + size > end) break;
         const std::string_view id(h, ver == 2 ? 3 : 4);
-        const bool title = id == "TIT2" || id == "TT2", artist = id == "TPE1" || id == "TP1", album = id == "TALB" || id == "TAL";
-        if ((title || artist || album) && size < 65536) {
+        const bool title = id == "TIT2" || id == "TT2", artist = id == "TPE1" || id == "TP1", album = id == "TALB" || id == "TAL", number = id == "TRCK" || id == "TRK";
+        if ((title || artist || album || number) && size < 65536) {
             std::string body(size, '\0');
             if (!in.read(body.data(), size)) break;
-            (title ? t.title : artist ? t.artist : t.album) = id3_text(body);
+            if (number) t.number = track_number(id3_text(body));
+            else (title ? t.title : artist ? t.artist : t.album) = id3_text(body);
         }
-        if (!t.title.empty() && !t.artist.empty() && !t.album.empty()) break;
+        if (!t.title.empty() && !t.artist.empty() && !t.album.empty() && t.number) break;
         at += hs + size;
     }
 }
@@ -95,6 +103,7 @@ void vorbis_comment(std::string_view d, TrackInfo& t) {
         if (eq == std::string_view::npos) continue;
         const std::string k = lower_ascii(kv.substr(0, eq));
         if (k == "title" && t.title.empty()) t.title = sanitize_utf8(kv.substr(eq + 1));
+        if (k == "tracknumber" && !t.number) t.number = track_number(kv.substr(eq + 1));
         if (k == "album" && t.album.empty()) t.album = sanitize_utf8(kv.substr(eq + 1));
         if (k == "artist" && t.artist.empty()) t.artist = sanitize_utf8(kv.substr(eq + 1));
     }
@@ -223,26 +232,6 @@ double estimate_duration(const fs::path& p) noexcept {
     return 0;
 }
 
-std::vector<Track> scan_library(const fs::path& dir, const std::atomic<bool>& cancel, size_t max_tracks) {
-    std::vector<Track> out;
-    try {
-        std::error_code ec;
-        fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
-        while (!ec && it != end && out.size() < max_tracks && !cancel) {
-            std::error_code e2;
-            if (it->is_regular_file(e2) && !it->is_symlink(e2) && is_supported_audio(it->path())) out.push_back({it->path(), {}});
-            it.increment(ec);
-        }
-        std::sort(out.begin(), out.end(), [](const Track& a, const Track& b) { return a.path < b.path; });
-        for (auto& t : out) {
-            if (cancel) break;
-            t.info = read_tags(t.path);
-        }
-    } catch (...) {
-    }
-    return out;
-}
-
 // Clave para comparar rutas: normalizada y, en Windows, sin distinguir mayúsculas ASCII.
 static std::string path_key(const fs::path& p) {
     std::string s = path_to_utf8(p.lexically_normal());
@@ -251,6 +240,50 @@ static std::string path_key(const fs::path& p) {
     s = lower_ascii(s);
 #endif
     return s;
+}
+
+static int64_t stamp_of(const fs::path& p) {
+    std::error_code a, b;
+    const auto t = fs::last_write_time(p, a);
+    const auto n = fs::file_size(p, b);
+    return a || b ? 0 : int64_t(t.time_since_epoch().count()) ^ int64_t(uint64_t(n) << 40 | uint64_t(n) >> 24);
+}
+
+static Track make_track(fs::path p, const Library* before) {
+    Track t;
+    t.stamp = stamp_of(p);
+    const size_t old = before ? before->find(p) : kNone;
+    if (old != kNone && t.stamp && before->tracks[old].stamp == t.stamp) {
+        t.info = before->tracks[old].info;
+        t.words = before->tracks[old].words;
+    } else {
+        t.info = read_tags(p);
+        t.words = fold(t.info.title) + '\n' + fold(t.info.artist) + '\n' + fold(t.info.album);
+    }
+    t.path = std::move(p);
+    return t;
+}
+
+std::vector<Track> scan_library(const fs::path& dir, const std::atomic<bool>& cancel, const Library* before, size_t max_tracks) {
+    std::vector<Track> out;
+    try {
+        std::vector<fs::path> files;
+        std::error_code ec;
+        fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+        while (!ec && it != end && files.size() < max_tracks && !cancel) {
+            std::error_code e2;
+            if (it->is_regular_file(e2) && !it->is_symlink(e2) && is_supported_audio(it->path())) files.push_back(it->path());
+            it.increment(ec);
+        }
+        std::sort(files.begin(), files.end());
+        out.reserve(files.size());
+        for (auto& f : files) {
+            if (cancel) break;
+            out.push_back(make_track(std::move(f), before));
+        }
+    } catch (...) {
+    }
+    return out;
 }
 
 constexpr size_t kMaxList = 4 << 20; // 4 MB: unas 40 000 canciones
@@ -269,7 +302,9 @@ static std::vector<std::string> read_lines(const fs::path& file) {
         const size_t nl = std::min(s.find('\n', at), s.size());
         std::string l = s.substr(at, nl - at);
         if (!l.empty() && l.back() == '\r') l.pop_back();
-        if (sanitize_utf8(l, l.size() * 3) != l) l = latin1_to_utf8(l); // .m3u antiguo
+        std::string plain = l; // un tabulador es válido, aunque no se pueda mostrar
+        for (char& c : plain) if (uint8_t(c) < 32 || c == 127) c = ' ';
+        if (sanitize_utf8(plain, plain.size() * 3) != plain) l = latin1_to_utf8(l); // .m3u antiguo
         out.push_back(std::move(l));
         at = nl + 1;
     }
@@ -316,6 +351,13 @@ std::vector<fs::path> read_m3u(const fs::path& file, const fs::path& root) {
     return out;
 }
 
+bool m3u_create(const fs::path& file) {
+    try {
+        std::error_code ec;
+        return !fs::exists(file, ec) && write_lines(file, {"#EXTM3U"});
+    } catch (...) { return false; }
+}
+
 bool m3u_add(const fs::path& file, const Track& t) {
     try {
         std::error_code ec;
@@ -348,6 +390,30 @@ bool m3u_remove(const fs::path& file, const fs::path& track) {
     } catch (...) { return false; }
 }
 
+bool m3u_move(const fs::path& file, const fs::path& track, int dir) {
+    try {
+        std::error_code ec;
+        if (fs::file_size(file, ec) > kMaxList || ec) return false;
+        // Cada canción se mueve con las líneas de comentario que la preceden.
+        struct Block { std::vector<std::string> lines; std::string key; };
+        std::vector<Block> blocks;
+        std::vector<std::string> head, open;
+        for (auto& l : read_lines(file)) {
+            const auto p = entry_path(l, file, file);
+            if (p.empty() && blocks.empty() && open.empty() && l.compare(0, 8, "#EXTINF:") != 0) { head.push_back(std::move(l)); continue; }
+            open.push_back(std::move(l));
+            if (!p.empty()) blocks.push_back({std::exchange(open, {}), path_key(p)});
+        }
+        const std::string key = path_key(track);
+        const auto at = std::find_if(blocks.begin(), blocks.end(), [&](auto& b) { return b.key == key; });
+        if (at == blocks.end() || (dir < 0 ? at == blocks.begin() : at + 1 == blocks.end())) return false;
+        std::iter_swap(at, dir < 0 ? at - 1 : at + 1);
+        for (auto& b : blocks) std::move(b.lines.begin(), b.lines.end(), std::back_inserter(head));
+        std::move(open.begin(), open.end(), std::back_inserter(head));
+        return write_lines(file, head);
+    } catch (...) { return false; }
+}
+
 fs::path free_list_name(const fs::path& dir) {
     std::error_code ec;
     for (int i = 1; i < 1000; ++i)
@@ -355,10 +421,126 @@ fs::path free_list_name(const fs::path& dir) {
     return {};
 }
 
-Library load_library(const fs::path& dir, const std::atomic<bool>& cancel) {
+// ---- Library ----------------------------------------------------------------------------------
+
+size_t Library::find(const fs::path& p) const {
+    const auto it = index.find(path_key(p));
+    return it == index.end() ? kNone : it->second;
+}
+
+const TrackList* Library::list(std::string_view name) const {
+    for (auto& l : lists) if (l.name == name) return &l;
+    return nullptr;
+}
+
+static const Group* group(const Library& l, std::string_view key) {
+    for (auto* v : {&l.artists, &l.albums})
+        for (auto& g : *v) if (g.key == key) return &g;
+    return nullptr;
+}
+
+const std::vector<size_t>* Library::resolve(std::string_view key) const {
+    if (const TrackList* l = list(key)) return &l->items;
+    const Group* g = group(*this, key); // ninguna lista puede llamarse así: Windows no admite ":" en un nombre
+    return g ? &g->items : nullptr;
+}
+
+std::string Library::title_of(std::string_view key) const {
+    const Group* g = list(key) ? nullptr : group(*this, key);
+    return g ? g->name : std::string(key);
+}
+
+const TrackList* Library::favorites() const {
+    for (auto& l : lists) if (is_favorites(l)) return &l;
+    return nullptr;
+}
+
+bool is_favorites(const TrackList& l) { return l.editable && lower_ascii(path_to_utf8(l.file.stem())) == "favoritos"; }
+
+void Library::refresh_favorites() {
+    favorite.assign(tracks.size(), false);
+    for (auto& l : lists) if (is_favorites(l)) for (size_t i : l.items) favorite[i] = true;
+}
+
+static void build_groups(Library& lib) {
+    std::vector<size_t> by_title(lib.tracks.size());
+    std::iota(by_title.begin(), by_title.end(), size_t{0});
+    const auto sorted = [&](auto cmp, std::vector<size_t>& v) { std::stable_sort(v.begin(), v.end(), [&](size_t a, size_t b) { return cmp(lib.tracks[a], lib.tracks[b]); }); };
+    sorted([](const Track& a, const Track& b) { return a.words < b.words; }, by_title);
+    std::map<std::string, Group> artists, albums; // ordenados por su nombre sin acentos
+    for (size_t i : by_title) {
+        const Track& t = lib.tracks[i];
+        if (!t.info.artist.empty()) {
+            Group& g = artists[fold(t.info.artist)];
+            if (g.items.empty()) { g.name = t.info.artist; g.words = fold(g.name); g.key = "artista:" + t.info.artist; }
+            g.items.push_back(i);
+        }
+        if (!t.info.album.empty()) { // por carpeta: un recopilatorio es un solo disco y dos "Grandes éxitos" no se mezclan
+            const std::string dir = path_key(t.path.parent_path());
+            Group& g = albums[fold(t.info.album) + '\n' + dir];
+            if (g.items.empty()) {
+                g.name = t.info.album;
+                g.words = fold(g.name);
+                g.key = "album:" + t.info.album + '\t' + path_to_utf8(t.path.parent_path().lexically_relative(lib.dir));
+                g.detail = t.info.artist;
+            } else if (g.detail != t.info.artist) g.detail = "Varios artistas";
+            g.items.push_back(i);
+        }
+    }
+    std::erase_if(by_title, [own = lib.lists[0].items.size()](size_t i) { return i >= own; }); // las de fuera de la carpeta, solo en sus listas
+    lib.lists[0].items = std::move(by_title);
+    for (auto& [k, g] : artists) { g.detail = std::to_string(g.items.size()) + (g.items.size() == 1 ? " canción" : " canciones"); lib.artists.push_back(std::move(g)); }
+    for (auto& [k, g] : albums) {
+        sorted([](const Track& a, const Track& b) { return a.info.number != b.info.number ? a.info.number < b.info.number : a.path < b.path; }, g.items);
+        lib.albums.push_back(std::move(g));
+    }
+}
+
+Hits search_library(LibraryPtr lib, std::string_view query, size_t limit) {
+    Hits h;
+    h.query = query;
+    h.lib = lib;
+    std::vector<std::string> words;
+    const std::string q = fold(sanitize_utf8(query));
+    for (size_t at = 0; at < q.size();) {
+        const size_t e = std::min(q.find(' ', at), q.size());
+        if (e > at) words.push_back(q.substr(at, e - at));
+        at = e + 1;
+    }
+    if (words.empty() || !lib) return h;
+    // 3: empieza como la búsqueda; 2: una palabra empieza así; 1: aparece; 0: no está.
+    const auto score = [&](const std::string& text) {
+        int s = text.compare(0, q.size(), q) == 0 ? 3 : 2;
+        for (auto& w : words) {
+            size_t at = text.find(w);
+            if (at == std::string::npos) return 0;
+            while (at != std::string::npos && at && text[at - 1] != ' ' && text[at - 1] != '\n' && text[at - 1] != '(') at = text.find(w, at + 1);
+            if (at == std::string::npos) s = 1;
+        }
+        return s;
+    };
+    const auto pick = [&](size_t n, auto text, size_t max) {
+        std::vector<size_t> by[3], out;
+        for (size_t i = 0; i < n; ++i) if (const int s = score(text(i))) if (by[3 - s].size() < max) by[3 - s].push_back(i);
+        for (auto& v : by) for (size_t i : v) if (out.size() < max) out.push_back(i);
+        return out;
+    };
+    auto all = lib->lists[0].items; // por título
+    for (size_t i = all.size(); i < lib->tracks.size(); ++i) all.push_back(i);
+    h.songs = pick(all.size(), [&](size_t i) -> const std::string& { return lib->tracks[all[i]].words; }, limit);
+    for (size_t& i : h.songs) i = all[i];
+    h.artists = pick(lib->artists.size(), [&](size_t i) -> const std::string& { return lib->artists[i].words; }, 6);
+    h.albums = pick(lib->albums.size(), [&](size_t i) -> const std::string& { return lib->albums[i].words; }, 6);
+    h.lists = pick(lib->lists.size(), [&](size_t i) { return i ? fold(lib->lists[i].name) : std::string(); }, 6);
+    return h;
+}
+
+Library load_library(const fs::path& dir, const std::atomic<bool>& cancel, const Library* before) {
     Library lib;
-    lib.tracks = scan_library(dir, cancel);
-    std::unordered_map<std::string, size_t> index;
+    lib.dir = dir;
+    lib.epoch = before ? before->epoch + 1 : 1;
+    lib.tracks = scan_library(dir, cancel, before);
+    auto& index = lib.index;
     TrackList all;
     all.name = "Toda la música";
     std::map<std::string, std::vector<size_t>> folders;
@@ -393,7 +575,8 @@ Library load_library(const fs::path& dir, const std::atomic<bool>& cancel) {
                 if (fresh) { // canción propia fuera de la carpeta de música
                     std::error_code e2;
                     if (!fs::is_regular_file(p, e2)) { index.erase(it); continue; }
-                    lib.tracks.push_back({p, read_tags(p), lib.tracks.size()});
+                    lib.tracks.push_back(make_track(p, before));
+                    lib.tracks.back().id = it->second;
                 }
                 l.items.push_back(it->second);
             }
@@ -401,56 +584,120 @@ Library load_library(const fs::path& dir, const std::atomic<bool>& cancel) {
         }
     } catch (...) {
     }
+    build_groups(lib);
+    lib.refresh_favorites();
     return lib;
 }
 
-void Playlist::set_tracks(std::vector<Track> tracks) {
-    const Track* cur = current();
-    size_t keep = SIZE_MAX;
-    if (cur)
-        for (size_t i = 0; i < tracks.size(); ++i)
-            if (tracks[i].path == cur->path) { keep = i; break; }
-    tracks_ = std::move(tracks);
-    rebuild(keep);
+// ---- Memoria entre partidas -------------------------------------------------------------------
+
+static std::pair<std::string, std::string> cut(const std::string& l) {
+    const size_t t = l.find('\t');
+    return t == std::string::npos ? std::pair{l, std::string{}} : std::pair{l.substr(0, t), l.substr(t + 1)};
+}
+
+std::vector<Played> read_history(const fs::path& file) {
+    std::vector<Played> out;
+    try {
+        for (auto& l : read_lines(file)) {
+            const auto [when, path] = cut(l);
+            Played p;
+            if (path.empty() || std::from_chars(when.data(), when.data() + when.size(), p.when).ec != std::errc()) continue;
+            p.path = path_from_utf8(path);
+            out.push_back(std::move(p));
+            if (out.size() >= kMaxHistory) break;
+        }
+    } catch (...) {
+    }
+    return out;
+}
+
+bool write_history(const fs::path& file, const std::vector<Played>& h) {
+    std::vector<std::string> l;
+    for (auto& p : h) l.push_back(std::to_string(p.when) + '\t' + path_to_utf8(p.path));
+    return write_lines(file, l);
+}
+
+Session read_session(const fs::path& file) {
+    Session s;
+    try {
+        for (auto& l : read_lines(file)) {
+            const auto [k, v] = cut(l);
+            if (k == "cancion") s.song = path_from_utf8(v);
+            else if (k == "segundo") { int n = 0; std::from_chars(v.data(), v.data() + v.size(), n); s.position = std::clamp(n, 0, 360000); }
+            else if (k == "cola" && s.queue.size() < 200) s.queue.push_back(path_from_utf8(v));
+        }
+    } catch (...) {
+    }
+    return s;
+}
+
+bool write_session(const fs::path& file, const Session& s) {
+    std::vector<std::string> l{"cancion\t" + path_to_utf8(s.song), "segundo\t" + std::to_string(int(s.position))};
+    for (auto& p : s.queue) l.push_back("cola\t" + path_to_utf8(p));
+    return write_lines(file, l);
+}
+
+// ---- Playlist ---------------------------------------------------------------------------------
+
+void Playlist::set(std::vector<size_t> items, size_t keep) {
+    const size_t old = pos_;
+    items_ = std::move(items);
+    const auto it = keep == kNone ? items_.end() : std::find(items_.begin(), items_.end(), keep);
+    rebuild(it == items_.end() ? kNone : size_t(it - items_.begin()));
+    gap_ = keep != kNone && it == items_.end() && !items_.empty();
+    if (gap_ && !shuffle_) pos_ = std::min(old, items_.size() - 1);
 }
 
 void Playlist::set_shuffle(bool on) {
     if (on == shuffle_) return;
     shuffle_ = on;
-    rebuild(order_.empty() ? SIZE_MAX : order_[pos_]);
+    rebuild(order_.empty() ? kNone : order_[pos_]);
 }
 
 void Playlist::rebuild(size_t keep) {
-    order_.resize(tracks_.size());
+    order_.resize(items_.size());
     std::iota(order_.begin(), order_.end(), size_t{0});
     pos_ = 0;
     if (shuffle_) std::shuffle(order_.begin(), order_.end(), rng_);
     if (keep < order_.size()) {
-        auto it = std::find(order_.begin(), order_.end(), keep);
-        if (shuffle_) std::iter_swap(order_.begin(), it); // la actual pasa a ser la primera
-        else pos_ = size_t(it - order_.begin());
+        if (shuffle_) std::iter_swap(order_.begin(), std::find(order_.begin(), order_.end(), keep)); // la actual pasa a ser la primera
+        else pos_ = keep;
     }
 }
 
-const Track* Playlist::current() const { return order_.empty() ? nullptr : &tracks_[order_[pos_]]; }
-
-const Track* Playlist::next() {
-    if (order_.empty()) return nullptr;
-    if (++pos_ >= order_.size()) {
-        const size_t last = order_.back();
-        pos_ = 0;
-        if (shuffle_ && order_.size() > 1) {
-            std::shuffle(order_.begin(), order_.end(), rng_);
-            if (order_[0] == last) std::swap(order_[0], order_.back()); // sin repetir seguida
-        }
+bool Playlist::next(bool wrap) {
+    if (order_.empty()) return false;
+    if (std::exchange(gap_, false)) return true;
+    if (pos_ + 1 < order_.size()) { ++pos_; return true; }
+    if (!wrap) return false;
+    const size_t last = order_.back();
+    pos_ = 0;
+    if (shuffle_ && order_.size() > 1) {
+        std::shuffle(order_.begin(), order_.end(), rng_);
+        if (order_[0] == last) std::swap(order_[0], order_.back()); // sin repetir seguida
     }
-    return current();
+    return true;
 }
 
-const Track* Playlist::prev() {
-    if (order_.empty()) return nullptr;
-    pos_ = pos_ ? pos_ - 1 : order_.size() - 1;
-    return current();
+void Playlist::prev() {
+    gap_ = false;
+    if (!order_.empty()) pos_ = pos_ ? pos_ - 1 : order_.size() - 1;
+}
+
+bool Playlist::jump(size_t id) {
+    const auto it = std::find(items_.begin(), items_.end(), id);
+    if (it == items_.end()) return false;
+    gap_ = false;
+    rebuild(size_t(it - items_.begin()));
+    return true;
+}
+
+std::vector<size_t> Playlist::upcoming(size_t n, bool wrap) const {
+    std::vector<size_t> out;
+    for (size_t i = pos_ + (gap_ ? 0 : 1); out.size() < n && i < order_.size(); ++i) out.push_back(items_[order_[i]]);
+    if (wrap && !shuffle_) for (size_t i = 0; out.size() < n && i < pos_; ++i) out.push_back(items_[order_[i]]);
+    return out;
 }
 
 } // namespace va

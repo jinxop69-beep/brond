@@ -29,9 +29,17 @@ float cabin_openness(const Cabin& c, float tx, float ty) {
     return clamp01(1 - sealed);
 }
 
-AcousticTarget interior(const Config&) { return {1, 20000, 0, 1, 0.06f}; }
+AcousticTarget interior(const Config& cfg, const Cabin& cabin) {
+    AcousticTarget t = headphones();
+    if (!cfg.spatial || !cfg.cabin_sound) return t;
+    const float open = cabin_openness(cabin);
+    t.gain = 1 - 0.12f * open;
+    t.bass = 1 - 0.45f * open; // unos 5 dB menos de graves con todo abierto
+    t.smooth = 0.12f;
+    return t;
+}
 
-AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward) {
+AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward, bool walls) {
     AcousticTarget t;
     if (!cfg.spatial) return t; // sin audio espacial el coche no se oye desde fuera
     Vec3 d = source - l.pos;
@@ -79,6 +87,7 @@ AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l
         const float ahead = (-d.x * s + d.y * c) / flat;
         hz *= 1 - 0.25f * near * clamp01(-ahead);
     }
+    if (walls) { hz *= 0.35f; t.gain *= 0.5f; } // una pared se come sobre todo los agudos
     t.cutoff_hz = std::clamp(hz, 100.0f, 20000.0f);
     t.width = 0.35f * clamp01(1 - dist / 12);
     return t;

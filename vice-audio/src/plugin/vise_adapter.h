@@ -24,7 +24,7 @@ public:
     GameState poll(double now, const Handle& source, const Demand& need) override;
     void set_game_radio(bool on) override;
     bool notice(std::string_view title, std::string_view body) override;
-    void hold_menu_controls() override;
+    void hold_menu_controls(bool all) override;
     void phone_icon(bool on) override { want_icon_ = on; }
     void phone_claim(bool on) override;
 
@@ -45,11 +45,13 @@ private:
     bool ui_ready_ = false, want_notices_, want_wheel_;
     std::string station_;
     uint32_t station_id_ = 0, station_hash_ = 0;
-    double next_ui_try_ = 0, next_cabin_ = 0, next_slow_ = 0;
+    double next_ui_try_ = 0, next_cabin_ = 0, next_slow_ = 0, next_walls_ = 0;
+    bool walls_ = false, whole_ = false; // whole_: también posición, morro y estado del coche
     bool failed_ = false; // hubo un error en la consulta actual
     int fails_ = 0;        // consultas fallidas seguidas
     double retry_at_ = 0;
-    int optional_fails_[20] = {};
+    int optional_fails_[24] = {};
+    bool calls_known_ = true;
     Wardrobe wardrobe_;
     bool want_icon_ = false, icon_failed_ = false, claimed_ = false;
     uint32_t app_id_ = 0, claim_token_ = 0;

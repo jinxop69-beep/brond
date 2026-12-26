@@ -12,6 +12,8 @@ struct Demand {
     bool source = false; // posición y carrocería del coche emisor
     bool foot = false;   // radio del juego y actividad fuera del coche
     bool ears = false;   // vestuario
+    bool cabin = false;  // carrocería del coche en el que va
+    bool talk = false, call = false, combat = false; // situaciones que cambian algo con los ajustes actuales
 };
 
 struct GameState {
@@ -29,6 +31,8 @@ struct GameState {
     int worn = -1;               // auriculares puestos según el vestuario; -1 desconocido
     uint32_t character = 0;      // 0 desconocido
     bool swimming = false, activity = false;
+    bool talking = false, calling = false, combat = false;
+    bool walls = false;          // el personaje está dentro de un edificio y el coche emisor no
     bool ears = false;           // lo decide App con EarsTracker
     bool phone_open = false;
     float phone_rect[4] = {};    // de 0 a 1
@@ -51,8 +55,9 @@ public:
     virtual void set_game_radio(bool on) = 0;
     // true si el juego aceptó el aviso nativo.
     virtual bool notice(std::string_view title, std::string_view body) = 0;
-    // Bloquea durante este fotograma los controles que usa el menú.
-    virtual void hold_menu_controls() = 0;
+    // Bloquea durante este fotograma los controles que usa el menú; con all, también los de andar y conducir:
+    // se está escribiendo con el teclado.
+    virtual void hold_menu_controls(bool all) = 0;
     virtual void phone_icon(bool) {}  // poner o quitar el icono de Vice Music
     virtual void phone_claim(bool) {} // la pantalla del móvil la ocupa Vice Music
 };

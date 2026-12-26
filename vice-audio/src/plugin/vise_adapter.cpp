@@ -30,6 +30,12 @@ constexpr uint32_t kHeld[] = {
     joaat("INPUT_FRONTEND_LEFT"), joaat("INPUT_FRONTEND_RIGHT"), joaat("INPUT_FRONTEND_ACCEPT"), joaat("INPUT_FRONTEND_CANCEL"),
     joaat("INPUT_PHONE"), joaat("INPUT_CELLPHONE_CANCEL"), joaat("INPUT_JUMP"), joaat("INPUT_SPRINT"), joaat("INPUT_RELOAD"),
     joaat("INPUT_OPEN_WHEEL_MENU"), joaat("INPUT_CONTEXT"), joaat("INPUT_VEH_HORN"), joaat("INPUT_VEH_HANDBRAKE")};
+// Además, mientras se escribe con el teclado: las teclas de andar, conducir y pelear también son letras.
+constexpr uint32_t kTyping[] = {
+    joaat("INPUT_MOVE_LR"), joaat("INPUT_MOVE_UD"), joaat("INPUT_MOVE_UP_ONLY"), joaat("INPUT_MOVE_DOWN_ONLY"), joaat("INPUT_MOVE_LEFT_ONLY"),
+    joaat("INPUT_MOVE_RIGHT_ONLY"), joaat("INPUT_VEH_ACCELERATE"), joaat("INPUT_VEH_BRAKE"), joaat("INPUT_VEH_MOVE_LR"), joaat("INPUT_VEH_MOVE_UD"),
+    joaat("INPUT_VEH_EXIT"), joaat("INPUT_VEH_OPEN_VEHICLE_MENU"), joaat("INPUT_ENTER"), joaat("INPUT_COVER"), joaat("INPUT_DUCK"),
+    joaat("INPUT_LOOK_BEHIND"), joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_CHARACTER_WHEEL"), joaat("INPUT_MELEE_ATTACK_LIGHT"), joaat("INPUT_MELEE_ATTACK_HEAVY")};
 } // namespace
 
 bool ViseAdapter::host_usable(const vise_host_api_v1* h) {
@@ -278,7 +284,16 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             if (station_id_ && slow_.in_vehicle) slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
         }
         if (need.foot && !slow_.in_vehicle) slow_.activity = maybe<bool>(11, false, n::PED::IS_PED_USING_ANY_SCENARIO, ped, false);
+        // Conversaciones del guion y combate, solo si los ajustes hacen algo con ellos.
+        if (need.talk) slow_.talking = maybe<bool>(17, false, n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING, false);
+        if (need.combat) slow_.combat = maybe<bool>(18, false, n::PED::IS_PED_IN_COMBAT, ped, vise::NativeHandle{}) || maybe<bool>(19, false, n::PED::IS_PED_IN_MELEE_COMBAT, ped);
         poll_phone();
+        if (need.call && calls_known_ && has(&vise_gameui_api_v1::phone_call_state)) { // la pantalla de llamada del móvil existe
+            vise_gameui_phone_call_info_t c{};
+            c.size = sizeof c;
+            if (ui_.phone_call_state(ui_.ctx, &c) == VISE_OK) slow_.calling = c.screen_registered != 0;
+            else calls_known_ = false;
+        }
         slow_.scripted_radio = maybe<bool>(3, false, n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE);
         if (ui_ready_ && ui_.mission_flag_get && mission_fails_ < 3) {
             int32_t on = 0;
@@ -290,6 +305,15 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
     s = slow_;
     slow_.app_launch = false; // una sola vez
     if (s.ready && !s.blocked && need.ears) s.worn = read_worn(ped, s.character, now);
+    if (s.ready && s.in_vehicle && need.cabin && s.vehicle.valid()) { // ventanillas y puertas del coche en el que va, a 4 Hz
+        if (now >= next_cabin_ || !(cabin_of_ == s.vehicle)) {
+            next_cabin_ = now + 0.25;
+            cabin_of_ = s.vehicle;
+            cabin_ = read_cabin({s.vehicle.lo, s.vehicle.hi});
+            failed_ = whole_ = false; // al bajar se vuelve a mirar entero
+        }
+        s.cabin = cabin_;
+    }
     if (!s.ready || s.in_vehicle || !need.source || !source.valid()) return s;
 
     // Fuera del coche: posición y cámara en cada fotograma, carrocería a 8 Hz.
@@ -299,7 +323,8 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
     const auto cp = call<vise::Vec3>(n::CAMERA::GET_FINAL_RENDERED_CAM_COORD);
     const auto cr = call<vise::Vec3>(n::CAMERA::GET_FINAL_RENDERED_CAM_ROT, int32_t{2});
     if (failed_) return s;
-    if (now >= next_cabin_ || !(cabin_of_ == source)) {
+    if (now >= next_cabin_ || !whole_ || !(cabin_of_ == source)) {
+        whole_ = true;
         next_cabin_ = now + 0.125;
         cabin_of_ = source;
         cabin_ = read_cabin(v);
@@ -309,6 +334,12 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
         const auto f = maybe<vise::Vec3>(5, vise::Vec3{}, n::ENTITY::GET_ENTITY_FORWARD_VECTOR, v);
         forward_ = {f.x, f.y, f.z};
     }
+    if (now >= next_walls_) { // 2 Hz
+        next_walls_ = now + 0.5;
+        const int32_t me = maybe<int32_t>(20, 0, n::INTERIOR::GET_INTERIOR_FROM_ENTITY, ped);
+        walls_ = me && maybe<bool>(21, false, n::INTERIOR::IS_VALID_INTERIOR, me) && maybe<int32_t>(20, me, n::INTERIOR::GET_INTERIOR_FROM_ENTITY, v) != me;
+    }
+    s.walls = walls_;
     s.source_forward = forward_;
     s.cabin = cabin_;
     s.source_ok = source_alive_;
@@ -335,7 +366,8 @@ bool ViseAdapter::notice(std::string_view title, std::string_view body) {
     return false;
 }
 
-void ViseAdapter::hold_menu_controls() {
+void ViseAdapter::hold_menu_controls(bool all) {
+    if (all) for (uint32_t c : kTyping) call<void>(n::PAD::DISABLE_CONTROL_ACTION, int32_t{0}, c, true);
     for (int32_t group : {0, 2})
         for (uint32_t c : kHeld) call<void>(n::PAD::DISABLE_CONTROL_ACTION, group, c, true);
 }

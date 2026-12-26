@@ -10,7 +10,7 @@
 
 namespace va {
 
-enum class MediaCommand { Play, Pause, Next, Prev };
+enum class MediaCommand { Play, Pause, Next, Prev, Shuffle, Repeat, Seek };
 
 // Lo que el juego quiere ahora mismo. Se publica en cada fotograma y sustituye a lo anterior:
 // no hay una cola de órdenes que pueda ejecutarse tarde.
@@ -24,6 +24,10 @@ struct MediaStatus {
     bool available = false; // hay una sesión de Spotify
     bool running = false;   // la aplicación está abierta, aunque aún no tenga sesión
     bool can_next = true, can_prev = true; // Spotify lo permite ahora (anuncios, cuenta gratuita...)
+    // Lo que la aplicación deja cambiar desde Windows; si no lo anuncia, no se ofrece.
+    bool can_shuffle = false, can_repeat = false, can_seek = false;
+    bool shuffle = false;
+    Repeat repeat = Repeat::Off;
     bool settled = true;    // false: cambiando de canción; playing aún no es de fiar
     bool playing = false;
     bool user_paused = false; // la pausó el usuario, desde el menú o desde Spotify
@@ -47,6 +51,8 @@ public:
     virtual void user_play(bool on) = 0;                // decisión del usuario en el menú
     virtual void skip(bool forward) = 0;
     virtual void want_cover(bool) {}
+    virtual void ask(MediaCommand, double) {}  // Shuffle (0 o 1), Repeat (Repeat) y Seek (segundos)
+    virtual void hold_when_idle(bool) {}       // pausar si el juego deja de llamar; de fábrica, sí
 };
 
 // Decide qué orden enviar comparando el objetivo con lo observado. Sin hilos ni reloj propios.
@@ -83,7 +89,7 @@ class MediaBackend {
 public:
     virtual ~MediaBackend() = default;
     virtual MediaStatus read() = 0;
-    virtual bool command(MediaCommand c) = 0; // false: la aplicación la rechazó
+    virtual bool command(MediaCommand c, double value = 0) = 0; // false: la aplicación la rechazó
     virtual Cover cover() { return nullptr; } // de la canción que devolvió la última lectura
 };
 
@@ -98,6 +104,8 @@ public:
     void user_play(bool on) override;
     void skip(bool forward) override;
     void want_cover(bool on) override;
+    void ask(MediaCommand c, double value) override;
+    void hold_when_idle(bool on) override;
 
 private:
     void run();
@@ -108,7 +116,8 @@ private:
     std::condition_variable cv_;
     MediaStatus st_;
     MediaGoal goal_ = MediaGoal::Off;
-    bool watch_ = false, wake_ = false, user_on_ = true, want_cover_ = false;
+    bool watch_ = false, wake_ = false, user_on_ = true, want_cover_ = false, idle_hold_ = true;
+    double asked_[3] = {-1, -1, -1}; // Shuffle, Repeat y Seek pendientes; -1 nada
     double beat_ = 0;
     uint32_t user_seq_ = 0, user_done_ = 0;
     int skips_ = 0;

@@ -24,13 +24,16 @@ struct AcousticTarget {
     float pan = 0;       // -1 izquierda .. 1 derecha
     float width = 1;     // 1 estéreo original, 0 mono
     float smooth = 0.06f; // constante de tiempo en segundos
+    float bass = 1;       // graves por debajo de unos 150 Hz: 1 como en el disco, 0 sin ellos
 };
 
 // 0 cabina estanca, 1 completamente abierta. toward: del coche al oyente, en ejes del coche
 // (x derecha, y delante); {0,0} si no se conoce. Una puerta abierta se oye más desde su lado.
 float cabin_openness(const Cabin& c, float toward_x = 0, float toward_y = 0);
-AcousticTarget interior(const Config& cfg);
-// forward: dirección del morro; {0,0,0} si no se conoce.
-AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward = {});
+// Dentro del coche. Cerrado suena como en el disco; lo que se abre deja escapar graves y algo de volumen.
+AcousticTarget interior(const Config& cfg, const Cabin& cabin = {});
+inline AcousticTarget headphones() { return {1, 20000, 0, 1, 0.06f, 1}; } // tal cual, sin posición
+// forward: dirección del morro; {0,0,0} si no se conoce. walls: hay un edificio de por medio.
+AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward = {}, bool walls = false);
 
 } // namespace va

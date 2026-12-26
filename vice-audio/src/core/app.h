@@ -2,14 +2,14 @@
 #include "audio/engine.h"
 #include "core/context.h"
 #include "core/radio_guard.h"
-#include "core/view.h"
+#include "core/music_app.h"
 #include "game/adapter.h"
 #include "media/media_control.h"
 
 namespace va {
 
 // Lógica completa del mod, sin dependencias de Windows ni de ningún SDK.
-class App {
+class App final : public MusicHost {
 public:
     struct Options {
         bool open_device = true;
@@ -30,39 +30,45 @@ public:
     void idle_tick(double now) noexcept;
     // Trabajo de disco en el hilo de guardado.
     void background(std::function<void()> f);
-    ~App();
+    ~App() override;
 
     void tick(double now, const Input& in); // hilo de script
     void shutdown();                        // idempotente: guarda y para los hilos
 
     View view() const;                      // cualquier hilo
-    const Config& config() const { return cfg_; }
+    const Config& config() const override { return cfg_; }
     Config& config_for_tests() { return cfg_; }
-    bool menu_open() const { return menu_ || music_; } // la interfaz retiene los controles
+    bool menu_open() const { return panel_; } // la interfaz retiene los controles
+    bool typing() const { return panel_ && music_.wants_text(); } // las letras del teclado son texto
+    MusicApp& music_for_tests() { return music_; }
     Context context() const; // cualquier hilo
-    bool wants_overlay() const { return window() && (menu_ || music_ || now_ < toast_until_); } // hilo de script
-    Engine& engine() { return engine_; }
+    bool wants_overlay() const { return window() && (panel_ || now_ < toast_until_); } // hilo de script
+    Engine& engine() override { return engine_; }
 
 private:
     void set_active(bool on, bool restore_game_radio = true);
     void rearm() { entered_at_ = now_; last_off_ = -100; } // ventana en la que se silencia la radio original
-    void announce(std::string text);
     void flush_announce(const GameState& s);
     void step_radio(const GameState& s);
     void remember(const GameState& s);
     void publish_owed();
-    void toggle_play();
-    void skip(bool forward);
-    enum class Id { Station, Track, Volume, SourceRow, Shuffle, Close, Ears, Swim, PhoneIcon, NewList, List, Exit, Spatial, Missions, Wheel, AutoHide, Rescan };
-    struct Item { Id id; std::string arg; };
-    void activate(const Item& it, int dir); // dir 0 = aceptar
-    void navigate(Nav n);
-    void navigate_music(Nav n);
-    void open_music(bool on);
-    std::string source_state() const;
-    void build_items();
-    MenuRow row(const Item& it) const;
-    std::string help(const Item& it) const;
+    // MusicHost
+    const EngineStatus& local() const override { return es_; }
+    const MediaStatus& remote() const override { return ms_; }
+    bool sounding() const override;
+    void toggle_play() override;
+    void skip(bool forward) override;
+    void seek(double seconds) override;
+    void play(std::string key, std::filesystem::path song, bool shuffle) override;
+    void list_renamed(const std::string& from, const std::string& to) override;
+    void change(Setting s, int dir) override;
+    Row row(Setting s) const override;
+    std::string help(Setting s) const override;
+    std::string status_line() const override;
+
+    void open_panel(bool on, bool docked = false);
+    bool matters(Moment m) const; // con los ajustes y la fuente actuales
+    void apply_idle_rule();
     void say(std::string text) { hint_ = std::move(text); hint_until_ = now_ + 4; }
     bool update_yield(const GameState& s, double now);
     void arbitrate_radio(const GameState& s, double now);
@@ -90,7 +96,11 @@ private:
     RadioGuard radio_, foot_radio_; // la del coche y la de los auriculares
     EarsTracker ears_;
     ContextMachine ctx_;
-    Route route_ = Route::Silent;
+    MomentTracker moments_;
+    Mix mix_;
+    Route steady_ = Route::Silent; // antes de la carga o la cinemática en curso
+    Cabin ride_;                   // carrocería del coche en el que va
+    double level_at_ = -100;
     std::atomic<Context> shown_ctx_{Context::Loading};
     std::atomic<int64_t> beat_{0};
     bool here_car_ = false, was_ears_ = false;
@@ -114,23 +124,17 @@ private:
     bool suspect_ = false;
     bool parked_ = false;        // encendida en los ajustes, pero apagada por conflicto o modo seguro
     bool source_parked_ = false; // Spotify elegido en los ajustes, pero no disponible en esta sesión
-    std::string announce_;
-    double announced_at_ = -100;
-    std::string toast_text_;
+    Notices notices_;
     uint32_t noted_ = 0, refused_ = 0;
     MediaGoal goal_ = MediaGoal::Off;
     uint32_t noticed_serial_ = 0;
     std::string noticed_title_;
     double toast_until_ = -1, hint_until_ = -1;
     std::string hint_;
-    bool menu_ = false;
-    int tab_ = 0, selected_ = 0;
-    bool music_ = false; // Vice Music sobre el móvil
-    int music_row_ = 0;
+    MusicApp music_{*this};
+    bool panel_ = false, docked_ = false; // docked_: sobre el móvil del personaje
     float phone_rect_[4] = {};
-    double last_input_ = 0;
-    std::vector<Item> items_;
-    ListInfos lists_;
+    double last_input_ = 0, next_view_ = 0;
 
     bool dirty_ = false;
     double dirty_at_ = 0;

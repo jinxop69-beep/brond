@@ -124,7 +124,7 @@ void VISE_CALL on_tick(void* user, double dt) {
         }
         check_conflicts(m);
         m.app->set_window(m.overlay && !m.overlay->failed());
-        m.app->tick(m.now, m.input->poll(m.now, m.app->menu_open()));
+        m.app->tick(m.now, m.input->poll(m.now, m.app->menu_open(), m.app->typing()));
         if (m.overlay && m.app->wants_overlay()) m.overlay->wake();
         m.breaker.ok();
     } catch (const std::exception& e) {

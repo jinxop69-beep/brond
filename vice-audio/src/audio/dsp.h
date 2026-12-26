@@ -48,14 +48,16 @@ public:
         pan_.store(safe(t.pan, -1, 1, 0), std::memory_order_relaxed);
         smooth_.store(safe(t.smooth, 0.02f, 1, 0.06f), std::memory_order_relaxed);
         width_.store(clamp01(t.width), std::memory_order_relaxed);
+        bass_.store(clamp01(t.bass), std::memory_order_relaxed);
     }
     void process(float* io, size_t frames, float master);
     float current_gain() const { return level_.load(std::memory_order_relaxed); }
 
 private:
-    std::atomic<float> gain_{0}, cutoff_{20000}, pan_{0}, width_{1}, smooth_{0.06f}, level_{0};
+    std::atomic<float> gain_{0}, cutoff_{20000}, pan_{0}, width_{1}, smooth_{0.06f}, bass_{1}, level_{0};
     // Solo hilo de audio:
     float g_ = 0, log_fc_ = 9.9034876f, pan_now_ = 0, width_now_ = 1, last_l_ = 0, last_r_ = 0;
+    float bass_now_ = 1, low_[2] = {0, 0};
     float ic1_[2] = {0, 0}, ic2_[2] = {0, 0};
 };
 

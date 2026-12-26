@@ -45,6 +45,9 @@ std::string key_name(int vk) {
     return "none";
 }
 
+static constexpr const char* kMomentKeys[kMoments] = {"swimming", "conversations", "calls", "cutscenes", "combat", "menus", "loading", "character_switch"};
+static constexpr const char* kRuleNames[] = {"keep", "duck", "mute"};
+
 void Config::clamp() {
     const Config d;
     auto fix = [](float& v, float lo, float hi, float def) { v = std::isfinite(v) ? std::clamp(v, lo, hi) : def; };
@@ -58,11 +61,12 @@ void Config::clamp() {
     fix(open_gain, 0, 1, d.open_gain);
     fix(closed_cutoff_hz, 100, 20000, d.closed_cutoff_hz);
     fix(open_cutoff_hz, 100, 20000, d.open_cutoff_hz);
+    fix(duck_level, 0.05f, 0.9f, d.duck_level);
     fix(ui_scale, 0.6f, 2.0f, d.ui_scale);
     fix(ui_opacity, 0.3f, 1.0f, d.ui_opacity);
     fix(ui_auto_hide, 0, 120, d.ui_auto_hide);
     if (ui_auto_hide > 0) ui_auto_hide = std::max(ui_auto_hide, 3.0f);
-    playlist = sanitize_utf8(playlist, 200);
+    playlist = sanitize_utf8(playlist, 400);
     if (music_dir.size() >= 2 && music_dir.front() == '"' && music_dir.back() == '"') music_dir = music_dir.substr(1, music_dir.size() - 2);
 }
 
@@ -96,14 +100,20 @@ Config Config::parse(std::string_view ini) {
         else if (key == "radio.source") c.source = lv == "spotify" ? Source::Spotify : Source::Local;
         else if (key == "radio.volume") f(c.volume);
         else if (key == "radio.shuffle") b(c.shuffle);
+        else if (key == "radio.repeat") c.repeat = lv == "one" ? Repeat::One : lv == "off" ? Repeat::Off : Repeat::List;
         else if (key == "radio.crossfade_ms") { float v = float(c.crossfade_ms); f(v); c.crossfade_ms = std::isfinite(v) ? int(std::clamp(v, 0.f, 8000.f)) : 0; }
         else if (key == "radio.music_dir") c.music_dir = val;
         else if (key == "radio.on_exit") c.exit_mode = lv == "pause" ? ExitMode::Pause : lv == "follow" ? ExitMode::Follow : ExitMode::World;
         else if (key == "radio.spotify") b(c.spotify_enabled);
         else if (key == "radio.playlist") c.playlist = val;
-        else if (key == "radio.missions") c.missions = lv == "always" ? MissionMode::Always : lv == "never" ? MissionMode::Never : MissionMode::Auto;
+        else if (key == "radio.missions") c.missions = lv == "always" ? MissionMode::Always : lv == "never" ? MissionMode::Never : lv == "duck" ? MissionMode::Duck : MissionMode::Auto;
         else if (key == "radio.headphones") c.ears = lv == "on" ? EarsMode::On : lv == "off" ? EarsMode::Off : EarsMode::Auto;
-        else if (key == "radio.swim_pause") b(c.swim_pause);
+        else if (key == "radio.swim_pause") { bool mute = true; b(mute); c.rule(Moment::Swim) = mute ? Rule::Mute : Rule::Keep; } // 0.3.0
+        else if (section == "situations") {
+            for (int i = 0; i < kMoments; ++i) if (key.compare(11, std::string::npos, kMomentKeys[i]) == 0)
+                for (int r = 0; r < 3; ++r) if (lv == kRuleNames[r]) c.rules[size_t(i)] = Rule(r);
+            if (key == "situations.duck_level") f(c.duck_level);
+        }
         else if (key == "radio.wheel_carrier") {
             uint32_t v = 0;
             if (lv.size() > 2 && lv[0] == '0' && lv[1] == 'x') std::from_chars(lv.data() + 2, lv.data() + lv.size(), v, 16);
@@ -118,6 +128,7 @@ Config Config::parse(std::string_view ini) {
         else if (key == "spatial.open_gain") f(c.open_gain);
         else if (key == "spatial.closed_cutoff_hz") f(c.closed_cutoff_hz);
         else if (key == "spatial.open_cutoff_hz") f(c.open_cutoff_hz);
+        else if (key == "spatial.cabin_sound") b(c.cabin_sound);
         else if (key == "ui.window") b(c.ui_window);
         else if (key == "ui.native_notices") b(c.native_notices);
         else if (key == "ui.scale") f(c.ui_scale);
@@ -131,6 +142,7 @@ Config Config::parse(std::string_view ini) {
         else if (key == "input.prev") k(c.key_prev);
         else if (key == "input.headphones") k(c.key_ears);
         else if (key == "input.gamepad") b(c.pad_enabled);
+        else if (key == "input.gamepad_shortcuts") b(c.pad_shortcuts);
     }
     c.clamp();
     return c;
@@ -145,29 +157,33 @@ std::string Config::serialize() const {
     o << "; Vice Audio. El menu del juego reescribe este archivo.\n[radio]\n"
       << "station_name = " << station_name << "\nactive = " << b(active)
       << "\n; local | spotify\nsource = " << (source == Source::Spotify ? "spotify" : "local") << "\nvolume = " << volume
-      << "\nshuffle = " << b(shuffle) << "\ncrossfade_ms = " << crossfade_ms
+      << "\nshuffle = " << b(shuffle) << "\n; list | one | off\nrepeat = " << (repeat == Repeat::One ? "one" : repeat == Repeat::Off ? "off" : "list") << "\ncrossfade_ms = " << crossfade_ms
       << "\n; vacio = carpeta music junto a este archivo\nmusic_dir = " << music_dir
       << "\n; world: sigue sonando en el coche | pause | follow: te acompana\non_exit = "
       << (exit_mode == ExitMode::Pause ? "pause" : exit_mode == ExitMode::Follow ? "follow" : "world")
       << "\nspotify = " << b(spotify_enabled)
       << "\n; lista elegida; vacio = toda la musica\nplaylist = " << playlist
-      << "\n; auto: calla en cinematicas y cuando el guion controla la radio | always: toda la mision | never\nmissions = "
-      << (missions == MissionMode::Always ? "always" : missions == MissionMode::Never ? "never" : "auto")
+      << "\n; auto: calla en cinematicas y cuando el guion controla la radio | always: toda la mision | duck: la baja | never\nmissions = "
+      << (missions == MissionMode::Always ? "always" : missions == MissionMode::Never ? "never" : missions == MissionMode::Duck ? "duck" : "auto")
       << "\n; auriculares del personaje. auto: los detecta | on: puestos | off: quitados\nheadphones = "
       << (ears == EarsMode::On ? "on" : ears == EarsMode::Off ? "off" : "auto")
-      << "\n; con auriculares, callar al nadar\nswim_pause = " << b(swim_pause)
       << "\n; emisora original que enciende Vice Audio al sintonizarla (se elige en el menu). No la modifica\nwheel_carrier = " << carrier
       << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
+      << "\n\n[situations]\n; keep: sigue | duck: la baja (solo musica local) | mute: calla\n";
+    for (int i = 0; i < kMoments; ++i) o << kMomentKeys[i] << " = " << kRuleNames[int(rules[size_t(i)])] << "\n";
+    o << "; volumen mientras la baja, de 0.05 a 0.9\nduck_level = " << duck_level
       << "\n\n[spatial]\nenabled = " << b(spatial) << "\ndoors_windows = " << b(use_doors_windows)
       << "\nmin_distance = " << min_distance << "\nmax_distance = " << max_distance << "\nclosed_gain = " << closed_gain
       << "\nopen_gain = " << open_gain << "\nclosed_cutoff_hz = " << closed_cutoff_hz << "\nopen_cutoff_hz = " << open_cutoff_hz
+      << "\n; dentro del coche, lo que esta abierto quita graves\ncabin_sound = " << b(cabin_sound)
       << "\n\n[ui]\n; ventana externa: no intercepta DirectX\nwindow = " << b(ui_window) << "\nnative_notices = " << b(native_notices)
       << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
       << "\n; EXPERIMENTAL: icono de Vice Music en el movil del personaje\nphone_app = " << b(phone_app)
       << "\n; segundos sin uso antes de cerrar el menu; 0 = nunca\nauto_hide = " << ui_auto_hide
       << "\n\n[input]\n; F1..F24, A..Z, 0..9, PageUp, PageDown, Home, End, Insert, Delete, MediaNext, MediaPrev, MediaPlay, none\nmenu = "
       << key_name(key_menu) << "\ntoggle = " << key_name(key_toggle) << "\nnext = " << key_name(key_next)
-      << "\nprev = " << key_name(key_prev) << "\n; poner o quitar los auriculares a mano\nheadphones = " << key_name(key_ears) << "\n; LB + cruceta abajo abre el menu\ngamepad = " << b(pad_enabled) << "\n";
+      << "\nprev = " << key_name(key_prev) << "\n; poner o quitar los auriculares a mano\nheadphones = " << key_name(key_ears) << "\n; LB + cruceta abajo abre el menu\ngamepad = " << b(pad_enabled)
+      << "\n; LB + derecha/izquierda: cancion; LB + arriba: encender y apagar\ngamepad_shortcuts = " << b(pad_shortcuts) << "\n";
     return o.str();
 }
 

@@ -5,35 +5,76 @@
 namespace va {
 
 // ¿Lleva auriculares el personaje?
-// Automático: manda el vestuario del juego; si no se puede leer, o no conoce el modelo, sirve de indicio que la
-// radio del juego suene a pie, porque solo suena por unos auriculares. Manual: manda el jugador.
+// Automático: manda siempre el vestuario del juego. Solo si no se puede leer sirve de indicio que la radio del
+// juego suene a pie, porque solo suena por unos auriculares. Manual: manda el jugador.
+// Lo confirmado se recuerda por separado para Jason y Lucía; los indicios se olvidan al cambiar de personaje.
 class EarsTracker {
 public:
+    static constexpr double kForget = 180; // sin noticias del vestuario durante este tiempo, no se da nada por puesto
+
     bool step(const GameState& s, EarsMode mode, bool activity, double now) {
-        if (s.character && s.character != who_) { // otra persona, otros oídos
-            if (who_) { worn_ = hint_ = false; off_since_ = hint_since_ = -1; }
+        if (s.character && s.character != who_) {
+            Person& next = person(s.character);
+            if (!who_) next = p_[0]; // hasta ahora no se sabía quién era: es la misma persona
+            next.who = s.character;
+            next.hint = false;
+            next.off_since = next.hint_since = next.unknown_since = -1;
             who_ = s.character;
         }
-        if (s.in_vehicle) { hint_ = false; hint_since_ = -1; }
-        else if (!hint_) { // al bajar, la radio del coche puede tardar un instante en apagarse
-            if (!s.game_radio_on) hint_since_ = -1;
-            else if (hint_since_ < 0) hint_since_ = now;
-            else if (now - hint_since_ >= 1) hint_ = true;
+        Person& p = person(who_);
+        if (s.worn >= 0) { // dato confirmado: ningún indicio lo discute
+            p.hint = false;
+            p.hint_since = p.unknown_since = -1;
+            if (s.worn) { p.worn = true; p.off_since = -1; }
+            else if (p.worn) { // cambiarse de ropa o empezar un ejercicio los quita un momento
+                if (p.off_since < 0) p.off_since = now;
+                if (now - p.off_since >= (activity ? 4 : 1.5)) { p.worn = false; p.off_since = -1; }
+            }
+        } else {
+            p.off_since = -1;
+            if (p.unknown_since < 0) p.unknown_since = now;
+            if (p.worn && now - p.unknown_since >= kForget) p.worn = false;
+            if (s.in_vehicle) { p.hint = false; p.hint_since = -1; }
+            else if (!p.hint) { // al bajar, la radio del coche puede tardar un instante en apagarse
+                if (!s.game_radio_on) p.hint_since = -1;
+                else if (p.hint_since < 0) p.hint_since = now;
+                else if (now - p.hint_since >= 1) p.hint = true;
+            }
         }
-        if (s.worn == 1) { worn_ = true; off_since_ = -1; }
-        else if (s.worn == 0 && worn_) { // cambiarse de ropa o empezar un ejercicio los quita un momento
-            if (off_since_ < 0) off_since_ = now;
-            if (now - off_since_ >= (activity ? 4 : 1.5)) { worn_ = hint_ = false; hint_since_ = off_since_ = -1; }
-        }
-        return on_ = mode == EarsMode::Auto ? worn_ || hint_ : mode == EarsMode::On;
+        guessed_ = !p.worn && p.hint;
+        return on_ = mode == EarsMode::Auto ? p.worn || p.hint : mode == EarsMode::On;
     }
     bool on() const { return on_; }
-    bool guessed() const { return !worn_ && hint_; } // no se sabrá cuándo se los quita
+    bool guessed() const { return guessed_; } // no se sabrá cuándo se los quita
 
 private:
+    struct Person {
+        uint32_t who = 0;
+        bool worn = false, hint = false;
+        double off_since = -1, hint_since = -1, unknown_since = -1;
+    };
+    Person& person(uint32_t who) { // 0: aún sin identificar
+        if (!who) return p_[0];
+        for (int i : {1, 2}) if (p_[i].who == who || !p_[i].who) { p_[i].who = who; return p_[i]; }
+        p_[2] = {};
+        p_[2].who = who;
+        return p_[2];
+    }
+    Person p_[3];
     uint32_t who_ = 0;
-    bool worn_ = false, hint_ = false, on_ = false;
-    double off_since_ = -1, hint_since_ = -1;
+    bool on_ = false, guessed_ = false;
+};
+
+// Cambia solo si lo nuevo se mantiene.
+struct Latch {
+    bool on = false;
+    double since = -1;
+    bool step(bool v, double now, double in, double out) {
+        if (v == on) since = -1;
+        else if (since < 0) since = now;
+        if (v != on && now - since >= (v ? in : out)) { on = v; since = -1; }
+        return on;
+    }
 };
 
 // Situación del personaje. Paused no llega por aquí: en pausa el juego no llama al mod, y son los hilos de audio
@@ -60,33 +101,82 @@ public:
         return ctx_ = act ? Context::Activity : Context::Ears;
     }
     bool activity() const { return activity_.on; }
+    bool swimming() const { return swim_.on; }
     Context now() const { return ctx_; }
 
 private:
-    struct Latch { // cambia solo si lo nuevo se mantiene
-        bool on = false;
-        double since = -1;
-        bool step(bool v, double now, double in, double out) {
-            if (v == on) since = -1;
-            else if (since < 0) since = now;
-            else if (now - since >= (v ? in : out)) { on = v; since = -1; }
-            return on;
-        }
-    } swim_, activity_;
+    Latch swim_, activity_;
     Block why_ = Block::Loading;
     Context ctx_ = Context::Loading;
 };
 
-inline Route route_of(Context c, const Config& cfg, bool ears) {
-    switch (c) {
-    case Context::Vehicle: return Route::Cabin;
-    case Context::Ears: case Context::Activity: return Route::Ears;
-    case Context::Swimming:
-        if (ears) return cfg.swim_pause ? Route::Silent : Route::Ears;
-        [[fallthrough]];
-    case Context::OnFoot: return cfg.exit_mode == ExitMode::Follow ? Route::Ears : cfg.exit_mode == ExitMode::World ? Route::World : Route::Silent;
-    default: return Route::Silent;
+// Lo que ocurre a la vez que lo anterior: se puede estar en el coche, en combate y hablando.
+class MomentTracker {
+public:
+    void step(const GameState& s, bool swimming, double now) {
+        // Nadie ha comprobado estas consultas dentro del juego: una que se quede en "sí" deja de contar.
+        talk_.step(watch(s.talking, talk_since_, 240, now), now, 0.1, 1.2);
+        call_.step(watch(s.calling, call_since_, 600, now), now, 0.1, 1);
+        combat_.step(s.combat, now, 0.3, 4);
+        swim_ = swimming;
+        mission_ = s.mission == 1;
     }
+    bool on(Moment m) const {
+        switch (m) {
+        case Moment::Swim: return swim_;
+        case Moment::Talk: return talk_.on;
+        case Moment::Call: return call_.on;
+        case Moment::Combat: return combat_.on;
+        default: return false; // carga, cinemática y cambio son la situación principal; el menú se nota por la falta de latido
+        }
+    }
+    bool mission() const { return mission_; }
+
+private:
+    static bool watch(bool v, double& since, double limit, double now) {
+        if (!v) { since = -1; return false; }
+        if (since < 0) since = now;
+        return now - since < limit;
+    }
+    Latch talk_, call_, combat_;
+    double talk_since_ = -1, call_since_ = -1;
+    bool swim_ = false, mission_ = false;
+};
+
+struct Mix {
+    Route route = Route::Silent;
+    float level = 1; // atenuación por conversaciones y demás
+    bool operator==(const Mix&) const = default;
+};
+
+// last: por dónde se oía antes de la interrupción.
+inline Mix mix_of(Context c, const Config& cfg, bool ears, const MomentTracker& m, Route last) {
+    Mix x;
+    const auto apply = [&](Rule r) {
+        if (r == Rule::Mute) x.route = Route::Silent;
+        else if (r == Rule::Duck) x.level = std::min(x.level, cfg.duck_level);
+    };
+    const auto through = [&](Moment k) { // el coche no se puede situar durante una interrupción: solo cabina y auriculares
+        x.route = last == Route::World ? Route::Silent : last;
+        apply(cfg.rule(k));
+    };
+    switch (c) {
+    case Context::Vehicle: x.route = Route::Cabin; break;
+    case Context::Ears: case Context::Activity: x.route = Route::Ears; break;
+    case Context::Swimming: case Context::OnFoot:
+        if (ears) x.route = Route::Ears;
+        else x.route = cfg.exit_mode == ExitMode::Follow ? Route::Ears : cfg.exit_mode == ExitMode::World ? Route::World : Route::Silent;
+        break;
+    case Context::Loading: through(Moment::Loading); break;
+    case Context::Switching: through(Moment::Switch); break;
+    case Context::Cutscene: through(Moment::Cutscene); break;
+    case Context::Mission: case Context::Paused: break;
+    }
+    for (Moment k : {Moment::Talk, Moment::Call, Moment::Combat})
+        if (m.on(k)) apply(cfg.rule(k));
+    if (m.on(Moment::Swim) && ears && x.route == Route::Ears) apply(cfg.rule(Moment::Swim));
+    if (m.mission() && cfg.missions == MissionMode::Duck) apply(Rule::Duck);
+    return x;
 }
 
 inline const char* context_name(Context c) {

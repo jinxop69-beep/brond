@@ -17,8 +17,9 @@ constexpr double kPi = 3.14159265358979323846;
 static int failures = 0, checks = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("  FALLO %s:%d  %s\n", __FILE__, __LINE__, #x); } } while (0)
 
+static std::string g_part; // cada proceso, su carpeta
 static fs::path tmp_dir(const char* name) {
-    auto p = fs::temp_directory_path() / "vice-audio-tests" / name;
+    auto p = fs::temp_directory_path() / ("vice-audio-tests" + g_part) / name;
     fs::remove_all(p);
     fs::create_directories(p);
     return p;
@@ -71,12 +72,16 @@ struct FakeGame : GameAdapter {
     bool accept_notice = false, stubborn = false, last_need = false;
     std::string last_notice;
     Demand need;
-    bool icon = false, claimed = false;
+    bool icon = false, claimed = false, typing = false;
     GameState poll(double, const Handle&, const Demand& d) override {
         need = d; last_need = d.source;
         GameState o = s;
         if (!s.in_vehicle && !d.foot) { o.game_radio_on = false; o.station = 0; o.activity = false; } // lo que no se pide, no se sabe
         if (!d.ears) o.worn = -1;
+        if (!d.cabin && s.in_vehicle) o.cabin = {};
+        if (!d.talk) o.talking = false;
+        if (!d.call) o.calling = false;
+        if (!d.combat) o.combat = false;
         s.app_launch = false;
         return o;
     }
@@ -84,7 +89,7 @@ struct FakeGame : GameAdapter {
     void phone_claim(bool on) override { claimed = on; }
     void set_game_radio(bool on) override { ++radio_calls; if (!stubborn) s.game_radio_on = on; }
     bool notice(std::string_view, std::string_view b) override { ++notices; last_notice = b; return accept_notice; }
-    void hold_menu_controls() override { ++holds; }
+    void hold_menu_controls(bool all) override { ++holds; typing = all; }
 };
 
 // Reproductor simulado gobernado por el MediaPilot real; cada fotograma son 0,05 s.
@@ -104,6 +109,9 @@ struct FakeMedia : MediaControl {
         s.playing = o == MediaPilot::Order::Play;
     }
     void user_play(bool on) override { pilot.user_play(on, t); }
+    void ask(MediaCommand c, double v) override { log.push_back(c); asked = v; }
+    void hold_when_idle(bool on) override { idle_hold = on; }
+    double asked = -1; bool idle_hold = true;
     void skip(bool f) override { log.push_back(f ? MediaCommand::Next : MediaCommand::Prev); pilot.skipped(t); }
 };
 
@@ -165,19 +173,27 @@ static void test_tags() {
 }
 
 static void test_playlist() {
-    std::vector<Track> v;
-    for (int i = 0; i < 5; ++i) v.push_back({"t" + std::to_string(i), {}});
     Playlist p(1);
-    CHECK(!p.current() && !p.next() && !p.prev());
-    p.set_tracks(v);
-    CHECK(p.current()->path == "t0" && p.prev()->path == "t4" && p.next()->path == "t0");
+    CHECK(p.current() == kNone && !p.next() && p.upcoming(5, true).empty());
+    p.prev();
+    p.set({10, 11, 12, 13, 14});
+    CHECK(p.current() == 10 && (p.prev(), p.current()) == 14 && p.next() && p.current() == 10);
+    CHECK(p.upcoming(3, false) == std::vector<size_t>({11, 12, 13}) && p.upcoming(9, true).size() == 4);
     p.next();
     p.set_shuffle(true);
-    CHECK(p.current()->path == "t1");
-    std::string last;
-    for (int r = 0; r < 40; ++r) { std::string n = p.next()->path.string(); CHECK(n != last); last = n; }
+    CHECK(p.current() == 11);
+    size_t last = 11;
+    std::vector<int> times(5);
+    for (int i = 0; i < 40; ++i) { p.next(); CHECK(p.current() != last); last = p.current(); ++times[last - 10]; }
+    for (int n : times) CHECK(n >= 7 && n <= 9); // cada vuelta pasa una vez por todas
     p.set_shuffle(false);
-    CHECK(p.current()->path == last);
+    CHECK(p.current() == last && p.jump(12) && p.current() == 12 && !p.jump(99));
+    // Sin repetición, la última es la última.
+    CHECK(p.next(false) && p.next(false) && p.current() == 14 && !p.next(false) && p.current() == 14 && p.upcoming(5, false).empty());
+    // La lista cambia mientras suena: se sigue desde la misma canción, o por donde iba si la han quitado.
+    p.jump(12); p.set({9, 10, 12, 13}, 12); CHECK(p.current() == 12 && p.next() && p.current() == 13);
+    p.jump(12); p.set({9, 10, 13}, 12); CHECK(p.next() && p.current() == 13);
+    p.set({}, 13); CHECK(p.current() == kNone && !p.next());
 }
 
 static void test_acoustics() {
@@ -231,9 +247,9 @@ static void test_acoustics() {
 }
 
 static void test_filter() {
-    auto level = [](double hz, float fc) {
+    auto level = [](double hz, float fc, float bass = 1) {
         SpatialProcessor p;
-        p.set_target({1, fc, 0, 1});
+        p.set_target({1, fc, 0, 1, 0.06f, bass});
         std::vector<float> b(kRate * 2);
         for (uint32_t i = 0; i < kRate; ++i) b[i * 2] = b[i * 2 + 1] = float(0.5 * std::sin(2 * kPi * hz * i / kRate));
         p.process(b.data(), kRate, 1);
@@ -243,6 +259,7 @@ static void test_filter() {
     };
     CHECK(std::fabs(level(1000, 20000) - 1) < 0.01);
     CHECK(level(100, 480) > 0.95 && level(4800, 480) < 0.02);
+    CHECK(std::fabs(level(40, 20000) - 1) < 0.01 && level(40, 20000, 0.5f) < 0.6 && level(2000, 20000, 0.5f) > 0.97); // solo graves
 }
 
 static void test_engine() {
@@ -345,7 +362,7 @@ struct Rig {
         game.s.ready = true;
         open(media);
     }
-    App::Options opt{false, false, false, {}};
+    App::Options opt{false, false, 0, {}};
     void open(bool media = true) {
         app = std::make_unique<App>(dir, game, media ? std::make_unique<FakeMedia>(ms, log, media_on) : nullptr, opt);
         wait_for([&] { return app->engine().status().has_track; });
@@ -354,9 +371,32 @@ struct Rig {
         for (double t = 0; t < seconds; t += 0.05) { app->tick(now += 0.05, in); in = {}; }
     }
     void key(Nav n) { Input i; i.nav = n; run(0.05, i); }
-    void select(int row) { while (app->view().selected != row) key(Nav::Down); }
-    void select(const std::string& label) { for (int i = 0; i < 40 && app->view().rows[size_t(app->view().selected)].label != label; ++i) key(Nav::Down); }
+    Row row() { const View v = app->view(); const int i = v.selected - v.first; return i >= 0 && i < int(v.rows.size()) ? v.rows[size_t(i)] : Row{}; }
+    Row row(const std::string& label) { for (auto& x : app->view().rows) if (x.label == label) return x; return {}; }
+    bool select(const std::string& label) { // recorre la pantalla entera, también las filas dobles
+        for (int i = 0; i < 80; ++i) {
+            if (row().label == label) return true;
+            if (row().half) { key(Nav::Right); if (row().label == label) return true; key(Nav::Left); }
+            key(Nav::Down);
+        }
+        std::printf("  no está: %s\n", label.c_str());
+        ++failures;
+        return false;
+    }
+    void pick(const std::string& label) { if (select(label)) key(Nav::Accept); }
     void tab(int n) { while (app->view().tab != n) key(Nav::TabNext); }
+    void focus(Icon i) { // botón del reproductor
+        for (int f = 0; f < 4; ++f) key(Nav::Up);
+        for (int f = 0; f < 4; ++f, key(Nav::Down)) {
+            View v = app->view();
+            if (v.focus != 1 && v.focus != 2) continue;
+            for (int k = 0; k < 6; ++k) key(Nav::Left);
+            for (int k = 0; k < 6; ++k, key(Nav::Right)) { v = app->view(); const auto& b = v.focus == 2 ? v.actions : v.transport; if (b[size_t(v.column)].icon == i) return; }
+        }
+        std::printf("  no hay botón %d\n", int(i));
+        ++failures;
+    }
+    void press(Icon i) { focus(i); key(Nav::Accept); }
     void enter(uint64_t id) { game.s.in_vehicle = true; game.s.vehicle = {id, 1}; }
     void leave(float x = 0) { game.s.in_vehicle = false; game.s.source_ok = true; game.s.source_pos = {x, 0, 0}; }
     static Input toggle() { Input i; i.toggle = true; return i; }
@@ -447,24 +487,25 @@ static void test_app_menu() {
     r.enter(1);
     r.run(0.1, Rig::menu());
     auto v = r.app->view();
-    CHECK(v.menu && v.rows.size() == 6 && v.tabs.size() == 3 && r.game.holds > 0);
-    r.key(Nav::Accept);
+    CHECK(v.open && !v.docked && v.tabs.size() == 5 && v.heading == "Vice Music" && r.game.holds > 0 && !r.game.claimed);
+    r.pick("Emisora");
     CHECK(r.app->config().active);
-    r.select(2);
+    r.tab(4); r.select("Volumen");
     r.key(Nav::Left);
     CHECK(std::fabs(r.app->config().volume - 0.75f) < 1e-4f);
     for (int i = 0; i < 30; ++i) r.key(Nav::Right);
     CHECK(r.app->config().volume == 1);
+    r.tab(3);
+    CHECK(r.app->view().layout == View::Layout::Player && r.app->view().transport[size_t(r.app->view().column)].icon == Icon::Pause); // se abre sobre reproducir
     const auto serial = r.app->engine().status().serial;
-    r.select(1);
-    r.key(Nav::Right);
+    r.press(Icon::Next);
     CHECK(wait_for([&] { return r.app->engine().status().serial != serial; }));
-    r.key(Nav::Accept);
+    r.press(Icon::Pause);
     CHECK(!r.app->engine().playing());
     r.run(2);
     CHECK(wait_for([&] { Config c; Config::load(r.dir / "vice-audio.ini", c); return c.volume == 1 && c.active; }));
     r.key(Nav::Back);
-    CHECK(!r.app->view().menu);
+    CHECK(!r.app->view().open);
 }
 
 static void test_app_spotify() {
@@ -474,18 +515,28 @@ static void test_app_spotify() {
     r.run(0.1, Rig::toggle());
     CHECK(r.log.empty() && !r.media_on); // con música local Spotify ni se consulta
     r.run(0.1, Rig::menu());
-    r.select(3);
-    r.key(Nav::Accept);
+    r.pick("Fuente");
     r.run(0.2);
     CHECK(r.media_on && r.ms.playing && !r.app->engine().playing());
     CHECK(r.app->view().title == "Tema");
-    r.select(1);
-    r.key(Nav::Right);
+    r.tab(3);
+    { // solo los botones que Spotify acepta ahora
+        const View v = r.app->view();
+        CHECK(v.transport.size() == 3 && v.actions.empty() && !v.can_seek && v.volume < 0);
+    }
+    r.press(Icon::Next);
     CHECK(r.log.back() == MediaCommand::Next);
-    r.key(Nav::Accept); r.run(1);
+    r.press(Icon::Pause); r.run(1);
     CHECK(!r.ms.playing);
-    r.key(Nav::Accept); r.run(0.2);
+    r.press(Icon::Play); r.run(0.2);
     CHECK(r.ms.playing);
+    r.ms.can_shuffle = r.ms.can_repeat = r.ms.can_seek = true; r.run(0.2);
+    CHECK(r.app->view().transport.size() == 5 && r.app->view().can_seek);
+    r.press(Icon::Shuffle); CHECK(r.log.back() == MediaCommand::Shuffle);
+    r.press(Icon::Repeat); CHECK(r.log.back() == MediaCommand::Repeat);
+    for (int i = 0; i < 4; ++i) r.key(Nav::Up);
+    r.key(Nav::Right); CHECK(r.log.back() == MediaCommand::Seek);
+    r.ms.can_prev = false; r.run(0.2); CHECK(r.app->view().transport.size() == 4);
     const size_t n = r.log.size();
     r.ms.playing = false; // pausado desde Spotify: se respeta
     r.run(2);
@@ -501,8 +552,7 @@ static void test_app_spotify() {
     Rig q("app5", false);
     q.enter(1);
     q.run(0.1, Rig::menu());
-    q.select(3);
-    q.key(Nav::Accept);
+    q.pick("Fuente");
     CHECK(q.app->config().source == Source::Local);
 }
 
@@ -562,7 +612,7 @@ static void test_lists() {
     auto out = tmp_dir("lists-fuera");
     write_wav(d / "a.wav", 0.5, 220); write_wav(d / "Rock/b.wav", 0.5, 220); write_wav(d / "Rock/Vivo/c.wav", 0.5, 220);
     write_wav(out / path_from_utf8("ñ.wav"), 0.5, 220);
-    std::ofstream(d / "Mix.m3u8", std::ios::binary) << "\xEF\xBB\xBF#EXTM3U\r\n#EXTINF:1,x\r\nRock\\b.wav\r\nhttp://ejemplo/x.mp3\r\n\\\\servidor\\x\\y.mp3\r\n//servidor/x/z.mp3\r\nno-existe.mp3\r\nnota.txt\r\n"
+    std::ofstream(d / "Mix.m3u8", std::ios::binary) << "\xEF\xBB\xBF#EXTM3U\r\n# canción\tcon tabulador\r\n#EXTINF:1,x\r\nRock\\b.wav\r\nhttp://ejemplo/x.mp3\r\n\\\\servidor\\x\\y.mp3\r\n//servidor/x/z.mp3\r\nno-existe.mp3\r\nnota.txt\r\n"
         << path_to_utf8(out / path_from_utf8("ñ.wav")) << "\r\n";
     std::ofstream(d / "Vieja.m3u", std::ios::binary) << "a.wav\ncanci\xF3n.mp3";
     std::ofstream(d / "Rock.m3u8", std::ios::binary) << "a.wav\n";
@@ -580,7 +630,7 @@ static void test_lists() {
     CHECK(m3u_remove(d / "Mix.m3u8", d / "Rock/b.wav") && !m3u_remove(d / "Mix.m3u8", d / "Rock/b.wav"));
     std::ifstream in(d / "Mix.m3u8", std::ios::binary);
     const std::string s((std::istreambuf_iterator<char>(in)), {});
-    CHECK(s.find("http://ejemplo") != std::string::npos && s.find("servidor") != std::string::npos && s.find("b.wav") == std::string::npos && s.find("#EXTINF:1,x") == std::string::npos);
+    CHECK(s.find("http://ejemplo") != std::string::npos && s.find("servidor") != std::string::npos && s.find("b.wav") == std::string::npos && s.find("#EXTINF:1,x") == std::string::npos && s.find("# canción\tcon tabulador") != std::string::npos);
     // Una lista gigantesca no se trunca al editarla.
     { std::ofstream g(d / "Gorda.m3u8", std::ios::binary); g << std::string(5 << 20, '#'); }
     CHECK(!m3u_add(d / "Gorda.m3u8", lib.tracks[0]) && fs::file_size(d / "Gorda.m3u8") == (5u << 20));
@@ -590,22 +640,36 @@ static void test_lists() {
     e.set_library(d, "Rock");
     CHECK(wait_for([&] { return e.status().has_track; }));
     CHECK(e.status().list == "Rock" && e.status().count == 2);
-    e.create_list();
-    CHECK(wait_for([&] { return e.lists()->size() == 6; }));
-    CHECK(fs::exists(d / "Lista 1.m3u8") && e.lists()->back().has_current && e.lists()->back().count == 1);
+    auto items = [&](const char* n) { const auto l = e.library(); const auto* v = l->resolve(n); return v ? int(v->size()) : -1; };
+    auto said = [&](const char* t) { return wait_for([&] { return e.status().note.find(t) != std::string::npos; }); };
+    e.create_list({}, d / "a.wav");
+    CHECK(wait_for([&] { return items("Lista 1") == 1; }) && fs::exists(d / "Lista 1.m3u8"));
+    e.play("Lista 1");
+    CHECK(wait_for([&] { return e.status().list == "Lista 1" && e.status().track.title == "a"; }));
     const auto serial = e.status().serial;
-    e.select_list("Lista 1");
-    CHECK(wait_for([&] { return e.status().list == "Lista 1"; }) && e.status().serial == serial); // la canción sigue sonando
-    e.edit_list("Lista 1", true);
-    CHECK(wait_for([&] { return e.status().note == "Ya estaba en Lista 1"; }));
-    e.edit_list("Rock", true);
-    CHECK(wait_for([&] { return e.status().note.find(".m3u8") != std::string::npos; }));
-    e.select_list("Vieja");
-    CHECK(wait_for([&] { return e.status().track.title == "a"; }));
-    e.edit_list("Lista 1", true);
-    CHECK(wait_for([&] { return e.lists()->back().count == 2; }));
-    e.edit_list("Lista 1", false);
-    CHECK(wait_for([&] { return e.lists()->back().count == 1; }) && read_m3u(d / "Lista 1.m3u8", d).size() == 1);
+    e.edit_list("Lista 1", d / "a.wav", true); CHECK(said("Ya estaba en Lista 1"));
+    e.edit_list("Rock", d / "a.wav", true); CHECK(said(".m3u8"));
+    e.edit_list("Lista 1", d / "Rock/b.wav", true); e.edit_list("Lista 1", d / "Rock/Vivo/c.wav", true);
+    CHECK(wait_for([&] { return items("Lista 1") == 3; }));
+    e.move_in_list("Lista 1", d / "Rock/Vivo/c.wav", -1);
+    CHECK(wait_for([&] { auto v = read_m3u(d / "Lista 1.m3u8", d); return v.size() == 3 && v[1].filename() == "c.wav"; }));
+    e.move_in_list("Lista 1", d / "a.wav", -1); // ya es la primera
+    e.edit_list("Lista 1", d / "a.wav", false);
+    CHECK(wait_for([&] { return items("Lista 1") == 2; }) && e.status().serial == serial); // lo que suena no se corta
+    e.rename_list("Lista 1", "  Conducción: noche  ");
+    CHECK(wait_for([&] { return items("Conducción noche") == 2; }) && fs::exists(d / path_from_utf8("Conducción noche.m3u8")) && !fs::exists(d / "Lista 1.m3u8"));
+    CHECK(wait_for([&] { return e.status().list == "Conducción noche"; }) && e.status().serial == serial);
+    e.rename_list("Conducción noche", "Mix"); CHECK(said("Ya existe"));
+    e.rename_list("Conducción noche", "???"); CHECK(said("no vale"));
+    e.create_list("Mix"); CHECK(said("Ya existe Mix"));
+    e.delete_list("Vieja"); CHECK(said(".m3u8"));
+    e.delete_list("Conducción noche");
+    CHECK(wait_for([&] { return items("Conducción noche") == -1; }) && fs::exists(d / path_from_utf8("Conducción noche.m3u8.bak")));
+    CHECK(wait_for([&] { return e.status().list == "Toda la música"; }) && e.status().serial == serial);
+    // Favoritos: una lista más, que se crea la primera vez.
+    CHECK(!e.library()->favorites());
+    e.toggle_favorite(d / "a.wav"); CHECK(wait_for([&] { return items("Favoritos") == 1; }) && e.library()->favorite[e.library()->find(d / "a.wav")]);
+    e.toggle_favorite(d / "a.wav"); CHECK(wait_for([&] { return items("Favoritos") == 0; }) && fs::exists(d / "Favoritos.m3u8"));
     e.set_library(d, "ya no existe");
     CHECK(wait_for([&] { return e.status().list == "Toda la música" && !e.status().scanning; }));
 }
@@ -652,7 +716,7 @@ static void test_app_carrier() {
     tune(0xAA); r.run(5);
     CHECK(!r.app->config().active);
     r.run(0.1, Rig::menu());
-    r.tab(2); r.select("Emisora en la rueda"); r.key(Nav::Right);
+    r.tab(4); r.select("Emisora en la rueda"); r.key(Nav::Right);
     CHECK(r.app->config().wheel_carrier == 0xAA);
     r.key(Nav::Back);
     r.run(3);
@@ -710,10 +774,27 @@ static void test_app_missions() {
     CHECK(q.ms.playing);
     q.game.s.blocked = true; q.run(0.5); CHECK(q.ms.playing);
     q.run(1); CHECK(!q.ms.playing);
-    q.game.s.blocked = false; q.run(0.7); CHECK(q.ms.playing);
+    q.game.s.blocked = false; q.run(0.8); CHECK(q.ms.playing);
     q.ms.can_next = false; q.run(0.1); const size_t n = q.log.size();
     Input next; next.next = true; q.run(0.1, next);
     CHECK(q.log.size() == n);
+}
+
+static void fuzz_ui(Rig& r, uint32_t seed, int steps, bool phone) {
+    std::mt19937 rng(seed);
+    for (int i = 0; i < steps; ++i) {
+        if (phone) r.game.s.phone_open = rng() % 50;
+        if (!r.app->menu_open()) r.run(0.05, Rig::menu());
+        Input in;
+        in.nav = Nav(1 + rng() % 10);
+        if (rng() % 6 == 0) in.typed = "abz19 \b"[rng() % 7];
+        r.run(0.05, in);
+        const View v = r.app->view();
+        if (v.open && v.layout != View::Layout::Player && !v.rows.empty()) {
+            const int k = v.selected - v.first;
+            if (k < 0 || k >= int(v.rows.size()) || v.first + int(v.rows.size()) > v.total || v.rows[size_t(k)].title) { CHECK(!"fila fuera de sitio"); break; }
+        }
+    }
 }
 
 static void test_app_pages() {
@@ -722,16 +803,16 @@ static void test_app_pages() {
     r.app->shutdown(); r.open();
     r.enter(1); r.run(0.5, Rig::toggle());
     r.run(0.1, Rig::menu());
-    r.key(Nav::TabNext);
-    auto v = r.app->view();
-    CHECK(v.tab == 1 && v.rows.size() == 4 && v.rows[0].mark && v.rows[1].label == "Mia" && v.rows[1].arrows);
-    r.select(1); r.key(Nav::Accept);
+    r.tab(2); r.pick("Playlists");
+    CHECK(r.app->view().heading == "Playlists" && r.app->view().can_back && r.app->view().total == 2);
+    r.pick("Mia"); r.pick("Reproducir");
     CHECK(wait_for([&] { auto s = r.app->engine().status(); return s.list == "Mia" && s.track.title == "b"; }));
-    r.run(2); CHECK(r.app->view().rows[1].mark && r.app->config().playlist == "Mia");
+    r.run(0.2); CHECK(r.row("b").mark && r.app->config().playlist == "Mia");
+    r.key(Nav::Back); CHECK(r.app->view().heading == "Playlists" && r.row().label == "Mia" && r.row().mark); // recuerda dónde estaba
     r.app->config_for_tests().ui_auto_hide = 6;
-    r.key(Nav::Down); r.run(5); CHECK(r.app->view().menu);
-    r.key(Nav::Up); r.run(5); CHECK(r.app->view().menu); // cada pulsación renueva el plazo
-    r.run(2); CHECK(!r.app->view().menu);
+    r.key(Nav::Down); r.run(5); CHECK(r.app->view().open);
+    r.key(Nav::Up); r.run(5); CHECK(r.app->view().open); // cada pulsación renueva el plazo
+    r.run(2); CHECK(!r.app->view().open);
     r.app->shutdown(); r.open();
     CHECK(r.app->engine().status().list == "Mia");
     r.app->config_for_tests().ui_window = false; r.game.holds = 0;
@@ -739,8 +820,7 @@ static void test_app_pages() {
     CHECK(!r.app->menu_open() && r.game.holds == 0); // sin ventana no se retienen los controles
     // Todas las filas de todas las páginas responden a todo sin romperse.
     r.app->config_for_tests().ui_window = true; r.app->config_for_tests().ui_auto_hide = 0;
-    std::mt19937 rng(5);
-    for (int i = 0; i < 3000; ++i) { if (!r.app->menu_open()) r.run(0.05, Rig::menu()); r.key(Nav(1 + rng() % 8)); }
+    fuzz_ui(r, 5, 4000, false);
     r.app->shutdown();
     CHECK(Config::load(r.dir / "vice-audio.ini", r.app->config_for_tests()));
 }
@@ -849,6 +929,8 @@ struct Player {
     std::mutex m;
     bool open = true, playing = false, broken = false;
     int reads = 0, made = 0, dead = 0, delay_ms = 0;
+    double value = -1;
+    bool extras = false;
     std::atomic<bool> hang{false};
     std::vector<MediaCommand> log;
     template <class F> auto with(F f) { std::lock_guard l(m); return f(*this); }
@@ -866,14 +948,16 @@ struct PlayerBackend : MediaBackend {
         MediaStatus r;
         r.available = r.running = p->open;
         r.playing = p->open && p->playing;
+        r.can_shuffle = r.can_repeat = r.can_seek = p->extras;
         return r;
     }
-    bool command(MediaCommand c) override {
+    bool command(MediaCommand c, double v) override {
         int d; { std::lock_guard l(p->m); d = p->delay_ms; }
         std::this_thread::sleep_for(std::chrono::milliseconds(d));
         std::lock_guard l(p->m);
         if (p->broken) throw 1;
         p->log.push_back(c);
+        if (c >= MediaCommand::Shuffle) { p->value = v; return true; }
         if (c != MediaCommand::Pause) p->playing = true; else p->playing = false;
         return true;
     }
@@ -1028,12 +1112,12 @@ static void test_app_spotify_pauses() {
     r.game.s.ready = false; r.run(2); CHECK(!r.ms.playing);
     r.game.s.ready = true; r.run(2); CHECK(r.ms.playing);
     // Pausada en el menú, y una carga en medio.
-    r.run(0.1, Rig::menu()); r.select(1); r.key(Nav::Accept); r.run(0.5);
+    r.run(0.1, Rig::menu()); r.tab(3); r.press(r.ms.playing ? Icon::Pause : Icon::Play); r.run(0.5);
     CHECK(!r.ms.playing);
     r.game.s.ready = false; r.run(2); r.game.s.ready = true; r.run(2);
     CHECK(!r.ms.playing);
     // Errores repetidos: se pausa y se reanuda al recuperarse.
-    r.run(0.1, Rig::menu()); r.select(1); r.key(Nav::Accept); r.run(0.5);
+    r.run(0.1, Rig::menu()); r.tab(3); r.press(r.ms.playing ? Icon::Pause : Icon::Play); r.run(0.5);
     CHECK(r.ms.playing);
     r.app->stand_down();
     CHECK(!r.ms.playing);
@@ -1078,9 +1162,9 @@ static void test_app_conflict() {
     r.run(5); r.game.last_notice.clear();
     r.run(1, Rig::toggle());
     CHECK(!r.app->config().active && r.game.last_notice.find("otro.asi") != std::string::npos);
-    r.run(0.1, Rig::menu()); r.select(0); r.key(Nav::Accept);
-    CHECK(!r.app->config().active && r.app->view().rows[0].value == "Bloqueada" && r.app->view().hint.find("otro.asi") != std::string::npos);
-    r.select(1); r.key(Nav::Accept); r.key(Nav::Back);
+    r.run(0.1, Rig::menu()); r.pick("Emisora");
+    CHECK(!r.app->config().active && r.row().value == "Bloqueada" && r.app->view().hint.find("otro.asi") != std::string::npos);
+    r.tab(3); r.press(Icon::Play); r.key(Nav::Back);
     r.app->config_for_tests().wheel_carrier = 0xAA;
     r.run(6); r.game.s.station = 0xBB; r.run(1); r.game.s.station = 0xAA; r.run(2);
     r.game.s.wheel = Wheel::NotTuned; r.run(0.2); r.game.s.wheel = Wheel::Tuned; r.run(1);
@@ -1143,7 +1227,7 @@ static void test_app_restore() {
     bool owed = false;
     r.app->shutdown();
     CHECK(!on());
-    r.opt.radio_owed = true; r.opt.on_radio_owed = [&](bool b) { owed = b; };
+    r.opt.radio_owed = 1; r.opt.on_radio_owed = [&](int b) { owed = b; };
     r.open(); owed = true;
     r.run(1); CHECK(!on() && r.app->engine().playing()); // sigue encendida: sin huecos
     r.run(1, Rig::toggle()); CHECK(on() && !owed);
@@ -1152,14 +1236,14 @@ static void test_app_restore() {
     r.opt.safe = true; r.open(); // modo seguro: apagada, devuelve la original y recuerda el ajuste
     CHECK(!r.app->config().active); r.run(2);
     CHECK(on() && !owed && !r.app->engine().playing());
-    r.app->config_for_tests().volume = 0.5f; r.run(0.1, Rig::menu()); r.select(2); r.key(Nav::Left); r.run(3);
-    r.app->shutdown(); r.opt = {false, false, false, {}}; r.open();
+    r.app->config_for_tests().volume = 0.5f; r.run(0.1, Rig::menu()); r.tab(4); r.select("Volumen"); r.key(Nav::Left); r.run(3);
+    r.app->shutdown(); r.opt = {false, false, 0, {}}; r.open();
     CHECK(r.app->config().active);
     // El modo seguro, sin Spotify, tampoco cambia la fuente guardada.
-    r.app->config_for_tests().source = Source::Spotify; r.run(0.1, Rig::menu()); r.select(4); r.key(Nav::Accept); r.run(3);
+    r.app->config_for_tests().source = Source::Spotify; r.run(0.1, Rig::menu()); r.tab(4); r.pick("Audio espacial"); r.run(3);
     r.app->shutdown(); r.opt.safe = true; r.open(false);
     CHECK(r.app->config().source == Source::Local);
-    r.run(0.1, Rig::menu()); r.select(4); r.key(Nav::Accept); r.run(3);
+    r.run(0.1, Rig::menu()); r.tab(4); r.pick("Audio espacial"); r.run(3);
     r.app->shutdown(); r.opt.safe = false; r.open();
     CHECK(r.app->config().source == Source::Spotify && r.app->config().active);
 }
@@ -1169,15 +1253,16 @@ static void test_app_restore() {
 static void test_config_030() {
     const auto f = tmp_dir("config030") / "vice-audio.ini";
     Config a, b;
-    CHECK(a.ears == EarsMode::Auto && a.swim_pause && !a.phone_app && !a.key_ears); // lo experimental, apagado
+    CHECK(a.ears == EarsMode::Auto && a.rule(Moment::Swim) == Rule::Mute && !a.phone_app && !a.pad_shortcuts && !a.key_ears); // lo experimental, apagado
     for (EarsMode m : {EarsMode::On, EarsMode::Off, EarsMode::Auto}) {
-        a.ears = m; a.swim_pause = false; a.phone_app = true; a.key_ears = parse_key("F7");
+        a.ears = m; a.rule(Moment::Swim) = Rule::Duck; a.phone_app = true; a.key_ears = parse_key("F7");
         std::ofstream(f, std::ios::binary) << a.serialize();
-        CHECK(Config::load(f, b) && b.ears == m && !b.swim_pause && b.phone_app && b.key_ears == a.key_ears && a.key_ears);
+        CHECK(Config::load(f, b) && b.ears == m && b.rule(Moment::Swim) == Rule::Duck && b.phone_app && b.key_ears == a.key_ears && a.key_ears);
     }
     std::ofstream(f, std::ios::binary) << "[radio]\nheadphones = quizas\n"; // de 0.2.1 o editado a mano
     Config c;
-    CHECK(Config::load(f, c) && c.ears == EarsMode::Auto && c.swim_pause && !c.phone_app);
+    CHECK(Config::load(f, c) && c.ears == EarsMode::Auto && c.rule(Moment::Swim) == Rule::Mute && !c.phone_app);
+    CHECK(Config::parse("[radio]\nswim_pause = no\n").rule(Moment::Swim) == Rule::Keep); // ajuste de 0.3.0
 }
 
 static void test_ears() {
@@ -1204,6 +1289,45 @@ static void test_ears() {
         s.in_vehicle = true; s.game_radio_on = true; CHECK(!run(e, 5));
         s.in_vehicle = false; s.game_radio_on = false; CHECK(!run(e, 5));
     }
+    s = {}; s.ready = true;
+    { // regresión de 0.3.0: un indicio antiguo no puede con el vestuario, que dice que no los lleva
+        EarsTracker e;
+        s.game_radio_on = true; CHECK(run(e, 1.5) && e.guessed());
+        s.worn = 0; CHECK(!run(e, 0.1) && !e.guessed());
+        CHECK(!run(e, 30)); // la radio sigue sonando y sigue sin contar
+        s.worn = -1; s.game_radio_on = false; CHECK(!run(e, 5)); // y no resucita al perder el dato
+        s.game_radio_on = true; CHECK(run(e, 1.5));
+        s.worn = 1; CHECK(run(e, 0.1) && !e.guessed());
+        s.worn = 0; s.game_radio_on = false; CHECK(!run(e, 2));
+    }
+    { // los puestos tampoco duran para siempre sin noticias
+        EarsTracker e;
+        s = {}; s.ready = true; s.worn = 1; run(e, 1);
+        s.worn = -1; CHECK(run(e, 170) && !run(e, 20));
+    }
+    { // Jason y Lucía, cada uno lo suyo
+        EarsTracker e;
+        s = {}; s.ready = true; s.character = 1; s.worn = 1; CHECK(run(e, 1));
+        s.character = 2; s.worn = 0; CHECK(!run(e, 1));
+        s.character = 1; s.worn = -1; CHECK(run(e, 1)); // Jason los llevaba y aún no hay lectura
+        s.character = 2; CHECK(!run(e, 1));
+        s.game_radio_on = true; CHECK(run(e, 1.5) && e.guessed());
+        s.character = 1; s.worn = 0; CHECK(!run(e, 2)); // el indicio de Lucía no es de Jason
+        s.character = 2; s.worn = -1; s.game_radio_on = false; CHECK(!run(e, 1)); // y no se conserva
+        s.character = 3; CHECK(!run(e, 1)); s.character = 1; CHECK(!run(e, 1));
+    }
+    { // combinaciones al azar: con el vestuario leído, manda siempre pasada la tolerancia
+        std::mt19937 rng(4);
+        EarsTracker e;
+        for (int i = 0; i < 4000; ++i) {
+            s.worn = int(rng() % 3) - 1; s.game_radio_on = rng() % 2; s.in_vehicle = rng() % 4 == 0; s.character = rng() % 4;
+            const double len = double(rng() % 50) / 10;
+            const bool on = run(e, len);
+            if (s.worn == 1 && len > 0) CHECK(on && !e.guessed());
+            if (s.worn == 0 && len > 1.7) CHECK(!on);
+        }
+    }
+    s = {}; s.ready = true;
     EarsTracker e;
     CHECK(run(e, 0.1, EarsMode::On)); s.worn = 1; CHECK(!run(e, 0.1, EarsMode::Off) && run(e, 0.1));
 }
@@ -1228,17 +1352,42 @@ static void test_context() {
     s.blocked = false; s.why = Block::None; CHECK(run(0.2) == Context::Switching); // aún estabilizándose
     s.ready = false; CHECK(run(0.1) == Context::Loading);
     Config c;
-    for (int i = 0; i < 10; ++i) for (bool e : {false, true}) for (ExitMode x : {ExitMode::World, ExitMode::Pause, ExitMode::Follow}) for (bool swim : {false, true}) {
-        c.exit_mode = x; c.swim_pause = swim;
-        const Context k = Context(i); const Route r = route_of(k, c, e);
+    const MomentTracker quiet;
+    for (int i = 0; i < 10; ++i) for (bool e : {false, true}) for (ExitMode x : {ExitMode::World, ExitMode::Pause, ExitMode::Follow}) {
+        c.exit_mode = x;
+        const Context k = Context(i); const Route r = mix_of(k, c, e, quiet, Route::Cabin).route;
         const bool still = k == Context::Loading || k == Context::Switching || k == Context::Cutscene || k == Context::Mission || k == Context::Paused;
-        if (still) CHECK(r == Route::Silent);
+        if (still) CHECK(r == Route::Silent); // de fábrica
         if (k == Context::Vehicle) CHECK(r == Route::Cabin);
         if (k == Context::Ears || k == Context::Activity) CHECK(r == Route::Ears); // no depende de "Al salir del coche"
-        if (k == Context::Swimming && e) CHECK(r == (swim ? Route::Silent : Route::Ears));
-        if (k == Context::OnFoot) CHECK((r == Route::World) == (x == ExitMode::World) && (r == Route::Ears) == (x == ExitMode::Follow));
+        if (k == Context::OnFoot && !e) CHECK((r == Route::World) == (x == ExitMode::World) && (r == Route::Ears) == (x == ExitMode::Follow));
         CHECK(*context_name(k));
     }
+    // Cada situación obedece solo a su ajuste.
+    const Moment moments[] = {Moment::Swim, Moment::Talk, Moment::Call, Moment::Combat, Moment::Loading, Moment::Switch, Moment::Cutscene};
+    for (Moment k : moments) for (Rule rule : {Rule::Keep, Rule::Duck, Rule::Mute}) {
+        for (Moment o : moments) c.rule(o) = Rule::Mute;
+        c.rule(k) = rule;
+        GameState g; g.ready = true;
+        g.talking = k == Moment::Talk; g.calling = k == Moment::Call; g.combat = k == Moment::Combat;
+        MomentTracker mt;
+        for (double u = 0; u < 2; u += 0.1) mt.step(g, k == Moment::Swim, u);
+        const Context at = k == Moment::Loading ? Context::Loading : k == Moment::Switch ? Context::Switching : k == Moment::Cutscene ? Context::Cutscene : k == Moment::Swim ? Context::Swimming : Context::Ears;
+        const Mix x = mix_of(at, c, true, mt, Route::Ears);
+        CHECK(x.route == (rule == Rule::Mute ? Route::Silent : Route::Ears) && x.level == (rule == Rule::Duck ? c.duck_level : 1));
+    }
+    // Una consulta del juego que se queda en "sí" no deja la música baja para siempre.
+    GameState g; g.talking = true; c = {};
+    MomentTracker mt;
+    double u = 0;
+    for (; u < 230; u += 0.1) mt.step(g, false, u);
+    CHECK(mt.on(Moment::Talk));
+    for (; u < 250; u += 0.1) mt.step(g, false, u);
+    CHECK(!mt.on(Moment::Talk));
+    g.talking = false; mt.step(g, false, u); g.talking = true; for (double k = u + 1; k < u + 2; k += 0.1) mt.step(g, false, k);
+    CHECK(mt.on(Moment::Talk)); // la siguiente conversación sí cuenta
+    g = {}; g.mission = 1; c.missions = MissionMode::Duck; mt.step(g, false, 1e4);
+    CHECK(mix_of(Context::Vehicle, c, false, mt, Route::Cabin) == Mix({Route::Cabin, c.duck_level}));
 }
 
 static void test_app_ears() {
@@ -1327,37 +1476,332 @@ static void test_app_music() {
     CHECK(!r.app->engine().status().cover); // cerrada, no se leen imágenes
     open_phone(true); r.run(0.1, Rig::menu());
     auto v = r.app->view();
-    CHECK(v.phone && !v.menu && !v.toast && r.game.claimed && r.app->menu_open() && v.rows.size() == 4 && v.rect[2] == 0.175f && !v.link.empty());
+    CHECK(v.open && v.docked && !v.toast && r.game.claimed && r.app->menu_open() && v.rect[2] == 0.175f);
     CHECK(wait_for([&] { r.run(0.05); return r.app->view().cover != nullptr; }));
+    r.tab(3); CHECK(r.app->view().sub.find("Con auriculares") == 0);
     const auto serial = r.app->engine().status().serial;
-    r.key(Nav::Right); CHECK(wait_for([&] { return r.app->engine().status().serial != serial; }));
-    r.key(Nav::Accept); r.run(0.2); CHECK(!r.app->engine().playing());
-    r.key(Nav::Accept); r.run(0.2); CHECK(r.app->engine().playing());
-    r.key(Nav::Down); r.key(Nav::Left); CHECK(std::fabs(r.app->config().volume - 0.75f) < 1e-4f);
-    r.key(Nav::Down); r.key(Nav::Accept); r.run(0.2); CHECK(r.app->config().source == Source::Spotify && r.app->view().link == "Spotify cerrado");
+    r.press(Icon::Next); CHECK(wait_for([&] { return r.app->engine().status().serial != serial; }));
+    r.press(Icon::Pause); r.run(0.2); CHECK(!r.app->engine().playing());
+    r.press(Icon::Play); r.run(0.2); CHECK(r.app->engine().playing());
+    r.press(Icon::Shuffle); CHECK(!r.app->config().shuffle);
+    r.press(Icon::Repeat); CHECK(r.app->config().repeat == Repeat::One);
+    r.press(Icon::RepeatOne); CHECK(r.app->config().repeat == Repeat::Off);
+    r.press(Icon::Repeat); CHECK(r.app->config().repeat == Repeat::List);
+    r.press(Icon::Heart); CHECK(wait_for([&] { r.run(0.1); return fs::exists(r.dir / "music/Favoritos.m3u8") && r.app->engine().library()->favorites(); }));
+    r.run(0.2); r.focus(Icon::HeartFull); r.key(Nav::Accept);
+    r.tab(4); r.select("Volumen"); r.key(Nav::Left); CHECK(std::fabs(r.app->config().volume - 0.75f) < 1e-4f);
+    r.pick("Fuente"); r.run(0.2); CHECK(r.app->config().source == Source::Spotify);
+    r.tab(3); CHECK(r.app->view().sub.find("Spotify cerrado") != std::string::npos && r.app->view().actions.empty());
     r.ms.available = true; r.ms.track = {"Tema", "Grupo", "Disco"}; r.run(0.2);
-    CHECK(r.app->view().album == "Disco" && r.app->view().link == "Spotify conectado");
-    r.key(Nav::Accept);
-    r.key(Nav::Down); r.key(Nav::Right); CHECK(r.app->config().ears == EarsMode::On);
-    r.key(Nav::Back); CHECK(!r.app->view().phone && !r.game.claimed && !r.app->menu_open());
+    CHECK(r.app->view().album == "Disco" && r.app->view().sub.find("Spotify conectado") != std::string::npos);
+    r.tab(4); r.pick("Fuente");
+    r.select("Auriculares"); r.key(Nav::Right); CHECK(r.app->config().ears == EarsMode::On);
+    r.pick("Según la situación"); r.select("Conversaciones"); r.key(Nav::Right); CHECK(r.app->config().rule(Moment::Talk) == Rule::Mute);
+    r.key(Nav::Back); CHECK(r.app->view().heading == "Ajustes");
+    r.key(Nav::Back); CHECK(!r.app->view().open && !r.game.claimed && !r.app->menu_open());
     CHECK(wait_for([&] { return !r.app->engine().status().cover; }));
-    r.run(0.1, Rig::menu()); r.run(0.1, Rig::menu()); v = r.app->view(); CHECK(v.menu && !v.phone); // otra pulsación: el menú completo
-    r.run(0.1, Rig::menu()); CHECK(!r.app->menu_open());
+    r.run(0.1, Rig::menu()); r.run(0.1, Rig::menu()); CHECK(!r.app->menu_open()); // la misma tecla abre y cierra
     // Guardar el móvil, una cinemática o una carga la cierran.
     r.run(0.1, Rig::menu()); open_phone(false); r.run(0.1); CHECK(!r.app->menu_open() && !r.game.claimed);
-    for (bool GameState::*f : {&GameState::blocked, &GameState::ready}) {
-        open_phone(true); r.run(0.1, Rig::menu()); CHECK(r.app->menu_open());
+    for (bool phone : {true, false}) for (bool GameState::*f : {&GameState::blocked, &GameState::ready}) {
+        open_phone(phone); r.run(0.1, Rig::menu()); CHECK(r.app->menu_open());
         r.game.s.*f = !(r.game.s.*f); r.run(0.1); CHECK(!r.app->menu_open() && !r.game.claimed);
+        r.run(0.1, Rig::menu()); CHECK(!r.app->menu_open()); // ni se abre encima
         r.game.s.*f = !(r.game.s.*f); r.run(0.1);
     }
     // Icono: apagado de fábrica.
     CHECK(!r.game.icon);
-    r.game.s.app_launch = true; r.run(0.1); CHECK(r.app->view().phone && r.game.claimed);
+    open_phone(true); r.game.s.app_launch = true; r.run(0.1); CHECK(r.app->view().docked && r.game.claimed);
     r.key(Nav::Back); open_phone(false);
-    r.run(0.1, Rig::menu()); r.tab(2); r.select("Icono en el móvil"); r.key(Nav::Right); CHECK(r.game.icon && r.app->config().phone_app);
-    r.key(Nav::Back);
-    std::mt19937 rng(9);
-    for (int i = 0; i < 3000; ++i) { open_phone(rng() % 50); if (!r.app->menu_open()) r.run(0.05, Rig::menu()); r.key(Nav(1 + rng() % 8)); }
+    r.run(0.1, Rig::menu()); r.tab(4); r.select("Icono en el móvil"); r.key(Nav::Right); CHECK(r.game.icon && r.app->config().phone_app);
+    r.run(0.1, Rig::menu());
+    fuzz_ui(r, 9, 4000, true);
+}
+
+// ---- 0.4.0 ----------------------------------------------------------------------------------------
+
+// MP3 vacío pero con etiquetas; para la biblioteca basta.
+static void write_tagged(const fs::path& p, const std::string& title, const std::string& artist, const std::string& album, int number) {
+    auto frame = [](const char* id, const std::string& t) { const uint32_t n = uint32_t(t.size() + 1); return std::string(id, 4) + char(n >> 24) + char(n >> 16) + char(n >> 8) + char(n) + std::string(2, '\0') + '\x03' + t; };
+    const std::string b = frame("TIT2", title) + frame("TPE1", artist) + frame("TALB", album) + frame("TRCK", std::to_string(number) + "/12");
+    const size_t n = b.size();
+    std::ofstream(p, std::ios::binary) << std::string("ID3\4\0\0", 6) << char(n >> 21 & 127) << char(n >> 14 & 127) << char(n >> 7 & 127) << char(n & 127) << b;
+}
+
+static void test_library() {
+    CHECK(fold("OCÉANO Ñandú Łódź Straße") == fold("oceano nandu lodz strase") || fold("OCÉANO Ñandú") == "oceano nandu");
+    CHECK(safe_file_name(" a/b:c*?. ") == "abc" || !safe_file_name(" a/b:c*?. ").empty());
+    for (const char* bad : {"", "...", "???", "   "}) CHECK(safe_file_name(bad).empty());
+    for (const char* bad : {"CON", "nul", "com1"}) CHECK(lower_ascii(safe_file_name(bad)) != lower_ascii(bad)); // nombres reservados de Windows
+    auto d = tmp_dir("biblioteca");
+    fs::create_directories(d / "Neón"); fs::create_directories(d / "Otro");
+    write_tagged(d / "Neón/z.mp3", "Océano de neón", "Beyoncé", "Éxitos", 1);
+    write_tagged(d / "Neón/a.mp3", "Autopista", "beyoncé", "Éxitos", 2);
+    write_tagged(d / "Neón/b.mp3", "Nocturna", "Otra", "Éxitos", 10);
+    write_tagged(d / "Otro/c.mp3", "Costa", "Tercera", "Éxitos", 1); // mismo nombre, otro disco
+    std::ofstream(d / "Playa.m3u8") << "Otro/c.mp3\n";
+    std::atomic<bool> no{false};
+    auto lib = std::make_shared<Library>(load_library(d, no));
+    CHECK(lib->tracks.size() == 4 && lib->artists.size() == 3 && lib->albums.size() == 2);
+    CHECK(lib->tracks[lib->lists[0].items[0]].info.title == "Autopista" && lib->tracks[lib->lists[0].items[3]].info.title == "Océano de neón"); // por título, sin que pesen los acentos
+    const Group* neon = nullptr;
+    for (auto& g : lib->albums) if (g.items.size() == 3) neon = &g;
+    CHECK(neon && neon->detail == "Varios artistas" && lib->tracks[neon->items[0]].info.number == 1 && lib->tracks[neon->items[2]].info.number == 10);
+    CHECK(neon && lib->resolve(neon->key) == &neon->items && lib->title_of(neon->key) == "Éxitos" && !lib->resolve("album:nada"));
+    auto song = [&](const char* q, size_t i = 0) { const Hits h = search_library(lib, q); return i < h.songs.size() ? lib->tracks[h.songs[i]].info.title : std::string("-"); };
+    CHECK(song("oceano") == "Océano de neón" && song("NEÓN beyonce") == "Océano de neón" && song("zzz") == "-" && song("  ") == "-");
+    CHECK(search_library(lib, "beyonce").artists.size() == 1 && search_library(lib, "beyonce").songs.size() == 2 && search_library(lib, "exitos").albums.size() == 2);
+    CHECK(search_library(lib, "pla").lists.size() == 1 && search_library(lib, "o", 2).songs.size() == 2);
+    CHECK(song("o") == "Océano de neón"); // primero lo que empieza así
+    CHECK(lib->find(d / "Otro/c.mp3") != kNone && lib->find(d / "x") == kNone);
+    // Volver a buscar solo lee lo que ha cambiado.
+    write_tagged(d / "Otro/c.mp3", "Costa brava", "Tercera", "Éxitos", 1);
+    fs::last_write_time(d / "Otro/c.mp3", fs::file_time_type::clock::now() + std::chrono::seconds(5));
+    lib->tracks[lib->find(d / "Neón/z.mp3")].info.title = "memoria";
+    auto again = load_library(d, no, lib.get());
+    CHECK(again.epoch == lib->epoch + 1 && again.tracks[again.find(d / "Neón/z.mp3")].info.title == "memoria" && again.tracks[again.find(d / "Otro/c.mp3")].info.title == "Costa brava");
+    // Historial y sesión.
+    std::vector<Played> h{{d / path_from_utf8("ñ.wav"), 1700000000}, {d / "b.wav", 5}};
+    CHECK(write_history(d / "h.txt", h)); const auto h2 = read_history(d / "h.txt");
+    CHECK(h2.size() == 2 && h2[0].path == h[0].path && h2[0].when == h[0].when);
+    CHECK(write_session(d / "s.txt", {h[0].path, 61.7, {h[1].path}})); const Session se = read_session(d / "s.txt");
+    CHECK(se.song == h[0].path && se.position == 61 && se.queue.size() == 1);
+    std::mt19937 rng(2);
+    for (int i = 0; i < 300; ++i) { // archivos estropeados
+        std::string t = "cancion\tx\nsegundo\t99999999999999\ncola\ty\n17\tz\n";
+        for (int k = 0; k < 6; ++k) t[rng() % t.size()] = char(rng());
+        std::ofstream(d / "roto.txt", std::ios::binary) << t;
+        const Session q = read_session(d / "roto.txt"); read_history(d / "roto.txt");
+        CHECK(q.position >= 0 && q.position <= 360000);
+    }
+    CHECK(read_history(d / "no").empty() && read_session(d / "no").song.empty());
+}
+
+static void test_engine_040() {
+    auto d = tmp_dir("motor040"), st = tmp_dir("motor040-datos");
+    const double hz[] = {220, 330, 440, 550};
+    for (int i = 0; i < 4; ++i) write_wav(d / (std::string(1, char('a' + i)) + ".wav"), 1.2, hz[i]);
+    write_wav(d / "larga.wav", 60, 200);
+    auto title = [](Engine& e) { return e.status().track.title; };
+    {
+        Engine e(false);
+        e.set_crossfade_ms(0); e.set_volume(1); e.set_target({1, 20000, 0, 1});
+        e.set_library(d, {}, st);
+        CHECK(wait_for([&] { return title(e) == "a"; }));
+        e.set_playing(true);
+        // Cola: primero lo que ha puesto el jugador; después, la lista por donde iba.
+        e.enqueue(d / "d.wav", false); e.enqueue(d / "c.wav", true); e.enqueue(d / "no está.wav", true);
+        CHECK(wait_for([&] { return e.upcoming()->queue.size() == 2; }));
+        CHECK(e.upcoming()->lib->tracks[e.upcoming()->queue[0]].info.title == "c");
+        std::string seen;
+        for (uint32_t last = 0, i = 0; i < 900 && seen.size() < 4; ++i) { pull(e, 960); const auto s = e.status(); if (s.serial != last) { last = s.serial; seen += s.track.title; } }
+        std::printf("  orden con cola: %s\n", seen.c_str());
+        CHECK(seen == "acdb");
+        // Saltar a un punto: ni chasquidos ni otra canción.
+        e.play({}, d / "larga.wav"); CHECK(wait_for([&] { return title(e) == "larga"; }));
+        pull(e, 48000);
+        const auto serial = e.status().serial;
+        e.seek(40); CHECK(wait_for([&] { return e.status().position > 39; }));
+        const auto v = pull(e, 48000);
+        std::printf("  tras saltar: segundo %.1f, paso máx=%.4f, pico %.3f, vacíos=%llu\n", e.status().position, v.max_step, v.peak, (unsigned long long)e.underruns());
+        CHECK(e.status().serial == serial);
+        CHECK(e.status().position < 45 && v.max_step < 0.06f && v.peak > 0.4f);
+        float cut = 0;
+        for (int i = 0; i < 8; ++i) { i % 2 ? e.next() : e.play({}, d / "larga.wav"); cut = std::max(cut, pull(e, 24000).max_step); } // sin fundido, tampoco chasquea
+        CHECK(cut < 0.08f);
+        e.play({}, d / "larga.wav"); CHECK(wait_for([&] { return title(e) == "larga"; })); pull(e, 4800);
+        e.seek(1e9); e.seek(NAN); e.seek(-5); CHECK(wait_for([&] { return e.status().position < 5; }));
+        for (int i = 0; i < 60; ++i) e.seek(double(i % 50)); // arrastrar la barra: solo cuenta la última
+        CHECK(wait_for([&] { const double p = e.status().position; return p >= 9 && p < 12; }));
+        // Se cuenta como escuchada a los 20 segundos.
+        CHECK(e.history()->size() >= 3 && e.history()->front().path.filename() != "larga.wav");
+        for (int i = 0; i < 25; ++i) pull(e, 48000);
+        CHECK(wait_for([&] { return e.history()->front().path.filename() == "larga.wav"; }));
+        e.enqueue(d / "b.wav", false); CHECK(wait_for([&] { return e.upcoming()->queue.size() == 1; }));
+    }
+    { // al volver: misma canción, por donde iba, con su cola
+        Engine e(false);
+        e.set_library(d, {}, st);
+        CHECK(wait_for([&] { return title(e) == "larga"; }));
+        const double p = e.status().position;
+        std::printf("  reanuda en el segundo %.1f\n", p);
+        CHECK(p > 20 && p < 50 && e.upcoming()->queue.size() == 1 && e.history()->size() >= 4);
+        e.clear_queue(); e.clear_history(); CHECK(wait_for([&] { return e.history()->empty() && e.upcoming()->queue.empty(); }));
+    }
+    fs::remove(d / "larga.wav");
+    { // la canción guardada ya no existe
+        Engine e(false);
+        e.set_library(d, {}, st); e.set_crossfade_ms(100); e.set_volume(1); e.set_target({1, 20000, 0, 1});
+        CHECK(wait_for([&] { return title(e) == "a"; }));
+        // Repetir una canción, y sin repetición la lista acaba.
+        e.set_repeat(Repeat::One); e.set_playing(true);
+        const auto s0 = e.status().serial;
+        for (int i = 0; i < 30; ++i) pull(e, 9600);
+        CHECK(title(e) == "a" && e.status().serial >= s0 + 2);
+        e.set_repeat(Repeat::Off); e.play({}, d / "c.wav");
+        CHECK(wait_for([&] { return title(e) == "c"; }));
+        for (int i = 0; i < 100 && !e.status().ended; ++i) pull(e, 4800);
+        CHECK(e.status().ended && title(e) == "d");
+        pull(e, 24000); CHECK(pull(e, 4800).peak == 0);
+        const auto sd = e.status().serial;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100)); CHECK(e.status().serial == sd); // y se queda en silencio
+        e.replay(); CHECK(wait_for([&] { return title(e) == "a" && !e.status().ended; }));
+        // Menú de pausa: sin latido, el nivel elegido.
+        e.set_idle_level(0.3f); e.set_repeat(Repeat::List); e.heartbeat(); pull(e, 24000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1600));
+        pull(e, 24000); const float low = pull(e, 24000).rms_l;
+        CHECK(low > 0.05f && low < 0.16f);
+        e.set_idle_level(0); pull(e, 9600); CHECK(pull(e, 4800).peak == 0);
+    }
+    // Todo a la vez desde varios hilos: sin carreras (TSan), sin bloqueos y cerrando a media faena.
+    for (int round = 0; round < 3; ++round) {
+        Engine e(false);
+        e.set_library(d, {}, st); e.set_volume(1); e.set_target({1, 20000, 0, 1}); e.set_playing(true);
+        std::atomic<bool> stop{false};
+        std::thread audio([&] { std::vector<float> b(960); while (!stop) { e.render(b.data(), 480); std::this_thread::sleep_for(std::chrono::microseconds(300)); } });
+        std::thread ui([&] { EngineStatus s; while (!stop) { e.status(s); auto l = e.library(); auto h = e.hits(); for (size_t i : h->songs) (void)h->lib->tracks[i].info.title.size(); auto u = e.upcoming(); for (size_t i : u->next) (void)u->lib->tracks.at(i).info.title.size(); e.art(d / "a.wav"); e.history(); std::this_thread::sleep_for(std::chrono::microseconds(500)); } });
+        std::mt19937 rng(uint32_t(round) + 1);
+        const char* names[] = {"a.wav", "b.wav", "c.wav", "d.wav", "x.wav"};
+        for (int i = 0; i < 350; ++i) {
+            const fs::path f = d / names[rng() % 5];
+            switch (rng() % 16) {
+            case 0: e.next(); break; case 1: e.prev(); break; case 2: e.seek(double(rng() % 3)); break;
+            case 3: e.play({}, f); break; case 4: e.enqueue(f, rng() % 2); break; case 5: e.toggle_favorite(f); break;
+            case 6: e.set_shuffle(rng() % 2); break; case 7: e.set_repeat(Repeat(rng() % 3)); break; case 8: e.search("a"); break;
+            case 9: e.want_art(f); break; case 10: e.set_library(d, {}, st); break; case 11: e.want_cover(rng() % 2); break;
+            case 12: e.unqueue(rng() % 3); break; case 13: e.play("Favoritos"); break; case 14: e.set_playing(rng() % 4); break;
+            default: e.move_in_list("Favoritos", f, rng() % 2 ? 1 : -1);
+            }
+            if (rng() % 3 == 0) std::this_thread::sleep_for(std::chrono::microseconds(rng() % 2000));
+        }
+        if (round) { e.set_playing(true); e.set_repeat(Repeat::List); e.play({}, d / "b.wav"); CHECK(wait_for([&] { return e.status().track.title == "b" || e.status().serial > 0; })); }
+        stop = true; audio.join(); ui.join();
+        const auto t0 = std::chrono::steady_clock::now();
+        e.stop();
+        CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3));
+    }
+}
+
+static void test_app_moments() {
+    Rig r("app20");
+    auto& e = r.app->engine();
+    auto level = [&] { r.run(0.05); pull(e, 96000); return e.audible_level(); };
+    r.game.s.worn = 1; r.run(0.5, Rig::toggle()); r.run(2);
+    const float full = level();
+    CHECK(full > 0.7f && r.game.need.talk && !r.game.need.call && !r.game.need.combat && !r.game.need.cabin == false); // solo se consulta lo que cambia algo
+    r.game.s.talking = true; r.run(0.5);
+    CHECK(std::fabs(level() / full - 0.3f) < 0.03f && e.playing());
+    r.game.s.talking = false; r.run(0.5); CHECK(level() < full * 0.4f); // entre dos frases no sube
+    r.run(1.5); CHECK(level() > full * 0.95f);
+    auto& c = r.app->config_for_tests();
+    c.rule(Moment::Talk) = Rule::Keep; r.game.s.talking = true; r.run(2); CHECK(!r.game.need.talk && level() > full * 0.95f);
+    r.game.s.talking = false;
+    c.rule(Moment::Combat) = Rule::Mute; r.game.s.combat = true; r.run(5); CHECK(!e.playing() && r.app->config().active);
+    r.game.s.combat = false; r.run(2); CHECK(!e.playing()); r.run(4); CHECK(e.playing());
+    c.rule(Moment::Call) = Rule::Duck; r.game.s.calling = true; r.run(2); CHECK(level() < full * 0.4f); r.game.s.calling = false; r.run(3);
+    c.rule(Moment::Swim) = Rule::Duck; r.game.s.swimming = true; r.run(3); CHECK(e.playing() && level() < full * 0.4f); r.game.s.swimming = false; r.run(3);
+    // Carga y cambio de personaje, si el jugador quiere que siga.
+    c.rule(Moment::Loading) = Rule::Keep; r.game.s.ready = false; r.run(6); CHECK(e.playing() && level() > full * 0.95f);
+    r.game.s.ready = true; r.run(1); CHECK(e.playing());
+    c.rule(Moment::Loading) = Rule::Mute; r.game.s.ready = false; r.run(6); CHECK(!e.playing()); r.game.s.ready = true; r.run(1); CHECK(e.playing());
+    // Un parpadeo no se oye.
+    pull(e, 48000);
+    r.game.s.ready = false; r.run(0.3); CHECK(level() > full * 0.95f); r.game.s.ready = true; r.run(1);
+    // Coche: con las ventanillas abiertas cambia el sonido, no la canción.
+    const auto serial = e.status().serial;
+    r.enter(1); r.run(1); const float shut = level();
+    r.game.s.cabin.open_body = true; r.run(1);
+    const float open = level();
+    CHECK(open < shut * 0.95f && open > shut * 0.6f && r.game.need.cabin && e.playing());
+    c.cabin_sound = false; r.run(0.2); CHECK(!r.game.need.cabin && level() > shut * 0.98f);
+    (void)serial;
+    // Un edificio de por medio.
+    r.game.s.worn = 0; r.run(3); r.leave(5); r.run(3); const float street = level();
+    r.game.s.walls = true; r.run(0.5); CHECK(level() < street * 0.6f && level() > 0.001f);
+    // Menú de pausa.
+    Rig q("app21");
+    q.game.s.worn = 1; q.run(0.5, Rig::toggle());
+    q.run(0.1, Rig::menu()); q.tab(4); q.pick("Según la situación"); q.select("Menú de pausa"); q.key(Nav::Right);
+    CHECK(q.app->config().rule(Moment::Menu) == Rule::Keep);
+    pull(q.app->engine(), 24000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1600));
+    pull(q.app->engine(), 24000); CHECK(pull(q.app->engine(), 9600).peak > 0.1f && !q.app->view().open); // suena, sin panel encima
+}
+
+static void test_app_library() {
+    Rig r("app22");
+    write_tagged(r.dir / "music/c.mp3", "Océano", "Beyoncé", "Éxitos", 1);
+    r.app->shutdown(); r.open();
+    r.game.s.worn = 1; r.run(0.1, Rig::menu());
+    auto type = [&](const char* t) { for (; *t; ++t) { Input i; i.typed = *t; r.run(0.05, i); } };
+    // Buscar con el mando y con el teclado.
+    r.tab(1);
+    CHECK(r.app->view().layout == View::Layout::Keys && r.app->view().key >= 0 && r.app->typing() && !r.game.typing);
+    type("oceano"); r.run(0.1); CHECK(r.game.typing); // mientras se escribe, W no hace andar al personaje
+    CHECK(r.app->view().text == "oceano" && wait_for([&] { r.run(0.05); return r.row("Océano").tint != 0; }));
+    r.key(Nav::Accept); CHECK(r.app->view().key < 0); // Intro: a los resultados
+    r.run(9); CHECK(!r.game.typing);
+    r.select("Océano"); r.key(Nav::Options); CHECK(r.app->view().heading == "Océano" && !r.row("Ir al artista").label.empty() && !r.row("Ir al álbum").label.empty());
+    r.pick("Añadir a la cola"); CHECK(wait_for([&] { return r.app->engine().upcoming()->queue.size() == 1; }));
+    r.select("Océano"); r.key(Nav::Options); r.pick("Añadir a una playlist"); r.pick("Nueva playlist");
+    CHECK(r.app->view().heading == "Nueva playlist" && r.app->view().layout == View::Layout::Keys);
+    type("noche 1"); r.key(Nav::Accept);
+    CHECK(wait_for([&] { return fs::exists(r.dir / "music/Noche 1.m3u8") && r.app->engine().library()->resolve("Noche 1") && r.app->engine().library()->resolve("Noche 1")->size() == 1; }));
+    // Teclado en pantalla: h, o, l, a y borrar.
+    while (r.app->view().can_back) r.key(Nav::Back);
+    r.key(Nav::Up); for (int i = 0; i < 12 && r.app->view().key < 0; ++i) r.key(Nav::Up);
+    CHECK(r.app->view().key >= 0);
+    while (!r.app->view().text.empty()) r.key(Nav::Options);
+    auto tap = [&](char c) {
+        const int k = int(std::string(kKeys).find(c));
+        for (int i = 0; i < 4; ++i) r.key(Nav::Up);
+        while (r.app->view().key / 10 != k / 10) r.key(Nav::Down);
+        while (r.app->view().key != k) r.key(Nav::Right);
+        r.key(Nav::Accept);
+    };
+    for (char c : std::string("hola")) tap(c);
+    CHECK(r.app->view().text == "hola");
+    // Playlists: cambiar de nombre y eliminar, con confirmación.
+    r.tab(2); r.pick("Playlists"); r.select("Noche 1"); r.key(Nav::Options); r.pick("Cambiar el nombre");
+    CHECK(r.app->view().text == "Noche 1");
+    for (int i = 0; i < 9; ++i) { Input in; in.typed = '\b'; if (!r.app->view().text.empty()) r.run(0.05, in); }
+    type("dia"); r.key(Nav::Accept);
+    CHECK(wait_for([&] { return fs::exists(r.dir / "music/Dia.m3u8") && r.app->engine().library()->resolve("Dia"); }));
+    r.run(0.2); r.select("Dia"); r.key(Nav::Options); r.pick("Eliminar"); CHECK(r.row().label == "Cancelar"); // la opción segura, elegida
+    r.key(Nav::Accept); r.pick("Eliminar"); r.pick("Sí, eliminarla");
+    CHECK(wait_for([&] { return !fs::exists(r.dir / "music/Dia.m3u8") && fs::exists(r.dir / "music/Dia.m3u8.bak"); }));
+    // Elegir una canción concreta enciende la emisora y la hace sonar, aunque la fuente fuera Spotify.
+    r.app->config_for_tests().source = Source::Spotify;
+    r.tab(2); while (r.app->view().can_back) r.key(Nav::Back);
+    r.pick("Canciones"); r.select("b"); r.key(Nav::Accept);
+    CHECK(r.app->config().active && r.app->config().source == Source::Local && wait_for([&] { return r.app->engine().status().track.title == "b"; }));
+    r.run(0.3); CHECK(r.app->engine().playing() && r.row("b").mark);
+    // Barra de progreso.
+    r.tab(3); for (int i = 0; i < 4; ++i) r.key(Nav::Up);
+    CHECK(r.app->view().focus == 0 && r.app->view().can_seek);
+    r.key(Nav::Right); CHECK(r.app->view().position > 1.5); // se ve al momento
+    r.press(Icon::Queue); CHECK(r.app->view().heading == "Cola"); r.key(Nav::Back);
+    // Se cierra y se vuelve a abrir donde estaba; tras un rato, desde el inicio.
+    r.run(0.1, Rig::menu()); r.run(5); r.run(0.1, Rig::menu()); CHECK(r.app->view().tab == 3);
+    r.run(0.1, Rig::menu()); r.run(70); r.run(0.1, Rig::menu()); CHECK(r.app->view().tab == 0);
+}
+
+static void test_media_extras() {
+    auto p = std::make_shared<Player>();
+    auto w = worker(p);
+    MediaStatus st;
+    beat(*w, MediaGoal::Play, [&] { w->status(st); return st.playing; });
+    w->ask(MediaCommand::Seek, 12); beat(*w, MediaGoal::Play, [] { return false; }, 700);
+    CHECK(p->with([](Player& x) { return x.value; }) == -1); // la aplicación no lo ofrece: no se envía
+    p->with([](Player& x) { x.extras = true; return 0; });
+    CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.can_seek; }));
+    w->ask(MediaCommand::Seek, 12); CHECK(beat(*w, MediaGoal::Play, [&] { return p->with([](Player& x) { return x.value == 12 && x.log.back() == MediaCommand::Seek; }); }));
+    w->ask(MediaCommand::Repeat, 1); CHECK(beat(*w, MediaGoal::Play, [&] { return p->with([](Player& x) { return x.log.back() == MediaCommand::Repeat; }); }));
+    w->ask(MediaCommand::Seek, NAN); w->ask(MediaCommand::Play, 1); beat(*w, MediaGoal::Play, [] { return false; }, 300);
+    CHECK(p->with([](Player& x) { return x.log.back() == MediaCommand::Repeat; }));
+    // Menú de pausa con "Sigue": sin latido no se pausa.
+    w->hold_when_idle(false); std::this_thread::sleep_for(std::chrono::milliseconds(2200)); CHECK(p->sounds());
+    w->hold_when_idle(true); CHECK(wait_for([&] { return !p->sounds(); }, 3000));
 }
 
 static std::string be(uint32_t v, int n = 4) { std::string s; while (n--) s += char(v >> (8 * n)); return s; }
@@ -1434,8 +1878,15 @@ int main(int argc, char** argv) {
         {"cortacircuitos", test_breaker_runs}, {"app: spotify y cargas", test_app_spotify_pauses},
         {"app: conflicto", test_app_conflict}, {"app: devolver la radio", test_app_restore},
         {"configuración 0.3.0", test_config_030}, {"auriculares", test_ears}, {"contexto", test_context}, {"app: auriculares", test_app_ears}, {"app: radio a pie", test_app_ears_radio},
-        {"app: Spotify a pie", test_app_ears_spotify}, {"app: Vice Music", test_app_music}, {"carátulas", test_covers}, {"spotify: carátula", test_media_cover}};
+        {"app: Spotify a pie", test_app_ears_spotify}, {"app: Vice Music", test_app_music}, {"carátulas", test_covers}, {"spotify: carátula", test_media_cover},
+        {"biblioteca", test_library}, {"motor 0.4.0", test_engine_040}, {"app: situaciones", test_app_moments}, {"app: biblioteca y teclado", test_app_library},
+        {"spotify: aleatorio, repetir y posición", test_media_extras}};
+    // Segundo argumento: parte del nombre de una prueba, o "2/6" para repartirlas en seis procesos.
+    std::string only = argc > 2 ? argv[2] : "";
+    size_t part = 0, parts = 1, at = 0;
+    if (only.size() == 3 && only[1] == '/') { part = size_t(only[0] - '0'); parts = size_t(only[2] - '0'); g_part = "-" + std::to_string(part); only.clear(); }
     for (auto& [n, f] : all) {
+        if (std::string(n).find(only) == std::string::npos || at++ % parts != part % parts) continue;
         const int before = failures;
         const auto t0 = std::chrono::steady_clock::now();
         f();

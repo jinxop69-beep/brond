@@ -1,4 +1,5 @@
 #include "ui/overlay_win.h"
+#include "ui/icons.h"
 #include "ui/scene.h"
 #include <atomic>
 #include <chrono>
@@ -66,7 +67,21 @@ struct Art {
     }
 };
 
-void paint(Gdiplus::Graphics& g, const Scene& s, Art& art) {
+void icon_path(Gdiplus::GraphicsPath& p, const char* text, float x, float y, float k) {
+    Gdiplus::PointF at;
+    const auto pt = [&](float a, float b) { return Gdiplus::PointF(x + a * k, y + b * k); };
+    each_step(text, [&](char op, const float* v) {
+        switch (op) {
+        case 'M': p.StartFigure(); at = pt(v[0], v[1]); break;
+        case 'L': p.AddLine(at, pt(v[0], v[1])); at = pt(v[0], v[1]); break;
+        case 'C': p.AddBezier(at, pt(v[0], v[1]), pt(v[2], v[3]), pt(v[4], v[5])); at = pt(v[4], v[5]); break;
+        case 'O': p.StartFigure(); p.AddEllipse(x + (v[0] - v[2]) * k, y + (v[1] - v[2]) * k, v[2] * 2 * k, v[2] * 2 * k); break;
+        case 'Z': p.CloseFigure(); break;
+        }
+    });
+}
+
+void paint(Gdiplus::Graphics& g, const Scene& s, Art (&art)[2]) {
     g.Clear(Gdiplus::Color(0, 0, 0, 0));
     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
@@ -81,33 +96,49 @@ void paint(Gdiplus::Graphics& g, const Scene& s, Art& art) {
         case DrawCmd::Rect: {
             Gdiplus::GraphicsPath p;
             round_path(p, c.x, c.y, c.w, c.h, c.r);
-            g.FillPath(&brush, &p);
+            if (c.to.a) {
+                const Gdiplus::LinearGradientBrush grad(Gdiplus::RectF(c.x - 1, c.y - 1, c.w + 2, c.h + 2), col(c.color), col(c.to), Gdiplus::LinearGradientModeForwardDiagonal);
+                g.FillPath(&grad, &p);
+            } else g.FillPath(&brush, &p);
             break;
         }
         case DrawCmd::Image: {
             Gdiplus::GraphicsPath p;
             round_path(p, c.x, c.y, c.w, c.h, c.r);
-            if (Gdiplus::Bitmap* b = art.get(s.cover, int(c.w))) {
-                Gdiplus::TextureBrush t(b);
+            const size_t which = c.align == 1 ? 1 : 0;
+            if (Gdiplus::Bitmap* b = art[which].get(s.art[which], int(c.w))) {
+                Gdiplus::ColorMatrix fade = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, float(c.color.a) / 255, 0}, {0, 0, 0, 0, 1}}};
+                Gdiplus::ImageAttributes attr;
+                attr.SetColorMatrix(&fade);
+                Gdiplus::TextureBrush t(b, Gdiplus::RectF(0, 0, float(b->GetWidth()), float(b->GetHeight())), &attr);
                 t.TranslateTransform(c.x, c.y);
                 g.FillPath(&t, &p);
-            } else {
-                Gdiplus::SolidBrush empty(Gdiplus::Color(c.color.a, 24, 33, 30));
-                g.FillPath(&empty, &p);
+            } else g.FillPath(&brush, &p);
+            break;
+        }
+        case DrawCmd::Clip:
+            if (c.w > 0) g.SetClip(Gdiplus::RectF(c.x, c.y, c.w, c.h)); else g.ResetClip();
+            break;
+        case DrawCmd::Glyph: {
+            const IconArt a = icon_art(c.icon);
+            const float u = c.w / 24;
+            if (*a.fill) { Gdiplus::GraphicsPath p(Gdiplus::FillModeWinding); icon_path(p, a.fill, c.x, c.y, u); g.FillPath(&brush, &p); }
+            if (*a.line) {
+                Gdiplus::GraphicsPath p;
+                icon_path(p, a.line, c.x, c.y, u);
+                Gdiplus::Pen pen(col(c.color), std::max(1.0f, 1.8f * u));
+                pen.SetLineJoin(Gdiplus::LineJoinRound);
+                pen.SetStartCap(Gdiplus::LineCapRound);
+                pen.SetEndCap(Gdiplus::LineCapRound);
+                g.DrawPath(&pen, &p);
             }
             break;
         }
         case DrawCmd::Stroke: {
             Gdiplus::GraphicsPath p;
             round_path(p, c.x, c.y, c.w, c.h, c.r);
-            Gdiplus::Pen pen(col(c.color), std::max(1.0f, float(s.w) / 420));
+            Gdiplus::Pen pen(col(c.color), std::max(1.0f, float(s.w) / 300));
             g.DrawPath(&pen, &p);
-            break;
-        }
-        case DrawCmd::Triangle: {
-            const float base = c.r > 0 ? c.x : c.x + c.w, tip = c.r > 0 ? c.x + c.w : c.x;
-            const Gdiplus::PointF t[] = {{base, c.y}, {base, c.y + c.h}, {tip, c.y + c.h / 2}};
-            g.FillPolygon(&brush, t, 3);
             break;
         }
         case DrawCmd::Text: {
@@ -147,7 +178,7 @@ struct Overlay::Impl {
     void* bits = nullptr;
     bool visible = false;
     Scene drawn;
-    Art art;
+    Art art[2]; // la que suena y la cabecera de un álbum
     POINT drawn_at{};
 
     void free_bitmap() {
@@ -176,7 +207,7 @@ struct Overlay::Impl {
         if (visible) ShowWindow(hwnd, SW_HIDE);
         visible = false;
         drawn = {};
-        art = {}; // antes de cerrar GDI+
+        for (Art& a : art) a = {}; // antes de cerrar GDI+
         free_bitmap();
     }
     void destroy_window() {
@@ -224,8 +255,8 @@ struct Overlay::Impl {
         std::unique_ptr<GdiplusSession> gdi;
         using clk = std::chrono::steady_clock;
         const auto t0 = clk::now();
-        float appear = 0, cursor = -1;
-        int tab = -1;
+        float appear = 0, cursor = -1, page = 1;
+        uint32_t page_id = 0;
         View last;
         double last_t = 0, last_draw = -1;
         while (!quit) {
@@ -236,7 +267,7 @@ struct Overlay::Impl {
                 // Con la ventana creada hay que atender sus mensajes: si no, los avisos generales
                 // de Windows se quedarían esperándola. A los 10 s sin uso se destruye.
                 const DWORD r = MsgWaitForMultipleObjects(1, &event, FALSE, 10000, QS_ALLINPUT);
-                if (r == WAIT_TIMEOUT) { art = {}; destroy_window(); gdi.reset(); continue; }
+                if (r == WAIT_TIMEOUT) { for (Art& a : art) a = {}; destroy_window(); gdi.reset(); continue; }
                 last_t = std::chrono::duration<double>(clk::now() - t0).count() - 0.016;
             }
             else MsgWaitForMultipleObjects(1, &event, FALSE, 33, QS_ALLINPUT);
@@ -248,15 +279,16 @@ struct Overlay::Impl {
             const double t = std::chrono::duration<double>(clk::now() - t0).count();
             const float dt = std::min(0.1f, float(t - last_t));
             last_t = t;
-            const bool show = v.menu || v.toast || v.phone;
+            const bool show = v.open || v.toast;
             if (show) last = v;
             const float speed = last.animations ? dt / 0.18f : 1.0f;
             appear = clamp01(appear + (show ? speed : -speed));
             busy = show || appear > 0;
             const float want = float(last.selected);
-            if (tab != last.tab || cursor < 0 || !last.animations || appear <= 0) cursor = want;
+            if (page_id != last.page || cursor < 0 || !last.animations || appear <= 0 || std::fabs(want - cursor) > 20) cursor = want;
             else cursor = std::fabs(want - cursor) < 0.01f ? want : cursor + (want - cursor) * std::min(1.0f, dt * 18);
-            tab = last.tab;
+            if (page_id != last.page) { page_id = last.page; page = last.animations && last.slide ? 0.0f : 1.0f; }
+            page = clamp01(page + (last.animations ? dt / 0.2f : 1.0f));
             const HWND game = game_window();
             if (!busy || !game) { hide(); continue; }
             if (!hwnd) { // se crea la primera vez que hace falta
@@ -268,16 +300,16 @@ struct Overlay::Impl {
                 if (!hwnd) break;
             }
             // 30 fps mientras algo se mueve, 12 fps con el menú quieto.
-            if (appear >= 1 && show && cursor == want && t - last_draw < 0.08) continue;
+            if (appear >= 1 && show && cursor == want && page >= 1 && t - last_draw < 0.08) continue;
             RECT rc{};
             POINT origin{0, 0};
             GetClientRect(game, &rc);
             ClientToScreen(game, &origin);
-            const Scene s = build_scene(last, rc.right, rc.bottom, t, appear, cursor);
+            const Scene s = build_scene(last, rc.right, rc.bottom, {t, appear, page, cursor});
             if (s.w > 0 && s.h > 0) present(s, origin);
             last_draw = t;
         }
-        art = {};
+        for (Art& a : art) a = {};
         free_bitmap();
         destroy_window();
         UnregisterClassW(wc.lpszClassName, self);
@@ -307,10 +339,10 @@ void Overlay::wake() { if (!p_->busy) SetEvent(p_->event); }
 bool render_view_png(const View& v, int gw, int gh, const std::filesystem::path& out) {
     GdiplusSession gdi;
     if (!gdi.ok) return false;
-    const Scene s = build_scene(v, gw, gh, 1.3, 1);
+    const Scene s = build_scene(v, gw, gh, {1.3});
     if (s.w <= 0) return false;
     Gdiplus::Bitmap b(s.w, s.h, PixelFormat32bppPARGB);
-    { Art art; Gdiplus::Graphics g(&b); paint(g, s, art); }
+    { Art art[2]; Gdiplus::Graphics g(&b); paint(g, s, art); }
     const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     return b.Save(out.c_str(), &png, nullptr) == Gdiplus::Ok;
 }

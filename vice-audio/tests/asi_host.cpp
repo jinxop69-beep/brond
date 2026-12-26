@@ -92,9 +92,17 @@ int wmain(int argc, wchar_t** argv) {
             const LONG ex = o ? GetWindowLongW(o, GWL_EXSTYLE) : 0;
             CHECK((ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST)) == (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST));
             CHECK(GetForegroundWindow() == game);
-            tap(VK_NEXT); // página Listas
+            RECT panel{};
+            CHECK(GetWindowRect(o, &panel) && panel.right <= 1920 && panel.bottom <= 1080 && panel.bottom - panel.top > (panel.right - panel.left) * 3 / 2); // con forma de móvil
+            tap(VK_NEXT); // Buscar: se escribe con el teclado
+            run(250);
+            const int before = w.disabled;
+            for (int k : {int('A'), int('Z'), VK_BACK, VK_BACK}) { tap(k); run(60); }
+            CHECK(w.disabled > before);
+            CHECK(IsWindowVisible(overlay())); // borrar letras no cierra el panel
+            for (int i = 0; i < 4; ++i) { tap(VK_NEXT); run(120); } // el resto de páginas, y de vuelta a Inicio
             tap(VK_DOWN);
-            run(500);
+            run(400);
             tap(VK_BACK);
             run(800);
             CHECK(!IsWindowVisible(overlay()));
