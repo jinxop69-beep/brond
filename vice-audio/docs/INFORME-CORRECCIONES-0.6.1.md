@@ -27,7 +27,7 @@ Está en `LevelKeeper::step`, en `src/media/level.cpp`, y también estaba en 0.5
 | Vuelve el volumen, pero no el equilibrio entre izquierda y derecha | La nota se borraba con un lado aún bajo | Se comparan los tres valores |
 | `Restaurar.cmd` se fiaba de la respuesta de Windows | Podía borrar la nota sin haber devuelto el volumen | Lee el resultado antes de borrarla |
 | Mueves tú el mezclador mientras la vuelta está siendo rechazada | Tu ajuste se multiplicaba, como si siguiera atenuado | Vale lo que pongas |
-| Con el sonido del todo a un lado, un redondeo daba un volumen de −0,00000004 | Fuera del rango que admite Windows; en las pruebas, la sesión dejaba de atenderse hasta apagar Vice Music | Limitado a cero |
+| Con el sonido del todo a un lado, un redondeo daba un volumen de −0,00000004 | Fuera del rango que admite Windows; en las pruebas, la sesión dejaba de atenderse. **No podía ocurrir jugando**: el mod nunca lleva el sonido a más del 70 % de un lado | Limitado a cero |
 
 El último no lo buscaba: apareció al exigir más a una prueba antigua, que no comprobaba ese paso.
 

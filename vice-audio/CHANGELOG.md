@@ -8,7 +8,7 @@ Sin funciones nuevas. Sin probar dentro del juego ni con la aplicación real de 
 - Lo mismo si Windows acepta el cambio pero no lo aplica, o solo devuelve una parte.
 - `Restaurar.cmd` también lo comprueba leyendo.
 - Si arreglas el volumen a mano mientras Windows rechaza la vuelta, se respeta lo que pongas.
-- Con el sonido del todo a un lado, un redondeo podía dejar de atender a Spotify.
+- Por precaución, un redondeo ya no puede dar un volumen por debajo de cero. No afectaba al juego.
 
 ## 0.6.0 (26 de diciembre de 2026) – LMB Moonshot
 
