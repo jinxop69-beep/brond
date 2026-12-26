@@ -17,6 +17,11 @@ elseif(VA_TSAN)
   add_link_options(-fsanitize=thread)
 endif()
 find_package(Threads REQUIRED)
+if(MSVC) # que la carpeta del código no acabe en el binario
+  file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" VA_SRC)
+  file(TO_NATIVE_PATH "${CMAKE_BINARY_DIR}" VA_BIN)
+  add_compile_options(/experimental:deterministic "/pathmap:${VA_BIN}=b" "/pathmap:${VA_SRC}=s" "/d1trimfile:${VA_SRC}\\")
+endif()
 
 add_library(va_miniaudio STATIC src/audio/miniaudio_impl.c)
 if(NOT MSVC)

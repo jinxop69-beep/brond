@@ -67,7 +67,12 @@ jobs:
           cmake --build build2 --config Release --parallel --target ViceAudio vice-audio-lab > /dev/null
           for f in ViceAudio.asi vice-audio-lab.exe; do
             sha256sum build/Release/$f build2/Release/$f
-            cmp build/Release/$f build2/Release/$f
+            cmp build/Release/$f build2/Release/$f || {
+              echo "bytes distintos: $(cmp -l build/Release/$f build2/Release/$f | wc -l)"
+              diff <(strings -n 6 build/Release/$f) <(strings -n 6 build2/Release/$f) | head -40
+              sha256sum src/core/app.cpp "$otra/src/core/app.cpp"
+              exit 1
+            }
           done
           cmake --version | head -1; grep CMAKE_GENERATOR: build/CMakeCache.txt; grep -rhE "CMAKE_CXX_COMPILER_VERSION " build/CMakeFiles/*/*.cmake
           grep -h -m1 "<WindowsTargetPlatformVersion>" build/ViceAudio.vcxproj
