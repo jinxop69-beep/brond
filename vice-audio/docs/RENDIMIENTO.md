@@ -1,8 +1,19 @@
-# Informe de rendimiento de 0.5.0
+# Informe de rendimiento de 0.6.0
 
 **No hay medidas dentro de GTA VI.** Lo de abajo se ha medido fuera del juego: indica el coste propio del mod, no los FPS de tu equipo. Para medirlos, sigue la tabla de `PRUEBAS.md`.
 
-## Coste medido
+## Cambio respecto a 0.5.0
+
+| Medida, misma máquina | 0.5.0 | 0.6.0 |
+|---|---|---|
+| Lógica del mod en Linux, media de seis tandas | 0,94 µs por fotograma | 1,04 µs por fotograma |
+| `.asi` en Wine, mediana | 104 µs | De 94 a 114 µs |
+| `.asi` en Windows (equipo compartido) | – | Mediana 9,5 µs; media 14 µs |
+| Memoria tras 3 horas simuladas a 144 fps | Sin crecer | Sin crecer |
+
+La diferencia, una décima de microsegundo, es lo que cuesta publicar el estado para otros mods. Un fotograma a 144 Hz dura 6900 µs. El dibujo y la ventana no han cambiado.
+
+## Coste medido en 0.5.0
 
 A 144 Hz un fotograma dura 6,9 ms.
 

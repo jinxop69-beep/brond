@@ -1,11 +1,12 @@
 # Guía de uso
 
-Vice Audio 0.5.0 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
+Vice Audio 0.6.0 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
 
 ## Requisitos
 
 - Windows 11 y LMB funcionando.
 - VISE instalado en LMB (deben estar `vise_core.dll` y `xinput1_4.dll` junto a `larp.exe`). El instalador no lo descarga.
+- **Con LMB 0.9 (Moonshot)**, `larp.exe` está en la carpeta principal de LMB, y VISE también debe estar ahí, no en `bin`. El lanzador de LMB 0.9.1 la pone en `bin` y así no se carga. Instálala con su `Install-VISE.cmd` en la carpeta principal. Detalles en `INFORME-MOONSHOT.md`.
 - Versión 1.0.2.1 del juego. Con otra, el mod no se activa y lo anota en el registro de VISE.
 
 ## Instalar
@@ -21,7 +22,7 @@ El instalador comprueba la suma SHA-256 de cada archivo antes de copiar. Si algo
 
 | Archivo | Qué hace |
 |---|---|
-| `Comprobar.cmd` | Muestra el estado sin cambiar nada; avisa de otros mods de radio |
+| `Comprobar.cmd` | Muestra el estado sin cambiar nada; avisa de otros mods de radio y, después de abrir el juego, dice si VISE cargó Vice Audio |
 | `Version-Anterior.cmd` | Vuelve a la versión que tenías antes de actualizar. Repítelo para deshacerlo |
 | `Restaurar.cmd` | Revierte `vise.ini`, devuelve los ajustes de Vice Audio a su valor inicial y, si quedó pendiente, el volumen de Spotify. No desinstala |
 | `Desinstalar.cmd` | Lo quita todo |
@@ -65,7 +66,7 @@ Pulsa F6 o LB + cruceta abajo.
 
 **Carátulas.** La incluida en tus MP3 y FLAC, o `cover.jpg` o `folder.jpg` de la carpeta. Con Spotify, la que la aplicación entrega a Windows.
 
-**Icono en el móvil (experimental).** En Ajustes puedes añadir un icono que abre Vice Music. Está apagado porque obliga a VISE a escribir en la memoria del móvil del juego, algo que sus autores no han probado y que podría cerrarlo. El atajo hace lo mismo sin ese riesgo.
+**Icono en el móvil (experimental).** En Ajustes puedes añadir un icono que abre Vice Music. Está apagado porque obliga a VISE a escribir en la memoria del móvil del juego, algo que sus autores no han probado y que podría cerrarlo. El atajo hace lo mismo sin ese riesgo. Con VISE 1.0.1 y LMB 0.9.1 pondrá "No disponible": VISE no puede usar el móvil en esa combinación.
 
 ## Playlists, favoritos y cola
 
@@ -165,7 +166,7 @@ Al elegir un acceso se abre la aplicación de Spotify, por delante del juego. Pu
 
 Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas, y vuelve sola. Si la pausas tú, en la aplicación o en Vice Music, sigue en pausa hasta que la reanudes. Al cerrar el juego se pausa si la había puesto Vice Audio.
 
-**Si Spotify se queda muy bajo** después de un cierre brusco del juego, ábrelo, pon algo a sonar y ejecuta `Restaurar.cmd`. También se arregla solo la próxima vez que juegues.
+**Si Spotify se queda muy bajo** después de un cierre brusco del juego, ábrelo, pon algo a sonar y ejecuta `Restaurar.cmd`. También se arregla solo la próxima vez que juegues. Si no se puede, te dice qué volumen tenías para que lo pongas en el mezclador de Windows.
 
 ## Configuración
 
@@ -196,6 +197,7 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 | `closed_gain`, `closed_cutoff_hz` | Volumen y corte de agudos con el coche cerrado |
 | `window`, `native_notices` | Ventana propia y avisos del juego |
 | `menu`, `toggle`, `next`, `prev`, `play`, `volume_up`, `volume_down`, `search`, `library` | Teclas: una letra, un número, `F1` a `F24`, `Num0` a `Num9`, `Num+`, `Num-`, `MediaPlay`, `none`... |
+| `share`, `control` en `[interop]` | Dejar que otros mods vean qué suena y que lo controlen |
 | `wheel_station` | **No recomendado.** VISE sustituye una emisora original hasta reiniciar el juego |
 
 ## Límites conocidos
@@ -211,6 +213,7 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 
 ## Si algo va mal
 
+- **F6 y F3 no hacen nada:** ejecuta `Comprobar.cmd`. Con LMB 0.9.1, lo más probable es que VISE esté en `bin`.
 - **Errores repetidos:** el mod se aparta, devuelve la radio original y lo intenta de nuevo a los 10, 30 y 120 segundos. Después se apaga hasta reiniciar.
 - **Dos arranques que acaban mal:** el siguiente es en modo seguro, con la emisora apagada y sin ventana, Spotify ni `wheel_station`. Tus ajustes no cambian.
 - **Otro mod de radio cargado** (TheBigRadVIo, AuxVI, Custom Radio, GTA6 FM, ViceRadio): Vice Audio no se puede encender y te dice con cuál choca. Quita uno de los dos y reinicia.

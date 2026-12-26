@@ -58,6 +58,7 @@ private:
     void step_radio(const GameState& s);
     bool mixer_on() const { return level_ && cfg_.spotify_world && cfg_.source == Source::Spotify; } // Windows deja cambiar su volumen
     void update_links();
+    void play_spotify(bool on);
     void obey(const Interop::Order& o, const GameState& s);
     void tell_others(const GameState& s);
     void store_links();
@@ -151,6 +152,8 @@ private:
     bool resumed_ = false;       // el jugador acaba de quitar la pausa: empieza en silencio y sube
     bool hosted_ = false;        // otro mod muestra la interfaz
     double next_tell_ = 0;
+    double asked_at_ = -100;     // última pausa o reanudación pedida a Spotify; su estado llega con retraso
+    bool asked_on_ = false;
     uint32_t track_serial_ = 0;
     std::string told_track_;
     bool phone_ui_ = true;

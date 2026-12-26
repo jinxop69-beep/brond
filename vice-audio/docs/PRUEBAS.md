@@ -11,25 +11,50 @@ El mundo simulado responde como dice la documentación de VISE. Si una función 
 
 ## Automáticas
 
-Ejecutadas el 26 de diciembre de 2026 sobre 0.5.0.
+Ejecutadas el 26 de diciembre de 2026 sobre 0.6.0.
 
 | Prueba | Linux | Wine 9 | Windows (GitHub Actions, MSVC) |
 |---|---|---|---|
 | Núcleo: unas 4300 comprobaciones | Pasa | Pasa | Pasa |
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
-| Adaptador de VISE simulado, 11 346 comprobaciones | Pasa | Pasa | Pasa |
+| Adaptador de VISE simulado, 11 348 comprobaciones | Pasa | Pasa | Pasa |
 | Interfaz dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
-| `.asi` cargado tres veces seguidas, 64 comprobaciones | – | Pasa | Pasa |
+| `.asi` cargado tres veces seguidas, unas 80 comprobaciones | – | Pasa | Pasa |
 | **Controles multimedia reales de Windows**, 24 comprobaciones | – | No disponibles | Pasa |
 | **Mezclador de volumen real de Windows**, 13 comprobaciones | – | Sin tarjeta de sonido | Pasa, con un cable de audio virtual |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
-| Instalador, 47 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
-| Actualizar de 0.4.0 a 0.5.0, volver y regresar, con los paquetes | PowerShell 7 | – | – |
+| Instalador, con carpetas de antes y de Moonshot, unas 60 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
+| Actualizar de 0.5.0 a 0.6.0, volver y regresar, con los paquetes | PowerShell 7 | – | – |
 | Nativas contra la tabla de VISE | 44 de 44 | – | – |
 | Sumas de las dependencias | Pasa | – | – |
 | Dos compilaciones en carpetas distintas dan el mismo archivo | – | – | Pasa |
 
 El número de comprobaciones varía un poco: algunas se repiten según el tiempo que tarden los hilos.
+
+### Pruebas nuevas de 0.6.0
+
+| Función | Cómo se prueba |
+|---|---|
+| Volumen de Spotify | Windows rechaza cambios, falla una salida de varias, desaparece otra, no se puede escribir la nota, y falla al cerrar. Con el código de 0.5.0 fallaban 12 de las 18 comprobaciones; ahora pasan todas |
+| Interfaz para otros mods | Argumentos no válidos, permisos, caducidad, órdenes repetidas, juego en pausa, cuatro mods a la vez con TSan, y uso después de cerrar |
+| Interfaz, con el `.asi` | Un cliente escrito en C se conecta, abre y cierra Vice Music y retiene el módulo mientras se descarga |
+| Dos copias | La segunda no arranca y la primera sigue |
+| Móvil no disponible | VISE responde con error: la fila lo dice y no actúa |
+| Moonshot | VISE solo en `bin`, en los dos sitios, traer los datos, fallo a mitad, volver a 0.5.0 y juego abierto |
+
+### Auditoría de lo que ya existía
+
+| Parte | Cómo se ha repasado | Resultado |
+|---|---|---|
+| Controles multimedia | Simulada, y con los controles reales de Windows y un reproductor de prueba | Sin fallos |
+| Auriculares | Simulada: vestuario, indicios, Jason y Lucía | Sin fallos |
+| Radio del vehículo | Simulada: apagar, devolver, misiones, recargas | Sin fallos |
+| Aplicación del móvil | Simulada: cada página, miles de pulsaciones | Un botón sin efecto con LMB 0.9.1; corregido |
+| Transiciones | Simulada: 2 horas de cambios al azar | Sin fallos |
+| Sonido espacial local | Medida en la señal, y grabada en Wine | Sin fallos ni cambios |
+| Volumen de Spotify | Simulada, provocando fallos; y en el mezclador real, sin ellos | Cinco errores; corregidos |
+
+Dos pruebas fallaron una vez durante el repaso, y en ambas el error era de la prueba. Una miraba la cola a mitad de llenarse; la otra no contaba con que el aviso de una canción nueva alarga la vida de la ventana.
 
 ### Pruebas nuevas de 0.5.0
 
@@ -86,14 +111,14 @@ La prueba con los controles de Windows usa un reproductor mudo propio que se pre
 
 **Fuzzing** (archivos dañados al azar, con detector de memoria). Cada archivo pasa por la lectura de etiquetas, carátula y sonido:
 
-| Formato | Archivos en 0.5.0 | Fallos |
+| Formato | Archivos en 0.6.0 | Fallos |
 |---|---|---|
-| OGG | 7103 | 0 |
-| FLAC | 3045 | 0 |
-| MP3 | 2068 | 0 |
-| WAV | 2693 | 0 |
+| OGG | 7356 | 0 |
+| FLAC | 3314 | 0 |
+| MP3 | 1996 | 0 |
+| WAV | 3024 | 0 |
 
-**Sonido grabado en Wine** (tonos de 200 Hz y 4 kHz; amplitud a 200 Hz). Repetido en 0.5.0, el resultado es idéntico al de 0.4.0:
+**Sonido grabado en Wine** (tonos de 200 Hz y 4 kHz; amplitud a 200 Hz). Medido en 0.5.0; el código que lo calcula no ha cambiado:
 
 | Situación | Izquierda | Derecha | 4 kHz respecto a 200 Hz |
 |---|---|---|---|
@@ -133,6 +158,7 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 
 | Nº | Paso | Resultado esperado |
 |---|---|---|
+| 0 | Con LMB 0.9: VISE junto a `larp.exe`, abre y cierra el juego, y ejecuta `Comprobar.cmd` | `VISE cargo Vice Audio`. Si no, para aquí y envía `vise.log` |
 | 1 | Arranca | En el registro de VISE: `[Vice Audio] Listo` |
 | 2 | Sube a un coche y pulsa F3 | Calla la radio original y suena tu música |
 | 3 | F6 y recorre las cinco secciones, con teclado y con mando (`LARP_TRAINER=1`) | Vice Music responde y el juego no |
@@ -176,7 +202,7 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 33b | Pon Conversaciones, Llamadas y Combates en "Baja" | Baja solo cuando toca y vuelve después. Si no, déjalo en "Sigue" |
 | 33c | Con ventanillas abiertas, dentro del coche; después, entra en un edificio con el coche sonando fuera | Menos graves; después, más apagada |
 | 33d | Sal del juego y vuelve a entrar | Misma canción, más o menos en el mismo segundo |
-| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.5.0 |
+| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.6.0 |
 | 35 | `Restaurar.cmd` y después `Desinstalar.cmd` | `vise.ini` y `plugins` como antes; todas las emisoras suenan |
 
 Si algo falla, envía el registro de VISE, `vice-audio.ini` y el número del paso.

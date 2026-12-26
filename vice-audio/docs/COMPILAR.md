@@ -45,7 +45,7 @@ bee04c50af64e2c913f1acfb9faa4bed29e6752b438bb0f79dac202ed887cc2c  ViceAudio.asi
 5fc4ebce27c57f2e124fc305e5ee52e53f8e28caa2ef8664abd6826e312062a6  vice-audio-lab.exe
 ```
 
-Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.5.0.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
+Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.6.0.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
 
 ## Pruebas adicionales en Windows
 

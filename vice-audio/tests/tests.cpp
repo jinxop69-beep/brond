@@ -2235,9 +2235,12 @@ static void test_interop() {
     ask(VICE_MUSIC_PAUSE); r.run(1); CHECK(!r.ms.playing); ask(VICE_MUSIC_PAUSE); r.run(1); CHECK(!r.ms.playing);
     x.quiet("escena", 0, 50); r.run(1); wait_for([&] { return x.quiet_level() == 1; }, 1000); r.run(1); CHECK(!r.ms.playing); // la pausa del jugador manda
     ask(VICE_MUSIC_PLAY); r.run(1); CHECK(r.ms.playing);
+    x.command("a", VICE_MUSIC_PAUSE, 0); x.command("a", VICE_MUSIC_PLAY, 0); r.run(1); CHECK(r.ms.playing && !r.ms.user_paused); // en el mismo fotograma: vale la última
+    x.command("a", VICE_MUSIC_PLAY, 0); x.command("a", VICE_MUSIC_PAUSE, 0); r.run(1); CHECK(!r.ms.playing && r.ms.user_paused); ask(VICE_MUSIC_PLAY); r.run(1);
     r.ms.can_next = false; r.run(0.2); CHECK(ask(VICE_MUSIC_NEXT) == VICE_MUSIC_UNAVAILABLE); // anuncio
     r.app->set_conflict("otro"); st = get(); CHECK((st.flags & VICE_MUSIC_BLOCKED) && ask(VICE_MUSIC_SET_STATION, 1) == VICE_MUSIC_UNAVAILABLE); r.app->set_conflict("");
     std::this_thread::sleep_for(std::chrono::milliseconds(1600)); { vice_music_state_v1 v{}; v.size = sizeof v; x.state(&v); CHECK((v.flags & VICE_MUSIC_GAME_STOPPED) && v.age_ms >= 1500 && x.command("a", VICE_MUSIC_PAUSE, 0) == VICE_MUSIC_UNAVAILABLE); }
+    r.app->config_for_tests().interop_share = false; x.open(false, true); r.run(0.3); CHECK(ask(VICE_MUSIC_SET_VOLUME, 0.7) == VICE_MUSIC_OK); x.open(true, true); r.run(0.3); // las órdenes no dependen de share
     // Muchos mods a la vez desde sus hilos.
     { std::vector<std::thread> ts; std::atomic<bool> stop{false}; std::atomic<int> bad{0};
       for (int k = 0; k < 4; ++k) ts.emplace_back([&, k] { const std::string me = "mod" + std::to_string(k);

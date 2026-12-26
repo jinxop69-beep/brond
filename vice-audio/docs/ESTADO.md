@@ -1,4 +1,4 @@
-# Estado de las funciones en 0.5.0
+# Estado de las funciones en 0.6.0
 
 **Comprobadas dentro de GTA VI: ninguna.** No he tenido acceso al juego. Tampoco a la aplicación de Spotify ni a un mando físico.
 
@@ -8,6 +8,19 @@
 | Implementadas, pendientes de probar en el juego | Pasan pruebas con un juego simulado |
 | Experimentales | Hay dudas razonables. Vienen apagadas |
 | Descartadas | No se pueden hacer con las condiciones acordadas |
+
+## Cómo se ha comprobado lo nuevo de 0.6.0
+
+| Función | Compilada | Simulada | En Windows real | Dentro del juego |
+|---|---|---|---|---|
+| Devolver el volumen de Spotify cuando Windows falla | Sí | Sí, provocando los fallos | Solo sin fallos: el mezclador real, con un reproductor de prueba | No |
+| Instalar con Moonshot y traer los datos de `bin` | – | Sí, con una copia vacía de las carpetas | Sí, en PowerShell 5.1 | No |
+| Detectar el juego abierto en la carpeta principal | – | – | Sí, con un programa llamado `larp.exe` | No |
+| Que LMB 0.9.1 cargue VISE desde la carpeta principal | – | No | No. Leído en su código y en avisos de usuarios | No |
+| "No disponible" si VISE pierde el móvil | Sí | Sí | – | No |
+| Interfaz para otros mods | Sí, con C y C++ | Sí | Sí, un cliente en C con el `.asi` real y un juego simulado | No |
+| Impedir dos copias a la vez | Sí | Sí | Sí, cargando dos | No |
+| Convivencia con XeSS FG, DLSS y Ray Reconstruction | Sin cambios | No | No | No |
 
 ## Implementadas y verificadas fuera del juego
 
@@ -64,7 +77,7 @@
 | Reaccionar a llamadas | VISE dice si existe la pantalla de llamada; no garantiza que haya una en curso |
 | Reaccionar a combates | Sin comprobar cuánto tarda en apagarse |
 | Reaccionar al motor apagado | Sin comprobar con motores averiados o al arrancar |
-| Icono en el móvil | VISE no lo ha ejecutado en el juego; puede cerrarlo |
+| Icono en el móvil | No disponible con VISE 1.0.1 y LMB 0.9.1. VISE no lo ha ejecutado en el juego; puede cerrarlo |
 | Atajos del mando sin abrir nada | Pueden chocar con acciones del juego |
 | `wheel_station` | Sustituye una emisora hasta reiniciar. No recomendada |
 

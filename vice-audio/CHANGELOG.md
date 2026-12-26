@@ -1,5 +1,34 @@
 # Cambios
 
+## 0.6.0 (26 de diciembre de 2026) – LMB Moonshot
+
+Sin probar dentro del juego ni con la aplicación real de Spotify. Con LMB 0.9.1, VISE debe estar junto a `larp.exe`; ver `INFORME-MOONSHOT.md`.
+
+### Corregido: volumen de Spotify
+
+- Si Windows rechazaba un cambio de volumen, el mod lo daba por hecho y después confundía su propio valor con el tuyo.
+- Al terminar, olvidaba tu volumen antes de comprobar que Windows lo había devuelto. Un fallo en ese momento podía dejarlo bajo para siempre.
+- Si no se podía escribir en disco la nota con tu volumen, lo bajaba igualmente. Ahora no lo toca sin tenerla.
+- Un error en una de las salidas de Spotify impedía devolver las demás.
+- Al cerrar el juego lo intenta hasta cuatro veces, no una.
+
+### LMB Moonshot
+
+- El instalador reconoce la nueva organización de carpetas y usa la VISE que carga LMB. Si está en el sitio equivocado, lo explica.
+- Ya detecta el juego abierto con Moonshot; antes podía instalar con él en marcha.
+- Si tenías Vice Audio en `bin`, copia tus ajustes, música y listas al sitio nuevo, sin borrar nada.
+- `Comprobar.cmd` lee `vise.log` y dice si VISE cargó Vice Audio la última vez.
+- "Icono en el móvil" pone "No disponible" cuando VISE no puede usar el móvil.
+
+### Para otros mods
+
+- Interfaz pública documentada: consultar qué suena, controlarlo, bajarlo un rato o mostrar otra interfaz. Ver `API.md`. Se puede desactivar en la sección `[interop]`.
+- Dos copias de Vice Audio ya no pueden funcionar a la vez.
+
+### Instalador
+
+- Si no puede devolver el volumen de Spotify, te dice cuál tenías.
+
 ## 0.5.0 (26 de diciembre de 2026) – Spotify en el mundo
 
 Spotify deja de ser solo un mando a distancia: ahora suena desde el coche. Sin probar dentro del juego ni con la aplicación real de Spotify.

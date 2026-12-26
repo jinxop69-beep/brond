@@ -2,7 +2,7 @@
 
 Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` para [VISE](https://github.com/letilav0/VISE), pensado para el port LMB (Larp More Better).
 
-> **Estado: prototipo 0.5.0, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
+> **Estado: prototipo 0.6.0, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
 
 - **Vice Music**: aplicación con búsqueda, biblioteca, playlists, favoritos, historial y cola, sobre el móvil del personaje o en la esquina de la pantalla.
 - **Música local** (MP3, FLAC, WAV, OGG) con orden aleatorio, repetición y fundidos.
@@ -12,12 +12,15 @@ Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` 
 - **Spotify**, desde su aplicación oficial: control, volumen, distancia y dirección con el mezclador de Windows. Su audio no se captura ni se procesa.
 - **Rueda de emisoras**: una emisora original a tu elección enciende Vice Audio, sin modificarla.
 - **Interfaz en una ventana externa**: no engancha DirectX, para no interferir con DLSS Ray Reconstruction ni XeSS Frame Generation.
+- **Interfaz para otros mods**, opcional y documentada.
 - Sin telemetría, sin red, sin credenciales, sin tocar archivos del juego ni partidas.
 
 | Documento | Contenido |
 |---|---|
 | [docs/GUIA.md](docs/GUIA.md) | Instalar, usar, configurar, desinstalar |
 | [docs/ESTADO.md](docs/ESTADO.md) | Funciones verificadas, experimentales y pendientes |
+| [docs/INFORME-MOONSHOT.md](docs/INFORME-MOONSHOT.md) | LMB 0.9: qué cambia, dónde poner VISE y estado de la corrección #1051 |
+| [docs/API.md](docs/API.md) | Cómo usar Vice Music desde otro mod |
 | [CHANGELOG.md](CHANGELOG.md) | Cambios de cada versión |
 | [docs/PRUEBAS.md](docs/PRUEBAS.md) | Resultados automáticos y protocolo para probar en el juego |
 | [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md) | Coste medido y decisiones para Frame Generation |

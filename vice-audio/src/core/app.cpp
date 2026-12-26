@@ -180,14 +180,19 @@ bool App::sounding() const {
     return cfg_.source == Source::Spotify ? ms_.playing : engine_.playing() && !user_paused_ && !es_.ended;
 }
 
+void App::play_spotify(bool on) {
+    media_->user_play(on);
+    resumed_ = asked_on_ = on;
+    asked_at_ = now_;
+}
+
 void App::toggle_play() {
     if (!cfg_.active) { set_active(true); return; }
     bool play = true;
     if (cfg_.source == Source::Spotify) {
         if (!media_) return;
         play = ms_.user_paused || !ms_.playing;
-        media_->user_play(play);
-        resumed_ = play;
+        play_spotify(play);
     } else if (es_.ended) { user_paused_ = false; engine_.replay(); }
     else if (user_paused_) user_paused_ = false;
     else if (engine_.playing()) { user_paused_ = true; play = false; }
@@ -764,13 +769,14 @@ void App::tick(double now, const Input& in) {
 // ---- Otros mods -------------------------------------------------------------------------------
 
 void App::obey(const Interop::Order& o, const GameState& s) { // lo mismo que harían las teclas
-    const bool sp = cfg_.source == Source::Spotify;
+    const bool sp = cfg_.source == Source::Spotify, on = o.command == VICE_MUSIC_PLAY;
     switch (o.command) {
-    case VICE_MUSIC_PLAY: if (cfg_.active && (!sounding() || (sp && ms_.user_paused))) toggle_play(); break;
-    case VICE_MUSIC_PAUSE:
+    case VICE_MUSIC_PLAY: case VICE_MUSIC_PAUSE:
         if (!cfg_.active) break;
-        if (!sp) user_paused_ = true;
-        else if (media_ && !ms_.user_paused) { media_->user_play(false); resumed_ = false; }
+        if (!sp) {
+            if (!on) user_paused_ = true;
+            else if (user_paused_ || es_.ended) toggle_play();
+        } else if (media_ && !(now_ - asked_at_ < 1 ? asked_on_ == on : on ? ms_.playing && !ms_.user_paused : ms_.user_paused)) play_spotify(on);
         break;
     case VICE_MUSIC_NEXT: case VICE_MUSIC_PREVIOUS: if (cfg_.active) skip(o.command == VICE_MUSIC_NEXT); break;
     case VICE_MUSIC_SET_STATION: set_active(o.value != 0); break;
@@ -789,7 +795,7 @@ void App::obey(const Interop::Order& o, const GameState& s) { // lo mismo que ha
 }
 
 void App::tell_others(const GameState& s) { // diez veces por segundo
-    if (!interop_ || !cfg_.interop_share || now_ < next_tell_) return;
+    if (!interop_ || now_ < next_tell_) return;
     next_tell_ = now_ + 0.1;
     const bool sp = cfg_.source == Source::Spotify, have = sp ? ms_.available : es_.has_track;
     const TrackInfo& t = sp ? ms_.track : es_.track;

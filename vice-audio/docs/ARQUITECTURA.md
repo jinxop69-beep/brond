@@ -6,7 +6,8 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
                                         App (lógica) ─ Engine (audio) ─ WASAPI
                 overlay_win ─ scene ────┤
                 smtc_win (Spotify) ─────┤
-                mixer_win (su volumen) ─┘
+                mixer_win (su volumen) ─┤
+                interop (otros mods) ───┘
 ```
 
 | Módulo | Responsabilidad | Portable |
@@ -25,6 +26,7 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 | `media/media_control` | Decidir reproducir o pausar (`MediaPilot`) y el hilo que lo cumple (`MediaWorker`) | Sí |
 | `media/level` | Volumen de Spotify: recordar el del usuario (`LevelKeeper`) y moverlo con suavidad (`LevelWorker`) | Sí |
 | `core/links` | Validar y guardar enlaces de Spotify | Sí |
+| `core/interop` | Estado y órdenes para otros mods; ver [API.md](API.md) | Sí |
 | `audio/engine`, `audio/dsp` | Decodificación, fundidos, cola y proceso en tiempo real | Sí |
 | `game/adapter.h` | Frontera con el juego | Sí |
 | `plugin/vise_adapter` | Traducción a nativas de VISE | Sí |
@@ -42,6 +44,7 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 | Ventana | Dibujar Vice Music y los avisos, descodificar la carátula | Dormido si no hay nada que mostrar; la ventana se destruye a los 10 s |
 | Spotify | Llamadas a Windows | Dormido si la fuente es local; cada espera tiene un máximo de 2 s y se acorta al cerrar |
 | Volumen de Spotify | Mezclador de Windows y apunte en disco | Dormido si no hay nada que mover ni devolver; reintentos espaciados si Windows falla |
+| De otros mods | `get_state`, `command`, `quiet`, `host_ui` | Solo copian o apuntan bajo un cerrojo breve; las órdenes las cumple el hilo del juego |
 | Guardado | Abrir enlaces, leer el portapapeles, escribir el INI y la marca de arranque; buscar otros mods de radio | Archivo temporal y renombrado |
 
 Si el juego deja de llamar a `tick` durante 1,5 s (pausa, carga), el audio local se silencia solo, o baja si así se ha elegido, durante 10 minutos como mucho.
@@ -80,6 +83,7 @@ Vice Audio puede pasar a ser el módulo Vice Music de un paquete mayor. Lo reuti
 | `ContextMachine`, `MomentTracker`, `EarsTracker` | Situación del personaje |
 | `GameAdapter` y `Demand` | Preguntar al juego solo lo que alguien necesita |
 | `MusicHost` | Lo que Vice Music pide a quien la aloja |
+| `Interop` | Usar Vice Music desde fuera, sin compartir código: la vía recomendada. Ver [API.md](API.md) |
 
 `View` conserva hoy un formato propio de música (el reproductor). Otra aplicación necesitaría añadir el suyo. No hay ningún otro módulo empezado.
 
@@ -93,7 +97,7 @@ Solo pausa lo que puso el mod. Un silencio de más de un segundo que nadie pidi�
 
 `App` calcula el mismo `AcousticTarget` que para la música local y `level_of` lo reduce a volumen y lado. `LevelWorker` recibe ese objetivo en cada fotograma, que también sirve de latido, y escribe en Windows como mucho cada 25 ms.
 
-`LevelKeeper` guarda lo que tenía el usuario y lo que escribió el mod. Si Windows muestra otra cosa, la ha cambiado el usuario y se respeta. El apunte en disco se escribe antes del primer cambio y se borra después de devolver el último. Contiene números y una huella de la sesión, no rutas ni nombres.
+`LevelKeeper` guarda lo que tenía el usuario y lo que escribió el mod. Si Windows muestra otra cosa, la ha cambiado el usuario y se respeta. Un valor cuenta como escrito solo si Windows lo acepta. El apunte en disco se escribe antes del primer cambio, y sin él no se toca nada; se borra después de devolver el último. Cada salida de Spotify se trata por separado y al cerrar hay hasta cuatro intentos. Contiene números y una huella de la sesión, no rutas ni nombres.
 
 Si algo falla aquí, `ready()` pasa a falso y Spotify vuelve a comportarse como en 0.4.0.
 
