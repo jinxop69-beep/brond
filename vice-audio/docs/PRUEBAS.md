@@ -19,6 +19,7 @@ Ejecutadas el 26 de diciembre de 2026 sobre 0.3.0.
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
 | Adaptador de VISE, 11 129 comprobaciones: argumentos, errores, cargas, vestuario, radio a pie y móvil | Pasa | Pasa | Pasa |
 | Menú y Vice Music dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
+| Actualizar de 0.2.1 a 0.3.0, volver y regresar, con los paquetes reales | PowerShell 7 | – | – |
 | `.asi` cargado tres veces seguidas, 61 comprobaciones | – | Pasa | Pasa |
 | **Controles multimedia reales de Windows**, 18 comprobaciones | – | No disponibles | Pasa |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
@@ -71,13 +72,13 @@ La prueba con los controles de Windows usa un reproductor mudo propio que se pre
 | MP3 | 1798 | 3588 | 0 |
 | WAV | 2647 | 5238 | 0 |
 
-**Sonido grabado en Wine** con 0.2.1; la parte espacial no ha cambiado (tonos de 200 Hz y 4 kHz):
+**Sonido grabado en Wine** (tonos de 200 Hz y 4 kHz; amplitud a 200 Hz). El resultado es idéntico con 0.2.1 y 0.3.0. La tabla de la 0.2.1 mezclaba dos formas de medir; esta la corrige:
 
 | Situación | Izquierda | Derecha | 4 kHz respecto a 200 Hz |
 |---|---|---|---|
 | Dentro | 0,240 | 0,240 | 100 % |
-| Fuera a 6 m, coche a la derecha, cerrado | 0,010 | 0,031 | 1 % |
-| Igual, puerta delantera abierta | 0,018 | 0,055 | 30 % |
+| Fuera a 6 m, coche a la derecha, cerrado | 0,014 | 0,044 | 1 % |
+| Igual, puerta delantera abierta | 0,025 | 0,075 | 30 % |
 | A 100 m | 0 | 0 | – |
 
 El coste está en `RENDIMIENTO.md`.
