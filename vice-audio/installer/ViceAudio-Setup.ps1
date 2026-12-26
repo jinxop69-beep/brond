@@ -1,14 +1,15 @@
 <#
 Vice Audio: instalar, desinstalar, restaurar la configuracion o comprobar.
 No descarga nada, no pide permisos de administrador, no toca archivos del juego ni partidas.
-  -Accion Instalar | Desinstalar | Restaurar | Comprobar
+  -Accion Instalar | Desinstalar | Restaurar | Anterior | Comprobar
                    Restaurar deshace el cambio de vise.ini y devuelve los ajustes de Vice Audio a su valor inicial
+                   Anterior vuelve a la version que habia antes de actualizar; repetirlo deshace el cambio
   -Bin "ruta"      carpeta donde esta vise_core.dll (la carpeta bin de LMB)
   -AjustarVise     pone frame_gen_compat = safe en vise.ini (con copia; se revierte al desinstalar)
   -BorrarMusica    al desinstalar, borra tambien la carpeta de musica
 #>
 param(
-    [ValidateSet('Instalar', 'Desinstalar', 'Restaurar', 'Comprobar')][string]$Accion = 'Instalar',
+    [ValidateSet('Instalar', 'Desinstalar', 'Restaurar', 'Anterior', 'Comprobar')][string]$Accion = 'Instalar',
     [string]$Bin = '',
     [switch]$AjustarVise,
     [switch]$BorrarMusica,
@@ -16,7 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
-$Version = '0.2.0'
+$Version = '0.2.1'
 
 function Fallo([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
@@ -110,6 +111,10 @@ function Leer-Registro {
     if (-not (Test-Path -LiteralPath $registro)) { return $null }
     try { return [IO.File]::ReadAllText($registro) | ConvertFrom-Json } catch { Write-Host '[!]  instalacion.json esta danado; se ignora'; return $null }
 }
+function Guardar-Registro([string]$ver, [string]$huellaAsi, $vise, $anterior) {
+    $j = [pscustomobject]@{ producto = 'Vice Audio'; version = $ver; asi = $huellaAsi; viseIni = $vise; anterior = $anterior } | ConvertTo-Json
+    Escribir-Texto $registro $j (New-Object Text.UTF8Encoding($false))
+}
 function Huella([string]$f) { return (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLowerInvariant() }
 
 $destino = Buscar-Bin
@@ -123,13 +128,15 @@ $asi = Join-Path $plugins 'ViceAudio.asi'
 $datos = Join-Path $plugins 'ViceAudio'
 $registro = Join-Path $datos 'instalacion.json'
 $respaldo = Join-Path $datos 'respaldo'
+$asiAnterior = Join-Path $respaldo 'ViceAudio.asi.anterior'
 $copiaIni = "$ini.vice-audio.bak"
-$propios = 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'Restaurar.cmd', 'Comprobar.cmd', 'LICENCIAS.txt'
+$propios = 'ViceAudio-Setup.ps1', 'Desinstalar.cmd', 'Restaurar.cmd', 'Version-Anterior.cmd', 'Comprobar.cmd', 'LICENCIAS.txt'
 
 function Otros-Mods {
     if (-not (Test-Path -LiteralPath $plugins)) { return @() }
-    return @(Get-ChildItem -LiteralPath $plugins -Recurse -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -match '^(spotify_radio|gta6-fm|gta6-custom-radio|viceradio)[^\\]*\.(asi|dll)$' } | ForEach-Object { $_.Name } | Sort-Object -Unique)
+    # Nombres exactos y solo donde VISE los carga: las copias de seguridad de otros mods no cuentan.
+    return @(Get-ChildItem -LiteralPath $plugins -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^(spotify_radio|gta6-fm|gta6-custom-radio|viceradio)\.asi$' } | ForEach-Object { $_.Name } | Sort-Object -Unique)
 }
 
 # Deshace el cambio en vise.ini. Si nadie mas lo ha tocado, vuelve byte a byte a la copia.
@@ -206,17 +213,21 @@ if ($Accion -eq 'Instalar') {
 
     # Todo lo que se va a sustituir se guarda antes. Si algo falla, se deshace.
     $habiaDatos = Test-Path -LiteralPath $datos
+    $habiaRespaldo = Test-Path -LiteralPath $respaldo
     $habiaPlugins = Test-Path -LiteralPath $plugins
     $guardado = @{}
-    foreach ($f in @($asi, $ini, $registro) + @($propios | ForEach-Object { Join-Path $datos $_ })) {
+    foreach ($f in @($asi, $ini, $registro, $asiAnterior) + @($propios | ForEach-Object { Join-Path $datos $_ })) {
         if (Test-Path -LiteralPath $f) { $guardado[$f] = [IO.File]::ReadAllBytes($f) } else { $guardado[$f] = $null }
     }
     $habiaCopia = Test-Path -LiteralPath $copiaIni
     try {
         New-Item -ItemType Directory -Force -Path $plugins, $datos, (Join-Path $datos 'music') | Out-Null
-        if (Test-Path -LiteralPath $asi) { # la version anterior queda a mano
+        $anterior = Campo $previo 'anterior'
+        if ((Test-Path -LiteralPath $asi) -and (Huella $asi) -ne $vistos['ViceAudio.asi']) { # reinstalar lo mismo no pisa la copia
             New-Item -ItemType Directory -Force -Path $respaldo | Out-Null
-            Copy-Item -LiteralPath $asi -Destination (Join-Path $respaldo 'ViceAudio.asi.anterior') -Force
+            Copy-Item -LiteralPath $asi -Destination $asiAnterior -Force
+            $verAnterior = Campo $previo 'version'; if (-not $verAnterior) { $verAnterior = 'anterior a 0.2.0' }
+            $anterior = [pscustomobject]@{ version = $verAnterior; asi = (Huella $asiAnterior) }
             $conf = Join-Path $datos 'vice-audio.ini'
             if (Test-Path -LiteralPath $conf) { Copy-Item -LiteralPath $conf -Destination (Join-Path $respaldo 'vice-audio.ini.anterior') -Force }
         }
@@ -238,8 +249,7 @@ if ($Accion -eq 'Instalar') {
                 else { $cambio = [pscustomobject]@{ clave = 'frame_gen_compat'; antes = $antes; puesto = 'safe'; creado = -not $existe; huella = (Huella $ini) } }
             }
         }
-        $j = [pscustomobject]@{ producto = 'Vice Audio'; version = $Version; asi = (Huella $asi); viseIni = $cambio } | ConvertTo-Json
-        Escribir-Texto $registro $j (New-Object Text.UTF8Encoding($false))
+        Guardar-Registro $Version (Huella $asi) $cambio $anterior
         if ($env:VICE_AUDIO_PRUEBA_FALLO) { throw 'Fallo provocado por las pruebas.' }
     } catch {
         $motivo = $_.Exception.Message
@@ -250,6 +260,7 @@ if ($Accion -eq 'Instalar') {
             } catch { Write-Host "No se pudo devolver $f a su estado: $($_.Exception.Message)" }
         }
         if (-not $habiaCopia -and (Test-Path -LiteralPath $copiaIni)) { Remove-Item -LiteralPath $copiaIni -Force }
+        if (-not $habiaRespaldo -and (Test-Path -LiteralPath $respaldo)) { Remove-Item -LiteralPath $respaldo -Recurse -Force }
         if (-not $habiaDatos -and (Test-Path -LiteralPath $datos)) { Remove-Item -LiteralPath $datos -Recurse -Force } # recien creada: solo contiene lo nuestro
         if (-not $habiaPlugins -and (Test-Path -LiteralPath $plugins) -and @(Get-ChildItem -LiteralPath $plugins -Force).Count -eq 0) { Remove-Item -LiteralPath $plugins -Force }
         Fallo "$motivo Se ha dejado todo como estaba."
@@ -264,8 +275,7 @@ if ($Accion -eq 'Restaurar') {
     $previo = Leer-Registro
     if (-not $previo) { Fallo 'Vice Audio no esta instalado aqui.' }
     Revertir-Vise $previo
-    $j = [pscustomobject]@{ producto = 'Vice Audio'; version = (Campo $previo 'version'); asi = (Campo $previo 'asi'); viseIni = $null } | ConvertTo-Json
-    Escribir-Texto $registro $j (New-Object Text.UTF8Encoding($false))
+    Guardar-Registro (Campo $previo 'version') (Campo $previo 'asi') $null (Campo $previo 'anterior')
     $conf = Join-Path $datos 'vice-audio.ini'
     if (Test-Path -LiteralPath $conf) {
         New-Item -ItemType Directory -Force -Path $respaldo | Out-Null
@@ -273,6 +283,30 @@ if ($Accion -eq 'Restaurar') {
         Write-Host 'Ajustes de Vice Audio: valores iniciales la proxima vez (copia en la carpeta respaldo)'
     }
     Write-Host 'Configuracion restaurada. El mod sigue instalado.' -ForegroundColor Green
+    exit 0
+}
+
+if ($Accion -eq 'Anterior') {
+    $previo = Leer-Registro
+    if (-not $previo -or -not (Test-Path -LiteralPath $asi)) { Fallo 'Vice Audio no esta instalado aqui.' }
+    if (-not (Test-Path -LiteralPath $asiAnterior)) { Fallo 'No hay ninguna version anterior guardada.' }
+    $a = Campo $previo 'anterior'
+    $verA = Campo $a 'version'; if (-not $verA) { $verA = 'anterior' }
+    if ((Campo $a 'asi') -and (Campo $a 'asi') -ne (Huella $asiAnterior)) { Fallo 'La copia de la version anterior esta danada o modificada. No se ha cambiado nada.' }
+    $nuevo = [IO.File]::ReadAllBytes($asi); $viejo = [IO.File]::ReadAllBytes($asiAnterior)
+    $regViejo = [IO.File]::ReadAllBytes($registro)
+    $actual = [pscustomobject]@{ version = (Campo $previo 'version'); asi = (Huella $asi) }
+    try {
+        [IO.File]::WriteAllBytes($asi, $viejo)
+        [IO.File]::WriteAllBytes($asiAnterior, $nuevo)
+        Guardar-Registro $verA (Huella $asi) (Campo $previo 'viseIni') $actual
+        if ($env:VICE_AUDIO_PRUEBA_FALLO) { throw 'Fallo provocado por las pruebas.' }
+    } catch {
+        $motivo = $_.Exception.Message
+        [IO.File]::WriteAllBytes($asi, $nuevo); [IO.File]::WriteAllBytes($asiAnterior, $viejo); [IO.File]::WriteAllBytes($registro, $regViejo)
+        Fallo "$motivo Se ha dejado todo como estaba."
+    }
+    Write-Host "Ahora esta instalada la version $verA. Tus ajustes, musica y listas no se han tocado. Repite para volver a la $($actual.version)." -ForegroundColor Green
     exit 0
 }
 

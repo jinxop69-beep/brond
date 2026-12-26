@@ -155,6 +155,12 @@ GameState ViseAdapter::poll(double now, const Handle& source, bool need_source) 
         slow_ = {};
         if (!call<bool>(n::ENTITY::DOES_ENTITY_EXIST, ped)) return s;
         slow_.blocked = maybe<bool>(0, false, n::CAMERA::IS_SCREEN_FADED_OUT) || maybe<bool>(1, false, n::ANIMSCENE::_IS_CUTSCENE_PLAYING);
+        // Cambio de personaje y pantallas de carga. Ninguna dura minutos: si una consulta se queda
+        // en "sí" (nadie las ha comprobado dentro del juego), se ignora hasta que diga "no".
+        const bool busy = maybe<bool>(6, false, n::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS) || maybe<bool>(7, false, n::DLC::GET_IS_LOADING_SCREEN_ACTIVE);
+        if (!busy) busy_since_ = -1;
+        else if (busy_since_ < 0) busy_since_ = now;
+        slow_.blocked = slow_.blocked || (busy && now - busy_since_ < 120);
         // "In any vehicle" (y no "using"): durante la animación de entrada aún se oye desde fuera.
         slow_.in_vehicle = call<bool>(n::PED::IS_PED_IN_ANY_VEHICLE, ped, false, false, false);
         if (slow_.in_vehicle) {

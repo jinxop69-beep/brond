@@ -52,6 +52,23 @@ jobs:
           & "$r\va_ui_preview.exe" dist\ui
           & "$r\va_asi_host.exe" "$r\ViceAudio.asi"
           exit $LASTEXITCODE
+      - name: Controles multimedia reales de Windows
+        shell: powershell
+        run: |
+          & build\Release\va_smtc_test.exe
+          if ($LASTEXITCODE -eq 77) { Write-Host '::warning::SMTC no disponible en este ejecutor: prueba omitida'; exit 0 }
+          exit $LASTEXITCODE
+      - name: Compilacion reproducible
+        shell: bash
+        run: |
+          cmake -S . -B build2 -A x64 > /dev/null
+          cmake --build build2 --config Release --parallel --target ViceAudio vice-audio-lab > /dev/null
+          for f in ViceAudio.asi vice-audio-lab.exe; do
+            sha256sum build/Release/$f build2/Release/$f
+            cmp build/Release/$f build2/Release/$f
+          done
+          cmake --version | head -1; ls "/c/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC" || true
+          grep -E "CMAKE_VS_WINDOWS_TARGET|CMAKE_GENERATOR:" build/CMakeCache.txt; grep -rhE "CMAKE_CXX_COMPILER_VERSION|CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION" build/CMakeFiles/*/*.cmake | head -3
       - uses: actions/upload-artifact@v4
         if: always()
         with:

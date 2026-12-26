@@ -77,14 +77,59 @@ Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto)) -and -not (Test-Path -
 [IO.File]::WriteAllText($ini, [IO.File]::ReadAllText($ini, $ansi).Replace('=auto', ' = safe'), $ansi)
 [IO.File]::WriteAllText((Join-Path $d 'instalacion.json'), '{"producto":"Vice Audio","asi":"x","viseIni":{"clave":"frame_gen_compat","antes":"auto","puesto":"safe","creado":false}}')
 Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-AjustarVise', '-Bin', $bin)
-Check ($rc -eq 0 -and $salida -match '0\.2\.0, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
+Check ($rc -eq 0 -and $salida -match '0\.2\.1, integro' -and [IO.File]::ReadAllText((Join-Path $d 'vice-audio.ini')) -eq 'ajustes') 'actualiza desde 0.1.0 y conserva los ajustes'; if ($rc) { $salida }
 Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'viejo') 'guarda la version anterior'
+Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
+Check ($rc -eq 0 -and [IO.File]::ReadAllText($ini, $ansi).Contains('auto') -and -not (Test-Path -LiteralPath $d)) 'desinstala tras actualizar y revierte vise.ini'
+# Actualizar desde 0.2.0 y volver atras, con ajustes, musica y listas del usuario
+Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
+[void][IO.Directory]::CreateDirectory((Join-Path $d 'music'))
+[IO.File]::WriteAllText($asi, 'asi-020')
+$h020 = (Get-FileHash -LiteralPath $asi).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText((Join-Path $d 'instalacion.json'), "{""producto"":""Vice Audio"",""version"":""0.2.0"",""asi"":""$h020"",""viseIni"":null}")
+$mios = @{ 'vice-audio.ini' = "[radio]`r`nactive = 1"; 'music/noche.m3u8' = "a.mp3`nb.mp3"; 'music/a.mp3' = 'aa' }
+foreach ($k in $mios.Keys) { [IO.File]::WriteAllText((Join-Path $d $k), $mios[$k]) }
+function Mios { foreach ($k in $mios.Keys) { if ([IO.File]::ReadAllText((Join-Path $d $k)) -cne $mios[$k]) { return $false } } return $true }
+$antes = Foto
+$env:VICE_AUDIO_PRUEBA_FALLO = '1'
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
+$env:VICE_AUDIO_PRUEBA_FALLO = $null
+Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto))) 'una actualizacion fallida deja 0.2.0 intacta'
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
+Check ($rc -eq 0 -and $salida -match '0\.2\.1, integro' -and (Mios)) 'actualiza desde 0.2.0 conservando ajustes, musica y listas'; if ($rc) { $salida }
+Correr $setup @('-Accion', 'Instalar', '-SinPreguntas', '-Bin', $bin)
+Check ([IO.File]::ReadAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior')) -eq 'asi-020') 'reinstalar no pierde la copia de la version anterior'
+$local = Join-Path $d 'ViceAudio-Setup.ps1'; $h021 = (Get-FileHash -LiteralPath $asi).Hash
+$antes = Foto
+$env:VICE_AUDIO_PRUEBA_FALLO = '1'
+Correr $local @('-Accion', 'Anterior', '-SinPreguntas')
+$env:VICE_AUDIO_PRUEBA_FALLO = $null
+Check ($rc -ne 0 -and -not (Compare-Object $antes (Foto))) 'volver atras fallido se deshace'
+Correr $local @('-Accion', 'Anterior', '-SinPreguntas')
+Check ($rc -eq 0 -and [IO.File]::ReadAllText($asi) -eq 'asi-020' -and (Mios)) 'vuelve a la version anterior sin tocar lo del usuario'; if ($rc) { $salida }
+Correr $local @('-Accion', 'Comprobar')
+Check ($salida -match '0\.2\.0, integro') 'y el registro lo refleja'
+Correr $local @('-Accion', 'Anterior', '-SinPreguntas')
+Check ($rc -eq 0 -and (Get-FileHash -LiteralPath $asi).Hash -eq $h021 -and (Mios)) 'repetirlo regresa a la nueva'
+[IO.File]::WriteAllText((Join-Path $d 'respaldo/ViceAudio.asi.anterior'), 'alterado')
+Correr $local @('-Accion', 'Anterior', '-SinPreguntas')
+Check ($rc -ne 0 -and (Get-FileHash -LiteralPath $asi).Hash -eq $h021) 'no restaura una copia alterada'
+
+# Copias de seguridad y nombres parecidos no son un conflicto
+$copia = Join-Path $bin 'plugins/spotify_radio/backup/1/plugins'
+[void][IO.Directory]::CreateDirectory($copia)
+[IO.File]::WriteAllText((Join-Path $copia 'spotify_radio.asi'), 'x')
+foreach ($f in 'spotify_radio.asi.off', 'mi_spotify_radio.asi', 'spotify_radio_helper.dll') { [IO.File]::WriteAllText((Join-Path $bin "plugins/$f"), 'x') }
+Correr $setup @('-Accion', 'Comprobar', '-Bin', $bin)
+Check ($salida -notmatch 'Otro mod de radio') 'copias de seguridad y nombres parecidos no dan aviso'
 [IO.File]::WriteAllText((Join-Path $bin 'plugins/spotify_radio.asi'), 'x')
 Correr $setup @('-Accion', 'Comprobar', '-Bin', $bin)
 Check ($salida -match 'Otro mod de radio: spotify_radio') 'avisa de otro mod de radio'
 Remove-Item -LiteralPath (Join-Path $bin 'plugins/spotify_radio.asi')
 Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-Bin', $bin)
-Check ($rc -eq 0 -and [IO.File]::ReadAllText($ini, $ansi).Contains('auto') -and -not (Test-Path -LiteralPath $d)) 'desinstala tras actualizar y revierte vise.ini'
+Check ($rc -eq 0 -and (Test-Path -LiteralPath (Join-Path $d 'music/noche.m3u8')) -and @(Get-ChildItem -LiteralPath $d -Recurse -File).Count -eq 2) 'desinstalar solo deja la musica y las listas'
+Correr $setup @('-Accion', 'Desinstalar', '-SinPreguntas', '-BorrarMusica', '-Bin', $bin)
+Check (-not (Test-Path -LiteralPath $d) -and -not (Test-Path -LiteralPath $asi)) 'y se puede borrar todo'
 
 $vacio = Join-Path $base 'vacio'; Copy-Item -LiteralPath $Paquete -Destination $vacio -Recurse
 [IO.File]::WriteAllText((Join-Path $vacio 'SHA256SUMS.txt'), '')

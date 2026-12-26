@@ -1,4 +1,5 @@
 #include "core/app.h"
+#include "core/conflict.h"
 #include "core/recovery.h"
 #include "miniaudio.h"
 #include "core/text.h"
@@ -73,12 +74,24 @@ struct FakeGame : GameAdapter {
     void hold_menu_controls() override { ++holds; }
 };
 
+// Reproductor simulado gobernado por el MediaPilot real; cada fotograma son 0,05 s.
 struct FakeMedia : MediaControl {
     MediaStatus& s; std::vector<MediaCommand>& log; bool& enabled;
+    MediaPilot pilot;
+    double t = 0;
     FakeMedia(MediaStatus& a, std::vector<MediaCommand>& b, bool& c) : s(a), log(b), enabled(c) {}
-    MediaStatus status() override { return s; }
-    void send(MediaCommand c) override { log.push_back(c); if (c == MediaCommand::Play) s.playing = true; if (c == MediaCommand::Pause) s.playing = false; }
-    void set_enabled(bool on) override { enabled = on; }
+    void status(MediaStatus& out) override { s.user_paused = pilot.user_paused(); out = s; }
+    void set_goal(MediaGoal g, bool watch) override {
+        t += 0.05;
+        enabled = watch || g != MediaGoal::Off;
+        pilot.set_goal(g, t);
+        const auto o = pilot.step(s, t);
+        if (o == MediaPilot::Order::None) return;
+        log.push_back(o == MediaPilot::Order::Play ? MediaCommand::Play : MediaCommand::Pause);
+        s.playing = o == MediaPilot::Order::Play;
+    }
+    void user_play(bool on) override { pilot.user_play(on, t); }
+    void skip(bool f) override { log.push_back(f ? MediaCommand::Next : MediaCommand::Prev); pilot.skipped(t); }
 };
 
 static void test_config() {
@@ -319,8 +332,9 @@ struct Rig {
         game.s.ready = true;
         open(media);
     }
+    App::Options opt{false, false, false, {}};
     void open(bool media = true) {
-        app = std::make_unique<App>(dir, game, media ? std::make_unique<FakeMedia>(ms, log, media_on) : nullptr, false);
+        app = std::make_unique<App>(dir, game, media ? std::make_unique<FakeMedia>(ms, log, media_on) : nullptr, opt);
         wait_for([&] { return app->engine().status().has_track; });
     }
     void run(double seconds, Input in = {}) {
@@ -462,7 +476,7 @@ static void test_app_spotify() {
     r.ms.playing = false; // pausado desde Spotify: se respeta
     r.run(2);
     CHECK(r.log.size() == n);
-    r.ms.playing = true;
+    r.ms.playing = true; r.run(0.2);
     r.leave(); r.run(0.5);
     CHECK(!r.ms.playing);
     r.enter(1); r.run(0.5);
@@ -670,12 +684,11 @@ static void test_app_missions() {
     r.game.s.scripted_radio = false;
     // Apartarse ante errores: silencio y radio original.
     r.app->stand_down();
-    CHECK(!e.playing() && r.game.s.game_radio_on);
-    r.game.s.game_radio_on = false; r.run(1);
-    r.app->set_conflict("otro.asi");
-    CHECK(!r.app->config().active);
-    r.run(0.5, Rig::toggle());
-    CHECK(r.app->config().active); // avisa, pero no lo impide
+    CHECK(!e.playing());
+    r.app->idle_tick(r.now += 0.3); // apartado, solo devuelve la radio
+    CHECK(r.game.s.game_radio_on && !e.playing());
+    r.run(1);
+    CHECK(e.playing() && !r.game.s.game_radio_on); // vuelve sin creer que la encendió el jugador
     // Spotify: una cinemática la pausa; un fundido breve no.
     Rig q("app9");
     q.ms.available = true; q.app->config_for_tests().source = Source::Spotify;
@@ -683,7 +696,7 @@ static void test_app_missions() {
     CHECK(q.ms.playing);
     q.game.s.blocked = true; q.run(0.5); CHECK(q.ms.playing);
     q.run(1); CHECK(!q.ms.playing);
-    q.game.s.blocked = false; q.run(0.3); CHECK(q.ms.playing);
+    q.game.s.blocked = false; q.run(0.7); CHECK(q.ms.playing);
     q.ms.can_next = false; q.run(0.1); const size_t n = q.log.size();
     Input next; next.next = true; q.run(0.1, next);
     CHECK(q.log.size() == n);
@@ -718,6 +731,423 @@ static void test_app_pages() {
     CHECK(Config::load(r.dir / "vice-audio.ini", r.app->config_for_tests()));
 }
 
+// ---- 0.2.1 ----------------------------------------------------------------------------------------
+
+static void test_pilot() {
+    using O = MediaPilot::Order;
+    MediaStatus on, off, gone; // sonando, en pausa, sin sesión
+    on.available = off.available = true; on.playing = true;
+    double t = 0;
+    { // música que ya sonaba antes de encender la emisora: ni en reposo ni a pie se toca
+        MediaPilot p;
+        CHECK(p.step(on, t) == O::None && p.idle());
+        p.set_goal(MediaGoal::Hold, t);
+        CHECK(p.step(on, t) == O::None);
+    }
+    { // carga: pausa, confirma y reanuda
+        MediaPilot p;
+        p.set_goal(MediaGoal::Play, t);
+        CHECK(p.step(off, t) == O::Play && p.step(on, t += 0.3) == O::None);
+        p.set_goal(MediaGoal::Hold, t += 5);
+        CHECK(p.step(on, t) == O::Pause && p.step(off, t += 0.3) == O::None && p.step(off, t += 1.1) == O::None && !p.user_paused());
+        p.set_goal(MediaGoal::Play, t += 5);
+        CHECK(p.step(off, t) == O::Play);
+        // Una orden de reproducir que llega tarde, ya en otra carga, no se confunde con el usuario.
+        p.set_goal(MediaGoal::Hold, t += 0.1);
+        CHECK(p.step(on, t += 0.3) == O::Pause);
+        // Apagar: pausa y después reposo.
+        p.step(off, t += 0.3);
+        p.set_goal(MediaGoal::Off, t);
+        CHECK(!p.idle()); p.step(off, t += 0.3); p.step(off, t += 1.1); CHECK(p.idle());
+    }
+    { // pausa hecha en Spotify: sobrevive a cinemáticas; al darle a reproducir, vuelve a mandar
+        MediaPilot p;
+        p.set_goal(MediaGoal::Play, t); p.step(on, t);
+        p.step(off, t += 5); CHECK(!p.user_paused());
+        CHECK(p.step(off, t += 1.1) == O::None && p.user_paused());
+        p.set_goal(MediaGoal::Hold, t += 5); CHECK(p.step(off, t) == O::None);
+        p.set_goal(MediaGoal::Play, t += 5); CHECK(p.step(off, t) == O::None && p.step(off, t += 20) == O::None);
+        p.step(on, t += 1); CHECK(!p.user_paused());
+        p.step(on, t += 1);
+        p.set_goal(MediaGoal::Hold, t += 5); CHECK(p.step(on, t) == O::Pause);
+        // El usuario la pone a propósito durante la espera: no se pelea con él.
+        p.step(off, t += 0.3); p.step(off, t += 1.1);
+        CHECK(p.step(on, t += 1) == O::None && p.step(on, t += 1) == O::None);
+    }
+    { // pausa justo antes de una cinemática, sin tiempo para confirmarla
+        MediaPilot p;
+        p.set_goal(MediaGoal::Play, t); p.step(on, t);
+        p.step(off, t += 3);
+        p.set_goal(MediaGoal::Hold, t += 0.2); p.step(off, t);
+        p.set_goal(MediaGoal::Play, t += 9);
+        CHECK(p.user_paused() && p.step(off, t) == O::None);
+    }
+    { // pausa desde el menú y encender de nuevo
+        MediaPilot p;
+        p.set_goal(MediaGoal::Play, t); p.step(on, t);
+        p.user_play(false, t); CHECK(p.step(on, t) == O::Pause);
+        p.set_goal(MediaGoal::Hold, t += 0.1); CHECK(p.step(on, t) == O::Pause); // aún sonaba
+        p.step(off, t += 0.3); p.step(off, t += 1.1);
+        p.set_goal(MediaGoal::Play, t); CHECK(p.step(off, t) == O::None);
+        p.user_play(true, t); CHECK(p.step(off, t) == O::Play);
+        p.user_play(false, t); p.step(off, t += 2);
+        p.set_goal(MediaGoal::Off, t); p.set_goal(MediaGoal::Play, t += 1);
+        CHECK(!p.user_paused() && p.step(off, t) == O::Play);
+    }
+    { // Spotify se cierra (con su pausa previa) y vuelve
+        MediaPilot p;
+        p.set_goal(MediaGoal::Play, t); p.step(on, t);
+        p.step(off, t += 1); p.step(off, t += 1.1); CHECK(p.user_paused());
+        p.step(gone, t += 0.5); CHECK(!p.user_paused());
+        CHECK(p.step(off, t += 60) == O::Play);
+        p.step(on, t += 0.5);
+        p.set_goal(MediaGoal::Hold, t += 1); CHECK(p.step(on, t) == O::Pause);
+        p.step(gone, t += 1);
+        CHECK(p.step(on, t += 5) == O::Pause); // reabierto y sonando en plena carga
+        // Pausado por el usuario desde el menú: cerrar y abrir no lo reanuda.
+        p.set_goal(MediaGoal::Play, t += 5); p.step(on, t); p.user_play(false, t); p.step(on, t);
+        p.step(off, t += 1); p.step(gone, t += 1); CHECK(p.step(off, t += 9) == O::None);
+    }
+    { // cambio de canción: ni es una pausa ni provoca órdenes
+        MediaPilot p; MediaStatus chg = off; chg.settled = false;
+        p.set_goal(MediaGoal::Play, t); p.step(on, t);
+        for (int i = 0; i < 10; ++i) CHECK(p.step(chg, t += 0.5) == O::None);
+        CHECK(!p.user_paused());
+        p.skipped(t); p.step(off, t += 0.5); p.step(off, t += 1.2); CHECK(!p.user_paused());
+    }
+    { // una aplicación que no obedece: reintentos acotados
+        MediaPilot p; int n = 0;
+        p.set_goal(MediaGoal::Play, t);
+        for (int i = 0; i < 600; ++i) n += p.step(off, t += 0.1) != O::None;
+        CHECK(n == 4);
+        p.step(on, t); n = 0;
+        p.set_goal(MediaGoal::Hold, t);
+        for (int i = 0; i < 600; ++i) n += p.step(on, t += 0.1) != O::None;
+        CHECK(n == 4);
+        p.set_goal(MediaGoal::Off, t);
+        for (int i = 0; i < 600; ++i) p.step(on, t += 0.1);
+        CHECK(p.idle());
+    }
+}
+
+// Reproductor de mentira con hilos de verdad.
+struct Player {
+    std::mutex m;
+    bool open = true, playing = false, broken = false;
+    int reads = 0, made = 0, dead = 0, delay_ms = 0;
+    std::atomic<bool> hang{false};
+    std::vector<MediaCommand> log;
+    template <class F> auto with(F f) { std::lock_guard l(m); return f(*this); }
+    bool sounds() { return with([](Player& p) { return p.playing; }); }
+};
+struct PlayerBackend : MediaBackend {
+    std::shared_ptr<Player> p;
+    explicit PlayerBackend(std::shared_ptr<Player> x) : p(std::move(x)) { std::lock_guard l(p->m); if (p->broken) throw 1; ++p->made; }
+    ~PlayerBackend() override { std::lock_guard l(p->m); ++p->dead; }
+    MediaStatus read() override {
+        while (p->hang) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::lock_guard l(p->m);
+        ++p->reads;
+        if (p->broken) throw 1;
+        MediaStatus r;
+        r.available = r.running = p->open;
+        r.playing = p->open && p->playing;
+        return r;
+    }
+    bool command(MediaCommand c) override {
+        int d; { std::lock_guard l(p->m); d = p->delay_ms; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(d));
+        std::lock_guard l(p->m);
+        if (p->broken) throw 1;
+        p->log.push_back(c);
+        if (c != MediaCommand::Pause) p->playing = true; else p->playing = false;
+        return true;
+    }
+};
+static std::unique_ptr<MediaWorker> worker(const std::shared_ptr<Player>& p) {
+    return std::make_unique<MediaWorker>([p](const std::atomic<bool>&) { return std::make_unique<PlayerBackend>(p); });
+}
+// Mantiene el latido mientras espera, como haría el juego.
+static bool beat(MediaWorker& w, MediaGoal g, const std::function<bool()>& f, int ms = 4000) {
+    for (int i = 0; i < ms / 10; ++i) {
+        w.set_goal(g, false);
+        if (f()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+
+static void test_media_worker() {
+    auto p = std::make_shared<Player>();
+    {
+        auto w = worker(p);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CHECK(p->with([](Player& x) { return x.reads == 0 && x.made == 0; })); // en reposo no consulta nada
+        CHECK(beat(*w, MediaGoal::Play, [&] { return p->sounds(); }));
+        CHECK(beat(*w, MediaGoal::Hold, [&] { return !p->sounds(); }, 600));  // la pausa no espera al siguiente sondeo
+        CHECK(beat(*w, MediaGoal::Play, [&] { return p->sounds(); }, 2500));
+        MediaStatus st;
+        CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.playing; }));
+        // El juego deja de latir (pantalla de carga): se pausa sola y vuelve con él.
+        CHECK(wait_for([&] { return !p->sounds(); }, 4000));
+        CHECK(beat(*w, MediaGoal::Play, [&] { return p->sounds(); }));
+        // Doble pulsación rápida: cuenta la última, sin depender de lecturas antiguas.
+        CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.playing; }));
+        w->user_play(false); w->status(st); CHECK(st.user_paused && !st.playing);
+        w->user_play(true); w->status(st); CHECK(!st.user_paused && st.playing);
+        beat(*w, MediaGoal::Play, [] { return false; }, 900);
+        CHECK(p->sounds());
+        // Orden lenta y objetivo que cambia a la vez: el último gana y nada viejo llega después.
+        p->with([](Player& x) { x.delay_ms = 60; return 0; });
+        std::mt19937 rng(1);
+        for (int i = 0; i < 40; ++i) {
+            w->set_goal(rng() % 2 ? MediaGoal::Play : MediaGoal::Hold, rng() % 2);
+            if (rng() % 5 == 0) w->skip(true);
+            std::this_thread::sleep_for(std::chrono::milliseconds(rng() % 30));
+        }
+        beat(*w, MediaGoal::Hold, [] { return false; }, 1800);
+        CHECK(!p->sounds());
+        const size_t n = p->with([](Player& x) { x.delay_ms = 0; return x.log.size(); });
+        beat(*w, MediaGoal::Hold, [] { return false; }, 1200);
+        CHECK(p->with([&](Player& x) { return x.log.size() == n; }));
+        // Cierre y reapertura.
+        CHECK(beat(*w, MediaGoal::Play, [&] { return p->sounds(); }));
+        beat(*w, MediaGoal::Play, [] { return false; }, 400);
+        p->with([](Player& x) { x.playing = false; return 0; });
+        beat(*w, MediaGoal::Play, [] { return false; }, 200);
+        p->with([](Player& x) { x.open = false; return 0; });
+        CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return !st.available; }));
+        p->with([](Player& x) { x.open = true; return 0; });
+        CHECK(beat(*w, MediaGoal::Play, [&] { return p->sounds(); }));
+        // Apagar: pausa y vuelve al reposo total.
+        CHECK(beat(*w, MediaGoal::Off, [&] { return !p->sounds() && p->with([](Player& x) { return x.made == x.dead; }); }, 5000));
+        const int reads = p->with([](Player& x) { return x.reads; });
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        CHECK(p->with([&](Player& x) { return x.reads == reads; }));
+        // Descargar el mod calla lo que él puso...
+        MediaStatus s2;
+        CHECK(beat(*w, MediaGoal::Play, [&] { w->status(s2); return s2.playing; }));
+        w.reset();
+        CHECK(!p->sounds());
+        // ... pero no la música que ya sonaba sin él.
+        p->with([](Player& x) { x.playing = true; return 0; });
+        w = worker(p);
+        CHECK(beat(*w, MediaGoal::Hold, [&] { w->status(s2); return s2.playing; }));
+        w.reset();
+        CHECK(p->sounds());
+    }
+}
+
+static void test_media_errors() {
+    auto p = std::make_shared<Player>();
+    MediaStatus st;
+    {
+        auto w = worker(p);
+        CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.playing; }));
+        // Un fallo aislado no se nota.
+        p->with([](Player& x) { x.broken = true; return 0; });
+        beat(*w, MediaGoal::Play, [&] { w->status(st); return false; }, 100);
+        CHECK(st.available && !st.fault);
+        // Avería continuada: se dice, y se reintenta cada vez más despacio.
+        CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.fault; }));
+        CHECK(!st.available);
+        p->with([](Player& x) { x.broken = false; return 0; });
+        CHECK(beat(*w, MediaGoal::Play, [&] { w->status(st); return st.playing && !st.fault; }, 6000));
+    }
+    CHECK(p->made == p->dead); // ninguna conexión sin liberar
+    Backoff b;
+    b.fail(); b.fail(); CHECK(!b.persistent() && b.delay() < 1);
+    b.fail(); CHECK(b.persistent() && b.delay() == 1);
+    for (int i = 0; i < 99; ++i) b.fail();
+    CHECK(b.delay() == 30);
+    b.ok(); CHECK(!b.persistent());
+    // Un servicio colgado no retiene el cierre.
+    auto h = std::make_shared<Player>();
+    std::shared_ptr<MediaWorker> w = worker(h);
+    beat(*w, MediaGoal::Play, [&] { return h->sounds(); });
+    h->hang = true;
+    beat(*w, MediaGoal::Play, [] { return false; }, 900);
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(!run_bounded([w = std::move(w)]() mutable { w.reset(); }, std::chrono::milliseconds(300)));
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(1500));
+    h->hang = false;
+    CHECK(wait_for([&] { return h->with([](Player& x) { return x.made == x.dead; }); })); // y termina limpio después
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(run_bounded([] { throw 1; }, std::chrono::milliseconds(2000)));
+}
+
+static void test_breaker_runs() {
+    Breaker b;
+    double t = 0;
+    for (int i = 0; i < 7; ++i) { CHECK(!b.fail(t += 0.9)); b.ok(); } // alternos: aún no
+    CHECK(b.fail(t += 0.9));                                          // ocho en 10 s sí
+    t += 60;
+    for (int i = 0; i < 100; ++i) { CHECK(!b.fail(t += 2)); b.ok(); } // uno cada dos segundos, nunca
+    for (int k = 0; k < 6; ++k) { // averías separadas por mucho tiempo sano no apagan el mod para siempre
+        t += 1000;
+        CHECK(!b.fail(t) && !b.fail(t) && !b.fail(t) && b.fail(t) && !b.dead());
+    }
+}
+
+static void test_app_spotify_pauses() {
+    Rig r("app11");
+    r.ms.available = true; r.ms.track = {"Tema", "Grupo"};
+    r.app->config_for_tests().source = Source::Spotify;
+    r.enter(1); r.run(0.5, Rig::toggle());
+    CHECK(r.ms.playing);
+    // Estado no disponible: carga, viaje rápido, cambio de personaje.
+    r.game.s.ready = false; r.run(0.4); CHECK(r.ms.playing);
+    r.run(0.6); CHECK(!r.ms.playing);
+    r.game.s.ready = true; r.run(0.2); CHECK(!r.ms.playing); // aún inestable
+    r.run(0.6); CHECK(r.ms.playing);
+    // Parpadeos encadenados de un viaje: no va a tirones.
+    r.game.s.blocked = true; r.run(1); const size_t n = r.log.size();
+    for (int i = 0; i < 6; ++i) { r.game.s.blocked = i % 2; r.game.s.ready = i % 3; r.run(0.3); }
+    CHECK(r.log.size() == n && !r.ms.playing);
+    r.game.s.blocked = false; r.game.s.ready = true; r.run(1); CHECK(r.ms.playing);
+    // Pausada a mano en Spotify: ni la carga ni bajar y subir la reanudan.
+    r.ms.playing = false; r.run(1.5);
+    r.game.s.ready = false; r.run(2); r.game.s.ready = true; r.run(2);
+    r.leave(); r.run(1); r.enter(1); r.run(2);
+    CHECK(!r.ms.playing);
+    r.ms.playing = true; r.run(0.5);
+    r.game.s.ready = false; r.run(2); CHECK(!r.ms.playing);
+    r.game.s.ready = true; r.run(2); CHECK(r.ms.playing);
+    // Pausada en el menú, y una carga en medio.
+    r.run(0.1, Rig::menu()); r.select(1); r.key(Nav::Accept); r.run(0.5);
+    CHECK(!r.ms.playing);
+    r.game.s.ready = false; r.run(2); r.game.s.ready = true; r.run(2);
+    CHECK(!r.ms.playing);
+    // Errores repetidos: se pausa y se reanuda al recuperarse.
+    r.run(0.1, Rig::menu()); r.select(1); r.key(Nav::Accept); r.run(0.5);
+    CHECK(r.ms.playing);
+    r.app->stand_down();
+    CHECK(!r.ms.playing);
+    for (int i = 0; i < 30; ++i) r.app->idle_tick(r.now += 0.25);
+    CHECK(!r.ms.playing);
+    r.run(1); CHECK(r.ms.playing);
+    // Sin sesión y de vuelta.
+    r.ms.available = r.ms.playing = false; r.run(2);
+    r.ms.available = true; r.run(0.5); CHECK(r.ms.playing);
+    // Apagado definitivo: se pausa, y el ajuste no se pierde.
+    r.app->stand_down(true); CHECK(!r.ms.playing && !r.app->config().active);
+    r.app->background([] {});
+    r.app->shutdown(); r.open();
+    CHECK(r.app->config().active && r.app->config().source == Source::Spotify);
+}
+
+static void test_app_conflict() {
+    CHECK(radio_mod_of("C:\\LMB\\bin\\plugins\\Spotify_Radio.asi") == "spotify_radio.asi");
+    CHECK(radio_mod_of("C:\\LMB\\bin\\plugins\\.vise-hot\\gta6-custom-radio.3.1234.asi") == "gta6-custom-radio.asi");
+    CHECK(radio_mod_of("D:/x/mods/viceradio.asi") == "viceradio.asi");
+    for (const char* no : {"C:\\Windows\\spotify_radio.asi", "C:\\b\\plugins\\spotify_radio\\backup\\20261223\\plugins\\old\\spotify_radio.asi", "C:\\b\\plugins\\spotify_radio.dll",
+             "C:\\b\\plugins\\spotify_radio.asi.off", "C:\\b\\plugins\\my_spotify_radio.asi", "C:\\b\\plugins\\ViceAudio.asi", "C:\\b\\plugins\\.vise-hot\\gta6-fm.asi",
+             "C:\\b\\plugins\\gta6-fm.1.2.asi", "spotify_radio.asi", "", "\\"})
+        CHECK(radio_mod_of(no).empty());
+    ConflictTracker c;
+    CHECK(!c.update("") && !c.update("x.asi") && c.suspect() && !c.update("")); // visto una sola vez: nada
+    CHECK(!c.suspect() && !c.update("x.asi") && c.update("x.asi") && c.confirmed() == "x.asi" && !c.suspect());
+    CHECK(!c.update("x.asi") && !c.update("") && c.update("") && c.confirmed().empty());
+
+    Rig r("app12");
+    r.enter(1); r.game.s.game_radio_on = true; r.game.s.station = 0xAA;
+    r.run(0.5, Rig::toggle());
+    CHECK(!r.game.s.game_radio_on);
+    r.game.accept_notice = true;
+    r.app->set_conflict("otro.asi"); r.run(0.5);
+    CHECK(!r.app->config().active && !r.app->engine().playing() && r.game.s.game_radio_on);
+    CHECK(r.game.last_notice.find("otro.asi") != std::string::npos);
+    // Ningún camino la reactiva, y cada intento lo explica.
+    r.game.radio_calls = 0;
+    r.run(5); r.game.last_notice.clear();
+    r.run(1, Rig::toggle());
+    CHECK(!r.app->config().active && r.game.last_notice.find("otro.asi") != std::string::npos);
+    r.run(0.1, Rig::menu()); r.select(0); r.key(Nav::Accept);
+    CHECK(!r.app->config().active && r.app->view().rows[0].value == "Bloqueada" && r.app->view().hint.find("otro.asi") != std::string::npos);
+    r.select(1); r.key(Nav::Accept); r.key(Nav::Back);
+    r.app->config_for_tests().wheel_carrier = 0xAA;
+    r.run(6); r.game.s.station = 0xBB; r.run(1); r.game.s.station = 0xAA; r.run(2);
+    r.game.s.wheel = Wheel::NotTuned; r.run(0.2); r.game.s.wheel = Wheel::Tuned; r.run(1);
+    CHECK(!r.app->config().active && r.game.radio_calls == 0); // y no toca la radio que lleva el otro
+    r.game.s.wheel = Wheel::Unavailable;
+    // Sin aviso nativo se usa la ventana.
+    r.game.accept_notice = false; r.run(5); r.run(0.2, Rig::toggle());
+    CHECK(r.app->view().toast && r.app->view().artist.find("otro.asi") != std::string::npos);
+    // El conflicto no borra que el jugador la tenía encendida: la próxima vez, sin el otro mod, arranca.
+    r.app->shutdown(); r.open();
+    CHECK(r.app->config().active);
+    // Sospecha sin confirmar: espera sin sonar ni apagar la radio.
+    r.game.s.game_radio_on = true; r.game.radio_calls = 0;
+    r.app->set_suspect(true); r.run(2);
+    pull(r.app->engine(), 48000);
+    CHECK(r.app->engine().audible_level() < 0.001f && r.game.radio_calls == 0);
+    r.app->set_suspect(false); r.run(3);
+    CHECK(r.app->engine().playing() && !r.game.s.game_radio_on);
+    // Al desaparecer el conflicto se puede volver a encender.
+    r.app->set_conflict("otro.asi"); r.run(1); r.app->set_conflict(""); r.run(1);
+    CHECK(!r.app->config().active);
+    r.run(1, Rig::toggle()); CHECK(r.app->config().active);
+}
+
+static void test_app_restore() {
+    Rig r("app13");
+    auto& g = r.game;
+    auto on = [&] { return g.s.game_radio_on; };
+    // El jugador la tenía apagada: así se queda.
+    r.enter(1); r.run(1, Rig::toggle()); r.run(1, Rig::toggle());
+    CHECK(g.radio_calls == 0);
+    // Apagar a pie: se devuelve al volver a un coche, una vez.
+    g.s.game_radio_on = true; r.run(5); r.run(1, Rig::toggle()); CHECK(!on());
+    r.leave(); r.run(1); r.run(1, Rig::toggle()); CHECK(!on());
+    r.enter(2); r.run(0.5); CHECK(!on()); // primero se deja que lo haga el juego
+    r.run(1); CHECK(on());
+    g.s.game_radio_on = false; r.run(5); CHECK(!on()); // la apaga el jugador después: se respeta
+    // Si al subir ya la enciende el juego, no se toca.
+    g.s.game_radio_on = true; r.run(1, Rig::toggle()); r.leave(); r.run(1); r.run(1, Rig::toggle());
+    g.radio_calls = 0; g.s.game_radio_on = true; r.enter(3); r.run(3); CHECK(g.radio_calls == 0 && on());
+    // Cambiar de coche con Vice Audio encendida no hace olvidar la deuda.
+    r.run(1, Rig::toggle()); CHECK(!on());
+    r.leave(); r.run(1); r.enter(4); r.run(2); r.run(1, Rig::toggle()); CHECK(on());
+    // Durante una carga o cinemática espera.
+    r.run(1, Rig::toggle()); r.run(0.05, Rig::toggle()); // apagada y, en el mismo instante, devuelta
+    CHECK(on());
+    r.run(1, Rig::toggle()); g.s.blocked = true; r.run(0.05, Rig::toggle()); r.run(2); CHECK(!on());
+    g.s.blocked = false; r.run(2); CHECK(on());
+    // Un juego que no obedece: intentos contados.
+    r.run(1, Rig::toggle()); g.stubborn = true; g.radio_calls = 0; r.run(30, Rig::toggle());
+    CHECK(g.radio_calls == 4); g.stubborn = false;
+    // Misión que controla la radio: no se toca mientras mande; apagada durante ella, se devuelve después.
+    r.run(1, Rig::toggle()); g.s.game_radio_on = true; r.run(5); r.run(5, Rig::toggle()); r.run(1, Rig::toggle()); CHECK(!on());
+    g.s.scripted_radio = true; g.radio_calls = 0; r.run(3); r.run(3, Rig::toggle()); CHECK(g.radio_calls == 0 && !r.app->config().active);
+    g.s.scripted_radio = false; r.run(3); CHECK(on());
+    // Encender durante la espera cancela la devolución, sin perderla.
+    r.run(1, Rig::toggle()); r.leave(); r.run(1); r.run(0.2, Rig::toggle()); r.run(0.2, Rig::toggle());
+    g.radio_calls = 0; r.enter(5); r.run(3); CHECK(!on() && r.app->engine().playing());
+    // Descarga: la siguiente instancia recibe la deuda.
+    bool owed = false;
+    r.app->shutdown();
+    CHECK(!on());
+    r.opt.radio_owed = true; r.opt.on_radio_owed = [&](bool b) { owed = b; };
+    r.open(); owed = true;
+    r.run(1); CHECK(!on() && r.app->engine().playing()); // sigue encendida: sin huecos
+    r.run(1, Rig::toggle()); CHECK(on() && !owed);
+    r.run(1, Rig::toggle()); CHECK(owed);
+    r.app->shutdown();
+    r.opt.safe = true; r.open(); // modo seguro: apagada, devuelve la original y recuerda el ajuste
+    CHECK(!r.app->config().active); r.run(2);
+    CHECK(on() && !owed && !r.app->engine().playing());
+    r.app->config_for_tests().volume = 0.5f; r.run(0.1, Rig::menu()); r.select(2); r.key(Nav::Left); r.run(3);
+    r.app->shutdown(); r.opt = {false, false, false, {}}; r.open();
+    CHECK(r.app->config().active);
+    // El modo seguro, sin Spotify, tampoco cambia la fuente guardada.
+    r.app->config_for_tests().source = Source::Spotify; r.run(0.1, Rig::menu()); r.select(4); r.key(Nav::Accept); r.run(3);
+    r.app->shutdown(); r.opt.safe = true; r.open(false);
+    CHECK(r.app->config().source == Source::Local);
+    r.run(0.1, Rig::menu()); r.select(4); r.key(Nav::Accept); r.run(3);
+    r.app->shutdown(); r.opt.safe = false; r.open();
+    CHECK(r.app->config().source == Source::Spotify && r.app->config().active);
+}
+
 int main(int argc, char** argv) {
     const fs::path fx = argc > 1 ? fs::path(argv[1]) : fs::path(__FILE__).parent_path() / "fixtures";
     const std::pair<const char*, std::function<void()>> all[] = {
@@ -726,7 +1156,10 @@ int main(int argc, char** argv) {
         {"app: radio", test_app_radio}, {"app: salir del coche", test_app_exit}, {"app: menú", test_app_menu},
         {"app: Spotify", test_app_spotify}, {"app: rueda", test_app_wheel},
         {"archivos dañados", [&] { test_damaged(fx); }}, {"listas", test_lists}, {"recuperación", test_recovery}, {"app: emisora de la rueda", test_app_carrier},
-        {"app: misiones y conflictos", test_app_missions}, {"app: páginas", test_app_pages}};
+        {"app: misiones y conflictos", test_app_missions}, {"app: páginas", test_app_pages},
+        {"spotify: decisiones", test_pilot}, {"spotify: hilos", test_media_worker}, {"spotify: averías", test_media_errors},
+        {"cortacircuitos", test_breaker_runs}, {"app: spotify y cargas", test_app_spotify_pauses},
+        {"app: conflicto", test_app_conflict}, {"app: devolver la radio", test_app_restore}};
     for (auto& [n, f] : all) {
         const int before = failures;
         const auto t0 = std::chrono::steady_clock::now();

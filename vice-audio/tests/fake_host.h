@@ -15,7 +15,9 @@ struct FakeWorld {
     float car[3] = {0, 0, 0}, cam[3] = {0, 0, 1}, yaw = 0, door_fl = 0;
     float forward[3] = {0, 1, 0};
     uint32_t station = 0x8AA15692;
-    bool scripted = false, no_optional = false;
+    bool scripted = false, no_optional = false, switching = false, loading = false;
+    bool in_tick = true; // fuera del fotograma, VISE rechaza las nativas
+    int stray = 0;
     int disabled = 0, radio_off_calls = 0, bad = 0, fail_status = 0;
     std::string build = "1.0.2.1", log;
     std::map<uint64_t, int> calls;
@@ -54,6 +56,7 @@ struct FakeWorld {
     vise_status_t native(uint64_t h, vise_native_ctx_v1* x) {
         namespace n = vise::natives;
         ++calls[h];
+        if (!in_tick) { ++stray; return VISE_ERR_UNAVAILABLE; }
         if (fail_status) return vise_status_t(fail_status);
         auto want = [&](uint32_t cells) { if (x->size != sizeof *x || x->arg_count != cells) { ++bad; std::printf("aridad 0x%llX: %u\n", (unsigned long long)h, x->arg_count); } };
         auto f = [](float v) { return uint64_t(std::bit_cast<uint32_t>(v)); };
@@ -61,6 +64,7 @@ struct FakeWorld {
         auto vec = [&](const float* v) { x->returns[0] = f(v[0]) | f(v[1]) << 32; x->returns[1] = f(v[2]); x->return_count = 2; };
         auto handle = [&](uint64_t id) { x->returns[0] = id; x->returns[1] = id ? 7 : 0; x->return_count = 2; };
         if (no_optional && (h == n::ENTITY::GET_ENTITY_FORWARD_VECTOR || h == n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH || h == n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE
+            || h == n::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS || h == n::DLC::GET_IS_LOADING_SCREEN_ACTIVE
             || h == n::ENTITY::GET_ENTITY_SUBMERGED_LEVEL || h == n::ANIMSCENE::_IS_CUTSCENE_PLAYING || h == n::CAMERA::IS_SCREEN_FADED_OUT)) return VISE_ERR_NOT_FOUND;
         switch (h) {
         case n::ENTITY::GET_ENTITY_FORWARD_VECTOR: want(2); vec(forward); break;
@@ -71,6 +75,8 @@ struct FakeWorld {
         case n::ENTITY::IS_ENTITY_DEAD: want(2); ret(dead); break;
         case n::ENTITY::GET_ENTITY_SUBMERGED_LEVEL: want(2); ret(f(0)); break;
         case n::ENTITY::GET_ENTITY_COORDS: want(3); vec(car); break;
+        case n::STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS: want(0); ret(switching); break;
+        case n::DLC::GET_IS_LOADING_SCREEN_ACTIVE: want(0); ret(loading); break;
         case n::CAMERA::IS_SCREEN_FADED_OUT: case n::ANIMSCENE::_IS_CUTSCENE_PLAYING: want(0); ret(0); break;
         case n::CAMERA::GET_FINAL_RENDERED_CAM_COORD: want(0); vec(cam); break;
         case n::CAMERA::GET_FINAL_RENDERED_CAM_ROT: { want(1); const float r[3] = {0, 0, yaw}; vec(r); break; }

@@ -1,5 +1,6 @@
 // Carga el .asi real y lo recorre de principio a fin con el mundo simulado.
 #include "fake_host.h"
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #include <windows.h>
@@ -10,15 +11,18 @@ static int failures = 0;
 static FakeWorld w;
 static double worst = 0, total = 0;
 static int ticks = 0;
+static std::vector<double> times;
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM a, LPARAM b) { return DefWindowProcW(h, m, a, b); }
 static void run(int ms) {
     for (int t = 0; t < ms; t += 16) {
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
         const auto a = std::chrono::steady_clock::now();
+        w.in_tick = true;
         if (w.tick) w.tick(w.user, 0.016);
+        w.in_tick = false;
         const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count();
-        worst = std::max(worst, us); total += us; ++ticks;
+        worst = std::max(worst, us); total += us; ++ticks; times.push_back(us);
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
 }
@@ -31,6 +35,7 @@ static void tap(BYTE vk) {
     SendInput(1, &i, sizeof i); run(64);
 }
 static bool exists(const std::wstring& f) { return GetFileAttributesW(f.c_str()) != INVALID_FILE_ATTRIBUTES; }
+static bool owed() { return GetEnvironmentVariableW(L"VICE_AUDIO_RADIO_OWED", nullptr, 0) != 0; }
 static HWND overlay() { return FindWindowW(L"ViceAudioOverlay", nullptr); }
 
 int wmain(int argc, wchar_t** argv) {
@@ -43,7 +48,14 @@ int wmain(int argc, wchar_t** argv) {
     SetForegroundWindow(game);
     std::wstring guard = argv[1];
     guard = guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"ViceAudio\\arranque.tmp";
-    for (int round = 0; round < 2; ++round) { // cargar, descargar y volver a cargar
+    w.in_tick = false;
+    for (int round = 0; round < 3; ++round) { // cargar, descargar y volver a cargar
+        if (round == 2) { // el mismo complemento, con el nombre de otro mod y en plugins\, hace de rival
+            const std::wstring dir = guard.substr(0, guard.find(L"ViceAudio\\arranque.tmp")) + L"plugins";
+            CreateDirectoryW(dir.c_str(), nullptr);
+            CHECK(CopyFileW(argv[1], (dir + L"\\spotify_radio.asi").c_str(), FALSE));
+            CHECK(LoadLibraryW((dir + L"\\spotify_radio.asi").c_str()) != nullptr);
+        }
         HMODULE m = LoadLibraryW(argv[1]);
         CHECK(m != nullptr);
         if (!m) return 1;
@@ -60,6 +72,7 @@ int wmain(int argc, wchar_t** argv) {
         CHECK(info.abi_major == 1 && info.name.len == 10);
         CHECK(exists(guard));
         CHECK(!overlay()); // la ventana no existe hasta que hace falta
+        CHECK(round == 0 || !w.radio_on);
         run(400);
         if (round == 0) {
             tap(VK_F3);
@@ -91,15 +104,40 @@ int wmain(int argc, wchar_t** argv) {
             run(4500);
             CHECK(!overlay()); // a los 10 s sin uso se destruye
         }
+        if (round == 1) { // la emisora sigue encendida de la vuelta anterior; al apagarla vuelve la original
+            w.in_vehicle = true;
+            run(1200);
+            CHECK(!w.radio_on);
+            tap(VK_F3);
+            run(400);
+            CHECK(w.radio_on && !owed());
+            tap(VK_F3); // se descarga encendida: la siguiente vuelta hereda la deuda
+            run(400);
+        }
+        if (round == 2) { // recarga con otro mod de radio: bloqueada, y la radio original vuelve sola
+            w.in_vehicle = true;
+            run(4000);
+            CHECK(w.log.find("Conflicto con spotify_radio.asi") != std::string::npos);
+            CHECK(w.radio_on && !owed());
+            const int offs = w.radio_off_calls;
+            tap(VK_F3);
+            run(1500);
+            CHECK(w.radio_on && w.radio_off_calls == offs);
+        }
+        const int stray = w.stray;
         const auto a = std::chrono::steady_clock::now();
         stop(&w.api);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
         std::printf("cierre: %.0f ms\n", ms);
         CHECK(!exists(guard));
         CHECK(ms < 3000 && !w.tick && !overlay());
+        CHECK(w.stray == stray); // ninguna nativa durante el cierre
+        CHECK(owed() == (round < 2));
         CHECK(FreeLibrary(m));
     }
     CHECK(w.bad == 0);
+    std::sort(times.begin(), times.end());
+    std::printf("tick: mediana %.1f us, p99 %.0f us\n", times[times.size() / 2], times[times.size() * 99 / 100]);
     std::printf("tick: media %.1f us, peor %.0f us (%d ticks)\nregistro:\n%s", total / ticks, worst, ticks, w.log.c_str());
     std::printf("%d fallos\n", failures);
     return failures ? 1 : 0;

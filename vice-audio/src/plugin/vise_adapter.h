@@ -44,6 +44,7 @@ private:
     int fails_ = 0;        // consultas fallidas seguidas
     double retry_at_ = 0;
     int optional_fails_[8] = {};
+    double busy_since_ = -1;
     int mission_fails_ = 0;
     uint32_t logged_errors_ = 0;
     GameState slow_;      // últimos valores de lo que se consulta 10 veces por segundo

@@ -1,8 +1,10 @@
 // Punto de entrada del complemento .asi para VISE.
 #include "core/app.h"
+#include "core/conflict.h"
 #include "core/recovery.h"
 #include "core/text.h"
 #include "plugin/input_win.h"
+#include "plugin/modules_win.h"
 #include "plugin/vise_adapter.h"
 #include "ui/overlay_win.h"
 #include <cstring>
@@ -10,6 +12,13 @@
 
 namespace {
 using namespace va;
+
+// Resultado de la revisión de módulos, que se hace fuera del fotograma.
+struct Scan {
+    std::mutex mu;
+    bool pending = false, ready = false;
+    std::string found;
+};
 
 struct Mod {
     const vise_host_api_v1* host;
@@ -22,8 +31,11 @@ struct Mod {
     Breaker breaker;
     std::filesystem::path guard;
     bool stable = false;
-    double next_conflict = 6; // los demás complementos pueden cargar después
-    int conflict_tries = 0;
+    std::shared_ptr<Scan> scan = std::make_shared<Scan>();
+    ConflictTracker conflict;
+    double next_scan = 2; // los demás complementos pueden cargar después
+    double next_idle = 0;
+    int errors_logged = 0;
 };
 std::unique_ptr<Mod> g_mod;
 
@@ -51,18 +63,43 @@ bool get_game_ui(vise_gameui_api_v1& out) {
     return f && f(&out, sizeof out) == 1;
 }
 
-// Mods conocidos que también manejan la radio del coche.
-std::string other_radio_mod() {
-    for (const wchar_t* n : {L"spotify_radio.asi", L"gta6-fm.asi", L"gta6-custom-radio.asi", L"viceradio.asi"})
-        if (GetModuleHandleW(n)) return path_to_utf8(n);
-    return {};
+// La marca vive en el entorno del proceso: la hereda la instancia que VISE cargue en lugar de esta
+// y desaparece al cerrar el juego. No se escribe en disco.
+constexpr wchar_t kOwed[] = L"VICE_AUDIO_RADIO_OWED";
+
+void apply_scan(Mod& m, const std::string& found) {
+    const bool changed = m.conflict.update(found);
+    m.app->set_suspect(m.conflict.suspect());
+    if (!changed) return;
+    m.app->set_conflict(m.conflict.confirmed());
+    log(m.host, VISE_LOG_WARN, m.conflict.confirmed().empty() ? "El otro mod de radio ya no esta cargado"
+        : "Conflicto con " + m.conflict.confirmed() + ": los dos controlan la radio. Vice Audio queda bloqueada; quita uno");
+}
+
+void check_conflicts(Mod& m) {
+    {
+        std::lock_guard l(m.scan->mu);
+        if (m.scan->ready) { m.scan->ready = false; apply_scan(m, m.scan->found); }
+        if (m.scan->pending || m.now < m.next_scan) return;
+        m.scan->pending = true;
+    }
+    m.next_scan = m.now + (m.conflict.suspect() ? 1 : m.now < 60 ? 5 : 30);
+    m.app->background([s = m.scan] {
+        std::string f;
+        try { f = find_other_radio_mod(); } catch (...) {}
+        std::lock_guard l(s->mu);
+        s->found = std::move(f);
+        s->pending = false;
+        s->ready = true;
+    });
 }
 
 void on_error(Mod& m, const char* what) noexcept {
     try {
-        log(m.host, VISE_LOG_ERROR, what);
-        if (!m.breaker.fail(m.now)) return;
-        m.app->stand_down();
+        const bool tripped = m.breaker.fail(m.now);
+        if (m.errors_logged < 40) { ++m.errors_logged; log(m.host, VISE_LOG_ERROR, what); }
+        if (!tripped) return;
+        m.app->stand_down(m.breaker.dead());
         log(m.host, VISE_LOG_ERROR, m.breaker.dead() ? "Demasiados errores: apagado hasta reiniciar el juego" : "Errores repetidos: el mod se aparta y lo intentara de nuevo");
     } catch (...) {
     }
@@ -71,24 +108,20 @@ void on_error(Mod& m, const char* what) noexcept {
 void VISE_CALL on_tick(void* user, double dt) {
     auto& m = *static_cast<Mod*>(user);
     m.now += dt > 0 && dt < 1 ? dt : 0.016;
-    if (m.breaker.open(m.now)) return;
+    if (m.breaker.open(m.now)) { // apartado: solo termina de devolver la radio original
+        if (m.now >= m.next_idle) { m.next_idle = m.now + 0.25; m.app->idle_tick(m.now); }
+        return;
+    }
     try {
         if (!m.stable && m.now > 60) {
             m.stable = true;
             m.app->background([g = m.guard] { std::error_code ec; std::filesystem::remove(g, ec); });
         }
-        if (m.conflict_tries < 3 && m.now >= m.next_conflict) {
-            ++m.conflict_tries;
-            m.next_conflict = m.now + 20;
-            if (const auto n = other_radio_mod(); !n.empty()) {
-                m.conflict_tries = 3;
-                m.app->set_conflict(n);
-                log(m.host, VISE_LOG_WARN, "Otro mod de radio cargado (" + n + "); usa solo uno. Vice Audio queda apagada");
-            }
-        }
+        check_conflicts(m);
         m.app->set_window(m.overlay && !m.overlay->failed());
         m.app->tick(m.now, m.input->poll(m.now, m.app->menu_open()));
         if (m.overlay && m.app->wants_overlay()) m.overlay->wake();
+        m.breaker.ok();
     } catch (const std::exception& e) {
         on_error(m, e.what());
     } catch (...) {
@@ -122,13 +155,18 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         std::filesystem::create_directories(data, ec);
         m->guard = data / "arranque.tmp";
         const bool safe = StartGuard(m->guard).safe_mode();
-        if (safe) log(host, VISE_LOG_WARN, "Los dos ultimos arranques acabaron mal: modo seguro, sin ventana, Spotify ni rueda. El siguiente sera normal");
+        if (safe) log(host, VISE_LOG_WARN, "Los dos ultimos arranques acabaron mal: modo seguro, sin ventana, Spotify ni rueda, y con la emisora apagada. El siguiente sera normal");
         Config cfg;
         Config::load(data / "vice-audio.ini", cfg);
         m->game = std::make_unique<ViseAdapter>(host, get_game_ui, ViseAdapter::Options{cfg.native_notices, cfg.wheel_station && !safe, cfg.station_name});
-        m->app = std::make_unique<App>(data, *m->game, cfg.spotify_enabled && !safe ? make_system_media_control() : nullptr);
+        m->app = std::make_unique<App>(data, *m->game, cfg.spotify_enabled && !safe ? make_system_media_control() : nullptr,
+            App::Options{true, safe, GetEnvironmentVariableW(kOwed, nullptr, 0) != 0,
+                         [](bool owed) { SetEnvironmentVariableW(kOwed, owed ? L"1" : nullptr); }});
         m->input = std::make_unique<InputReader>(cfg);
         if (cfg.ui_window && !safe) m->overlay = std::make_unique<Overlay>([a = m->app.get()] { return a->view(); });
+        std::string other;
+        try { other = find_other_radio_mod(); } catch (...) {} // se repite a los pocos segundos
+        apply_scan(*m, other); // antes del primer fotograma: no competir ni un instante
         const vise_status_t st = host->register_tick(host->ctx, on_tick, m.get(), &m->tick);
         if (st != VISE_OK) return st;
         g_mod = std::move(m);
@@ -145,11 +183,29 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     if (!g_mod) return;
     host->unregister_tick(host->ctx, g_mod->tick);
-    g_mod->overlay.reset();
+    // VISE rechaza las nativas en este punto: si la radio original está apagada por el mod, la marca kOwed
+    // hace que la devuelva la instancia siguiente.
+    const std::filesystem::path guard = g_mod->guard;
     g_mod->input.reset();
-    g_mod->app->shutdown();
-    { std::error_code ec; std::filesystem::remove(g_mod->guard, ec); }
-    g_mod.reset();
+    std::shared_ptr<Mod> dying(std::move(g_mod));
+    // Un controlador de audio o el servicio multimedia colgados no pueden congelar el juego.
+    bool closed = false;
+    try {
+        closed = run_bounded([d = std::move(dying)]() mutable {
+            d->overlay.reset();
+            d->app->shutdown();
+            d.reset();
+        }, std::chrono::milliseconds(2500));
+    } catch (...) { // no se pudo crear el hilo: se cierra aquí mismo al salir
+        closed = true;
+    }
+    if (!closed) {
+        HMODULE self = nullptr; // el código debe seguir en memoria mientras ese hilo exista
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&plugin_dir), &self);
+        log(host, VISE_LOG_WARN, "El cierre tarda demasiado; termina en segundo plano");
+    }
+    std::error_code ec;
+    std::filesystem::remove(guard, ec);
     log(host, VISE_LOG_INFO, "Cerrado");
 }
 

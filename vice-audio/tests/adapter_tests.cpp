@@ -69,6 +69,16 @@ int main() {
         mission_status = VISE_OK;
     }
 
+    // Cambio de personaje y carga bloquean; una consulta atascada no deja el mod mudo para siempre.
+    CHECK(!a.poll(t += 0.2, {}, false).blocked);
+    w.switching = true; CHECK(a.poll(t += 0.2, {}, false).blocked); w.switching = false;
+    CHECK(!a.poll(t += 0.2, {}, false).blocked);
+    w.loading = true; CHECK(a.poll(t += 0.2, {}, false).blocked && a.poll(t += 60, {}, false).blocked);
+    CHECK(!a.poll(t += 61, {}, false).blocked);
+    w.loading = false; a.poll(t += 0.2, {}, false);
+    w.loading = true; CHECK(a.poll(t += 0.2, {}, false).blocked); w.loading = false;
+    a.poll(t += 0.2, {}, false);
+
     // Llamadas nativas por segundo a 120 fps, fuera del coche.
     w.calls.clear();
     const auto t0 = std::chrono::steady_clock::now();

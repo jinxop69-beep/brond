@@ -1,5 +1,6 @@
 #pragma once
 #include "audio/engine.h"
+#include "core/radio_guard.h"
 #include "core/view.h"
 #include "game/adapter.h"
 #include "media/media_control.h"
@@ -9,13 +10,23 @@ namespace va {
 // Lógica completa del mod, sin dependencias de Windows ni de ningún SDK.
 class App {
 public:
-    App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, bool open_device = true);
-    // Otro mod de radio cargado: se apaga una vez y avisa. El jugador puede volver a encenderla.
+    struct Options {
+        bool open_device = true;
+        bool safe = false;       // modo seguro: arranca apagada sin olvidar que estaba encendida
+        bool radio_owed = false; // una instancia anterior del mod dejó apagada la radio original
+        std::function<void(bool)> on_radio_owed; // cambia radio_owed; hilo de script, debe ser inmediata
+    };
+    App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o);
+    // Conflicto confirmado con otro mod de radio; vacío cuando desaparece. Mientras dure no se puede encender.
     void set_conflict(std::string name);
+    // Posible conflicto sin confirmar: no se toca la radio hasta saberlo.
+    void set_suspect(bool on) { suspect_ = on; }
     // Sin ventana no se abre un menú que retendría los controles sin verse.
     void set_window(bool ok) { window_ok_ = ok; }
     // Ante un fallo repetido: silencio y radio original de vuelta. Hilo de script.
-    void stand_down() noexcept;
+    void stand_down(bool for_good = false) noexcept;
+    // Mientras el mod está apartado: solo termina de devolver la radio original.
+    void idle_tick(double now) noexcept;
     // Trabajo de disco en el hilo de guardado.
     void background(std::function<void()> f);
     ~App();
@@ -32,6 +43,11 @@ public:
 
 private:
     void set_active(bool on, bool restore_game_radio = true);
+    void rearm() { entered_at_ = now_; last_off_ = -100; } // ventana en la que se silencia la radio original
+    void announce(std::string text);
+    void flush_announce(const GameState& s);
+    void step_radio(const GameState& s);
+    void publish_owed();
     void toggle_play();
     void skip(bool forward);
     enum class Id { Station, Track, Volume, SourceRow, Shuffle, Close, NewList, List, Exit, Spatial, Missions, Wheel, AutoHide, Rescan };
@@ -45,6 +61,7 @@ private:
     bool update_yield(const GameState& s, double now);
     void arbitrate_radio(const GameState& s, double now);
     void update_local(const GameState& s, double now);
+    void update_away(const GameState& s);
     void update_spotify(const GameState& s);
     void update_notice(const GameState& s, double now);
     void publish(double now);
@@ -63,7 +80,10 @@ private:
     double now_ = 0;
     bool user_paused_ = false;
     Handle car_;
-    bool was_in_vehicle_ = false, was_radio_on_ = false, silenced_radio_ = false;
+    bool was_in_vehicle_ = false, was_radio_on_ = false;
+    RadioGuard radio_;
+    bool owed_told_ = false;
+    std::function<void(bool)> on_radio_owed_;
     Wheel last_wheel_ = Wheel::Unavailable;
     double entered_at_ = -100, last_off_ = -100, silent_since_ = -1;
     // Emisora de la rueda
@@ -71,12 +91,21 @@ private:
     double station_since_ = 0, restored_at_ = -100;
     bool carrier_armed_ = false;
     // Misiones
-    double yield_until_ = -1, moved_at_ = -100, blocked_since_ = -1;
+    double yield_until_ = -1, moved_at_ = -100;
+    // Carga, cinemática o juego sin responder
+    double gone_since_ = -1, back_since_ = 0;
+    bool away_ = false;
     bool yielding_ = false;
     int mission_ = -1;
     std::string conflict_;
+    bool suspect_ = false;
+    bool parked_ = false;        // encendida en los ajustes, pero apagada por conflicto o modo seguro
+    bool source_parked_ = false; // Spotify elegido en los ajustes, pero no disponible en esta sesión
+    std::string announce_;
+    double announced_at_ = -100;
+    std::string toast_text_;
     uint32_t noted_ = 0, refused_ = 0;
-    bool spotify_want_ = false;
+    MediaGoal goal_ = MediaGoal::Off;
     uint32_t noticed_serial_ = 0;
     std::string noticed_title_;
     double toast_until_ = -1, hint_until_ = -1;

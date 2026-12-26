@@ -2,12 +2,9 @@
 // pública que usan las teclas multimedia y el panel de Windows. Sin red, sin cuenta y sin audio.
 #include "core/text.h"
 #include "media/media_control.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
-#include <deque>
-#include <mutex>
-#include <thread>
 #include <windows.h>
 #include <tlhelp32.h>
 #include <winrt/Windows.Foundation.h>
@@ -19,22 +16,37 @@ namespace {
 namespace mc = winrt::Windows::Media::Control;
 using Status = mc::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
-class Smtc final : public MediaControl {
+// Vive entero en el hilo de MediaWorker.
+class Smtc final : public MediaBackend {
 public:
-    Smtc() : thread_([this] { run(); }) {}
+    explicit Smtc(const std::atomic<bool>& quit) : quit_(quit) {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        try { mgr_ = wait(mc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync()); }
+        catch (...) { winrt::uninit_apartment(); throw; }
+    }
     ~Smtc() override {
-        { std::lock_guard l(mu_); quit_ = true; }
-        cv_.notify_all();
-        thread_.join();
+        session_ = nullptr;
+        mgr_ = nullptr;
+        winrt::uninit_apartment();
     }
-    MediaStatus status() override { std::lock_guard l(mu_); return st_; }
-    void send(MediaCommand c) override {
-        { std::lock_guard l(mu_); if (cmds_.size() < 8) cmds_.push_back(c); }
-        cv_.notify_all();
+    MediaStatus read() override {
+        session_ = spotify(mgr_);
+        if (session_) return read(session_);
+        const auto t = std::chrono::steady_clock::now();
+        if (t >= next_scan_) { running_ = process_running(); next_scan_ = t + std::chrono::seconds(4); }
+        MediaStatus r;
+        r.running = running_;
+        return r;
     }
-    void set_enabled(bool on) override {
-        { std::lock_guard l(mu_); if (enabled_ == on) return; enabled_ = on; }
-        cv_.notify_all();
+    bool command(MediaCommand c) override { // sobre la misma sesión que se acaba de leer
+        if (!session_) return false;
+        switch (c) {
+        case MediaCommand::Play: return wait(session_.TryPlayAsync());
+        case MediaCommand::Pause: return wait(session_.TryPauseAsync());
+        case MediaCommand::Next: return wait(session_.TrySkipNextAsync());
+        case MediaCommand::Prev: return wait(session_.TrySkipPreviousAsync());
+        }
+        return false;
     }
 
 private:
@@ -43,7 +55,7 @@ private:
         for (int i = 0; i < 20; ++i) {
             const auto st = op.wait_for(std::chrono::milliseconds(100));
             if (st == winrt::Windows::Foundation::AsyncStatus::Completed) return op.GetResults();
-            if (st != winrt::Windows::Foundation::AsyncStatus::Started || quit_) break;
+            if (st != winrt::Windows::Foundation::AsyncStatus::Started || (quit_ && i >= 3)) break; // margen para la pausa de despedida
         }
         op.Cancel();
         throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
@@ -74,7 +86,9 @@ private:
         MediaStatus r;
         r.available = r.running = true;
         const auto pb = s.GetPlaybackInfo();
-        r.playing = pb && pb.PlaybackStatus() == Status::Playing;
+        const auto st = pb ? pb.PlaybackStatus() : Status::Closed;
+        r.playing = st == Status::Playing;
+        r.settled = st != Status::Changing && st != Status::Opened;
         if (const auto c = pb ? pb.Controls() : nullptr) { r.can_next = c.IsNextEnabled(); r.can_prev = c.IsPreviousEnabled(); }
         if (const auto p = wait(s.TryGetMediaPropertiesAsync())) {
             r.track.title = sanitize_utf8(winrt::to_string(p.Title()));
@@ -89,63 +103,15 @@ private:
         }
         return r;
     }
-    void run() {
-        try { winrt::init_apartment(winrt::apartment_type::multi_threaded); } catch (...) { return; }
-        {
-            mc::GlobalSystemMediaTransportControlsSessionManager mgr{nullptr};
-            std::chrono::steady_clock::time_point next_scan{};
-            bool running = false;
-            uint32_t refused = 0;
-            int fails = 0;
-            std::unique_lock l(mu_);
-            while (!quit_) {
-                if (!enabled_ && cmds_.empty()) { st_ = {}; cv_.wait(l, [&] { return quit_ || enabled_ || !cmds_.empty(); }); continue; }
-                const bool had = !cmds_.empty();
-                const MediaCommand c = had ? cmds_.front() : MediaCommand::Play;
-                if (had) cmds_.pop_front();
-                l.unlock();
-                MediaStatus now;
-                bool failed = false, accepted = true;
-                try {
-                    if (!mgr) mgr = wait(mc::GlobalSystemMediaTransportControlsSessionManager::RequestAsync());
-                    if (const auto s = spotify(mgr)) {
-                        if (had) switch (c) {
-                            case MediaCommand::Play: accepted = wait(s.TryPlayAsync()); break;
-                            case MediaCommand::Pause: accepted = wait(s.TryPauseAsync()); break;
-                            case MediaCommand::Next: accepted = wait(s.TrySkipNextAsync()); break;
-                            case MediaCommand::Prev: accepted = wait(s.TrySkipPreviousAsync()); break;
-                            }
-                        if (!accepted) ++refused;
-                        now = read(s);
-                    }
-                } catch (...) { mgr = nullptr; failed = true; } // Spotify cerrado a mitad, servicio reiniciado...
-                if (!now.available && !failed) {
-                    const auto t = std::chrono::steady_clock::now();
-                    if (t >= next_scan) { running = process_running(); next_scan = t + std::chrono::seconds(4); }
-                    now.running = running;
-                }
-                now.refused = refused;
-                fails = failed ? fails + 1 : 0;
-                l.lock();
-                // Un fallo suelto no borra lo último que se sabía; tres seguidos, sí.
-                if (!failed || fails >= 3) st_ = now;
-                if (cmds_.empty()) cv_.wait_for(l, std::chrono::milliseconds(had ? 250 : st_.available ? 750 : 1500), [&] { return quit_ || !cmds_.empty(); });
-            }
-        }
-        winrt::uninit_apartment();
-    }
-
-    std::mutex mu_;
-    std::condition_variable cv_;
-    MediaStatus st_;
-    std::deque<MediaCommand> cmds_;
-    bool enabled_ = false;
-    std::atomic<bool> quit_{false};
-    std::thread thread_;
+    const std::atomic<bool>& quit_;
+    mc::GlobalSystemMediaTransportControlsSessionManager mgr_{nullptr};
+    mc::GlobalSystemMediaTransportControlsSession session_{nullptr};
+    std::chrono::steady_clock::time_point next_scan_{};
+    bool running_ = false;
 };
 } // namespace
 
 std::unique_ptr<MediaControl> make_system_media_control() {
-    try { return std::make_unique<Smtc>(); } catch (...) { return nullptr; }
+    try { return std::make_unique<MediaWorker>([](const std::atomic<bool>& q) { return std::make_unique<Smtc>(q); }); } catch (...) { return nullptr; }
 }
 } // namespace va
