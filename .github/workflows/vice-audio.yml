@@ -61,7 +61,7 @@ jobs:
       - name: Compilacion reproducible
         shell: bash
         run: |
-          otra="$RUNNER_TEMP/otra carpeta"; mkdir -p "$otra" # ni la ruta ni la fecha deben influir
+          otra="../../otra carpeta"; mkdir -p "$otra" # ni la ruta ni la fecha deben influir
           git archive HEAD . | tar -x -C "$otra"
           cmake -S "$otra" -B build2 -A x64 > /dev/null
           cmake --build build2 --config Release --parallel --target ViceAudio vice-audio-lab > /dev/null
