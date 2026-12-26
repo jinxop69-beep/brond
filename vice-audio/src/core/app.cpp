@@ -532,7 +532,8 @@ void App::update_spotify(const GameState& s, bool just_left) {
     const bool blink = mix_.route == Route::World && (!s.ready || s.blocked || just_left); // sigue como estaba
     if (!blink) remote_ = heard(s, ok);
     bool play = mix_.route == Route::Cabin || mix_.route == Route::Ears;
-    if (play || (ok && blink && now_ - heard_at_ < 1) || (ok && remote_.gain > 0.004f)) heard_at_ = now_;
+    const float edge = goal_ == MediaGoal::Hold ? 0.015f : 0.004f; // con margen: en el límite no se pausa y reanuda sin parar
+    if (play || (ok && blink && now_ - heard_at_ < 1) || (ok && remote_.gain > edge)) heard_at_ = now_;
     if (mix_.route == Route::World && ok) play = now_ - heard_at_ < 1; // lejos deja de oírse y se pausa; al volver, sigue
 
     MediaGoal want = !on ? MediaGoal::Off : play ? MediaGoal::Play : MediaGoal::Hold;

@@ -2061,6 +2061,11 @@ static void test_app_spotify_world() {
     CHECK(!r.ms.playing && lv->g.gain == 1 && lv->g.pan == 0);
     int s0 = lv->silent;
     r.game.s.source_pos = {4, 0, 0}; r.run(1); CHECK(r.ms.playing && lv->silent > s0 && lv->g.gain < inside);
+    // Yendo y viniendo por el límite de lo audible no se pausa y reanuda sin parar.
+    { const size_t n0 = r.log.size(); float edge = 4;
+      while (exterior(c, {}, r.game.s.listener, {edge, 0, 0}, {}).gain > 0.004f) edge += 0.1f;
+      for (int i = 0; i < 40; ++i) { r.game.s.source_pos = {edge + (i % 2 ? -0.3f : 0.3f), 0, 0}; r.run(1.5); }
+      CHECK(r.log.size() <= n0 + 1); r.game.s.source_pos = {4, 0, 0}; r.run(1); CHECK(r.ms.playing); }
     // Fundido antes de pausar.
     c.exit_mode = ExitMode::Pause; r.enter(1); r.run(1); r.leave(3);
     bool faded = false; for (int i = 0; i < 30 && r.ms.playing; ++i) { r.run(0.05); faded |= r.ms.playing && lv->g.gain == 0; }
