@@ -22,6 +22,20 @@ jobs:
       - name: Instalador en Windows PowerShell 5.1
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\installer_tests.ps1 dist\ViceAudio
+      - name: Cargar el .asi con el anfitrion simulado
+        shell: powershell
+        run: |
+          $r = Resolve-Path build\Release
+          New-Item -ItemType Directory -Force "$r\ViceAudio\music", dist\ui | Out-Null
+          Copy-Item tests\fixtures\tone.* "$r\ViceAudio\music"
+          & "$r\va_ui_preview.exe" dist\ui
+          & "$r\va_asi_host.exe" "$r\ViceAudio.asi"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: vice-audio/dist/ui
       - uses: actions/upload-artifact@v4
         with:
           name: ViceAudio

@@ -213,7 +213,12 @@ static void test_engine() {
     float step = 0, peak = 0;
     for (int i = 0; i < 80; ++i) {
         auto s = e.status();
-        if (s.serial != serial) { serial = s.serial; seen += s.track.title; }
+        if (s.serial != serial) {
+            // El tema de 0,2 s puede empezar y acabar entre dos lecturas: el contador lo delata.
+            if (serial && s.serial == serial + 2) seen += '4';
+            CHECK(!serial || s.serial <= serial + 2);
+            serial = s.serial; seen += s.track.title;
+        }
         auto v = pull(e, 4800);
         step = std::max(step, v.max_step); peak = std::max(peak, v.peak);
     }
