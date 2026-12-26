@@ -34,7 +34,7 @@ El número de comprobaciones varía un poco: algunas se repiten según el tiempo
 
 | Función | Cómo se prueba |
 |---|---|
-| Error de los auriculares | Radio a pie sonando y vestuario que dice "no": se quitan. Indicio que caduca, Jason y Lucía por separado, animaciones y cambios de ropa |
+| Error de los auriculares | Radio a pie sonando y vestuario que dice "no": se quitan. Datos que caducan, indicios que no resucitan, Jason y Lucía por separado, animaciones y cambios de ropa |
 | Situaciones | Todas las combinaciones de situación, ajuste, salida y auriculares; bajada y recuperación medidas en la señal |
 | Lo experimental, apagado | Con los ajustes de fábrica no se consulta al juego |
 | Biblioteca | Etiquetas, acentos, 2 discos con el mismo nombre, archivos cambiados, listas antiguas y con rutas peligrosas |

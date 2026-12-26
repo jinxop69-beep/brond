@@ -6,7 +6,7 @@ Vice Music pasa a ser una aplicación completa y la música se adapta a lo que h
 
 ### Corregido
 
-- **Auriculares que seguían "puestos" sin llevarlos.** Si la radio del juego había sonado a pie, ese indicio podía más que el vestuario. Ahora el vestuario confirmado manda siempre; el indicio solo cuenta si no se puede leer, y caduca a los 3 minutos. Jason y Lucía se recuerdan por separado.
+- **Auriculares que seguían "puestos" sin llevarlos.** Si la radio del juego había sonado a pie, ese indicio podía más que el vestuario. Ahora el vestuario confirmado manda siempre; el indicio solo cuenta si no se puede leer, y se olvida al subir a un vehículo o cambiar de personaje. Si el vestuario deja de responder, su último dato vale 3 minutos. Jason y Lucía se recuerdan por separado.
 - Saltar de canción sin fundido ya no produce un chasquido.
 - Las listas `.m3u` con tabuladores ya no estropean los acentos.
 

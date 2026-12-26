@@ -35,7 +35,7 @@
 
 | Función | Qué falta comprobar |
 |---|---|
-| Detectar los auriculares de Jason y Lucía | Que el vestuario tenga la forma que documenta VISE |
+| Detectar los auriculares de Jason y Lucía | Que el vestuario tenga la forma que documenta VISE. Si no se puede leer, el indicio de la radio a pie no sabe cuándo se los quita: usa el modo manual |
 | Apagar y devolver la radio original, en coche y a pie | Efecto real de las nativas |
 | Puertas, ventanillas y techo | Orden de los índices y sentido de los ángulos |
 | Música apagada tras una pared | Que el juego distinga el interior del personaje y el del coche |

@@ -62,7 +62,7 @@ GameState ─ EarsTracker (¿auriculares?) ─ ContextMachine (¿dónde está?) 
 
 Los cambios esperan a confirmarse: 1,5 s para quitarse los auriculares (4 s en una actividad), 1,5 s para nadar y 0,75 s para una carga. Como coche y auriculares comparten el objetivo `Play`, pasar de uno a otro no genera órdenes.
 
-`EarsTracker` guarda un estado por personaje. El vestuario confirmado manda siempre. Solo si no se puede leer se acepta como indicio que la radio del juego suene a pie; el indicio se anula en cuanto hay un dato confirmado y caduca a los 3 minutos.
+`EarsTracker` guarda un estado por personaje. El vestuario confirmado manda siempre. Solo si no se puede leer se acepta como indicio que la radio del juego suene a pie; el indicio se anula en cuanto hay un dato confirmado, al subir a un vehículo o al cambiar de personaje. Si el vestuario deja de responder, lo último confirmado vale 3 minutos.
 
 ## Preparado para Vice Experience
 
