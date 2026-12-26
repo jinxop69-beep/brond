@@ -9,14 +9,14 @@ A 144 Hz un fotograma dura 6,9 ms.
 | Medida | 0.3.0 | 0.4.0 |
 |---|---|---|
 | Trabajo por fotograma en Wine, mediana | 135 µs | 99 µs |
-| Lo mismo en Windows, media | 10 y 23 µs | 13 µs |
-| Lo mismo en Windows, el peor fotograma | 0,6 ms | 0,3 ms |
+| Lo mismo en Windows, media de cada ejecución | 10 y 23 µs | 13 y 37 µs |
+| Lo mismo en Windows, el peor fotograma | 0,6 ms | 0,4 ms |
 | Audio con decodificación, en un núcleo de Linux | 0,40 % | 0,43 % |
 | Tarea de audio de 10 ms, media | 7,0 µs | 8,8 µs |
 | Memoria del motor de audio, 3 canciones | 7,1 MB | 7,2 MB |
 | Memoria del motor de audio, 5000 canciones | 13,0 MB | 9,0 a 10,9 MB |
 
-La prueba por fotograma no es exactamente la misma: la de la 0.4.0 abre más pantallas. El audio cuesta algo más por el nuevo control de graves. Wine es mucho más lento que Windows y solo sirve para comparar.
+La prueba por fotograma no es exactamente la misma: la de la 0.4.0 abre más pantallas. En Windows el equipo de pruebas es compartido y los tiempos varían mucho, así que no demuestran ni mejora ni empeoramiento. El audio cuesta algo más por el nuevo control de graves. Wine es mucho más lento que Windows y solo sirve para comparar.
 
 Con 5000 canciones, en Linux y con el disco ya en memoria: primera búsqueda, 51 ms; volver a buscar, 28 ms; buscar un texto, 0,2 ms. En tu disco la primera vez tardará más, pero ocurre en otro hilo.
 

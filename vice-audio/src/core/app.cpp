@@ -354,7 +354,7 @@ Row App::row(Setting id) const {
     case Setting::CabinSound: return make("Acústica interior", on(cfg_.cabin_sound));
     case Setting::Ears: return make("Auriculares", cfg_.ears == EarsMode::On ? "Puestos" : cfg_.ears == EarsMode::Off ? "Quitados" : ears_.on() ? "Auto: puestos" : "Auto: no");
     case Setting::Missions: return make("Misiones", missions[int(cfg_.missions)]);
-    case Setting::DuckLevel: return make("Volumen al bajar", pct(cfg_.duck_level), true, cfg_.duck_level);
+    case Setting::DuckLevel: return make("Volumen bajo", pct(cfg_.duck_level), true, cfg_.duck_level);
     case Setting::Wheel: return make("Emisora en la rueda", !cfg_.wheel_carrier ? "Ninguna" : cfg_.wheel_carrier == 0x8AA15692 ? "WKTT" : "Elegida");
     case Setting::PhoneIcon: return make("Icono en el móvil", on(cfg_.phone_app));
     case Setting::AutoHide: return make("Ocultar solo", cfg_.ui_auto_hide > 0 ? std::to_string(int(cfg_.ui_auto_hide)) + " s" : "No");

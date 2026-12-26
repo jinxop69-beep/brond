@@ -106,7 +106,7 @@ Para encender la emisora a pie sirve lo mismo que en el coche: F3, Vice Music o 
 
 ## Según la situación
 
-En Ajustes → Según la situación eliges qué hace la música en cada caso: **sigue**, **baja** o **calla**. "Volumen al bajar" fija cuánto queda.
+En Ajustes → Según la situación eliges qué hace la música en cada caso: **sigue**, **baja** o **calla**. "Volumen bajo" fija cuánto queda.
 
 | Situación | De fábrica | Nota |
 |---|---|---|
@@ -165,7 +165,7 @@ No hay audio espacial para Spotify, porque su sonido no pasa por el mod. Sin aur
 | `repeat`, `crossfade_ms` | `list`, `one` u `off`; fundido de 0 a 8000 milisegundos |
 | `missions` | `auto`, `always`, `duck` o `never` |
 | Sección `[situations]` | `keep` sigue, `duck` baja, `mute` calla |
-| `duck_level` | Volumen al bajar, de 0.05 a 0.9 |
+| `duck_level` | Volumen bajo, de 0.05 a 0.9 |
 | `cabin_sound` | Acústica dentro del coche |
 | `gamepad_shortcuts` | Atajos LB + cruceta sin abrir nada |
 | `wheel_carrier` | Emisora que enciende Vice Audio; `none` para ninguna |
