@@ -1,0 +1,174 @@
+#include "core/config.h"
+#include "core/text.h"
+#include <charconv>
+#include <cstdio>
+#include <fstream>
+#include <locale>
+#include <sstream>
+#include <vector>
+
+namespace va {
+namespace fs = std::filesystem;
+
+int parse_key(std::string_view raw) {
+    std::string s = lower_ascii(trim(raw));
+    if (s.empty() || s == "none" || s == "0") return 0;
+    if (s.size() == 1 && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= '0' && s[0] <= '9')))
+        return s[0] >= 'a' ? s[0] - 32 : s[0];
+    if (s[0] == 'f' && s.size() <= 3) {
+        int n = 0;
+        auto r = std::from_chars(s.data() + 1, s.data() + s.size(), n);
+        if (r.ec == std::errc() && r.ptr == s.data() + s.size() && n >= 1 && n <= 24) return 0x6F + n;
+    }
+    static const std::pair<const char*, int> names[] = {
+        {"pageup", 0x21}, {"pagedown", 0x22}, {"end", 0x23}, {"home", 0x24}, {"insert", 0x2D}, {"delete", 0x2E},
+        {"medianext", 0xB0}, {"mediaprev", 0xB1}, {"mediaplay", 0xB3}};
+    for (auto& [n, v] : names)
+        if (s == n) return v;
+    return -1;
+}
+
+std::string key_name(int vk) {
+    if (vk >= 0x70 && vk <= 0x87) return "F" + std::to_string(vk - 0x6F);
+    if ((vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9')) return std::string(1, char(vk));
+    switch (vk) {
+    case 0x21: return "PageUp";
+    case 0x22: return "PageDown";
+    case 0x23: return "End";
+    case 0x24: return "Home";
+    case 0x2D: return "Insert";
+    case 0x2E: return "Delete";
+    case 0xB0: return "MediaNext";
+    case 0xB1: return "MediaPrev";
+    case 0xB3: return "MediaPlay";
+    }
+    return "none";
+}
+
+void Config::clamp() {
+    const Config d;
+    auto fix = [](float& v, float lo, float hi, float def) { v = std::isfinite(v) ? std::clamp(v, lo, hi) : def; };
+    station_name = sanitize_utf8(station_name, 48);
+    if (station_name.empty()) station_name = d.station_name;
+    fix(volume, 0, 1, d.volume);
+    crossfade_ms = std::clamp(crossfade_ms, 0, 8000);
+    fix(min_distance, 0.5f, 50, d.min_distance);
+    fix(max_distance, min_distance + 1, 300, d.max_distance);
+    fix(closed_gain, 0, 1, d.closed_gain);
+    fix(open_gain, 0, 1, d.open_gain);
+    fix(closed_cutoff_hz, 100, 20000, d.closed_cutoff_hz);
+    fix(open_cutoff_hz, 100, 20000, d.open_cutoff_hz);
+    fix(ui_scale, 0.6f, 2.0f, d.ui_scale);
+    fix(ui_opacity, 0.3f, 1.0f, d.ui_opacity);
+}
+
+Config Config::parse(std::string_view ini) {
+    Config c;
+    if (ini.substr(0, 3) == "\xEF\xBB\xBF") ini.remove_prefix(3);
+    std::string section;
+    while (!ini.empty()) {
+        auto nl = ini.find('\n');
+        std::string line = trim(ini.substr(0, nl));
+        ini = nl == std::string_view::npos ? std::string_view{} : ini.substr(nl + 1);
+        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
+        if (line[0] == '[') { section = lower_ascii(line.substr(1, line.find(']') - 1)); continue; }
+        auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = section + "." + lower_ascii(trim(std::string_view(line).substr(0, eq)));
+        const std::string val = trim(std::string_view(line).substr(eq + 1)), lv = lower_ascii(val);
+        auto b = [&](bool& o) {
+            if (lv == "1" || lv == "true" || lv == "yes" || lv == "on") o = true;
+            else if (lv == "0" || lv == "false" || lv == "no" || lv == "off") o = false;
+        };
+        auto f = [&](float& o) { // independiente de la configuración regional
+            std::istringstream is(val);
+            is.imbue(std::locale::classic());
+            float v;
+            if (is >> v) o = v;
+        };
+        auto k = [&](int& o) { if (int v = parse_key(val); v >= 0) o = v; };
+        if (key == "radio.station_name") c.station_name = val;
+        else if (key == "radio.active") b(c.active);
+        else if (key == "radio.source") c.source = lv == "spotify" ? Source::Spotify : Source::Local;
+        else if (key == "radio.volume") f(c.volume);
+        else if (key == "radio.shuffle") b(c.shuffle);
+        else if (key == "radio.crossfade_ms") { float v = float(c.crossfade_ms); f(v); c.crossfade_ms = std::isfinite(v) ? int(std::clamp(v, 0.f, 8000.f)) : 0; }
+        else if (key == "radio.music_dir") c.music_dir = val;
+        else if (key == "radio.on_exit") c.exit_mode = lv == "pause" ? ExitMode::Pause : lv == "follow" ? ExitMode::Follow : ExitMode::World;
+        else if (key == "radio.spotify") b(c.spotify_enabled);
+        else if (key == "radio.wheel_station") b(c.wheel_station);
+        else if (key == "spatial.enabled") b(c.spatial);
+        else if (key == "spatial.doors_windows") b(c.use_doors_windows);
+        else if (key == "spatial.min_distance") f(c.min_distance);
+        else if (key == "spatial.max_distance") f(c.max_distance);
+        else if (key == "spatial.closed_gain") f(c.closed_gain);
+        else if (key == "spatial.open_gain") f(c.open_gain);
+        else if (key == "spatial.closed_cutoff_hz") f(c.closed_cutoff_hz);
+        else if (key == "spatial.open_cutoff_hz") f(c.open_cutoff_hz);
+        else if (key == "ui.window") b(c.ui_window);
+        else if (key == "ui.native_notices") b(c.native_notices);
+        else if (key == "ui.scale") f(c.ui_scale);
+        else if (key == "ui.opacity") f(c.ui_opacity);
+        else if (key == "ui.animations") b(c.ui_animations);
+        else if (key == "input.menu") k(c.key_menu);
+        else if (key == "input.toggle") k(c.key_toggle);
+        else if (key == "input.next") k(c.key_next);
+        else if (key == "input.prev") k(c.key_prev);
+        else if (key == "input.gamepad") b(c.pad_enabled);
+    }
+    c.clamp();
+    return c;
+}
+
+std::string Config::serialize() const {
+    std::ostringstream o;
+    o.imbue(std::locale::classic());
+    auto b = [](bool v) { return v ? "true" : "false"; };
+    o << "; Vice Audio. El menu del juego reescribe este archivo.\n[radio]\n"
+      << "station_name = " << station_name << "\nactive = " << b(active)
+      << "\n; local | spotify\nsource = " << (source == Source::Spotify ? "spotify" : "local") << "\nvolume = " << volume
+      << "\nshuffle = " << b(shuffle) << "\ncrossfade_ms = " << crossfade_ms
+      << "\n; vacio = carpeta music junto a este archivo\nmusic_dir = " << music_dir
+      << "\n; world: sigue sonando en el coche | pause | follow: te acompana\non_exit = "
+      << (exit_mode == ExitMode::Pause ? "pause" : exit_mode == ExitMode::Follow ? "follow" : "world")
+      << "\nspotify = " << b(spotify_enabled)
+      << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
+      << "\n\n[spatial]\nenabled = " << b(spatial) << "\ndoors_windows = " << b(use_doors_windows)
+      << "\nmin_distance = " << min_distance << "\nmax_distance = " << max_distance << "\nclosed_gain = " << closed_gain
+      << "\nopen_gain = " << open_gain << "\nclosed_cutoff_hz = " << closed_cutoff_hz << "\nopen_cutoff_hz = " << open_cutoff_hz
+      << "\n\n[ui]\n; ventana externa: no intercepta DirectX\nwindow = " << b(ui_window) << "\nnative_notices = " << b(native_notices)
+      << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
+      << "\n\n[input]\n; F1..F24, A..Z, 0..9, PageUp, PageDown, Home, End, Insert, Delete, MediaNext, MediaPrev, MediaPlay, none\nmenu = "
+      << key_name(key_menu) << "\ntoggle = " << key_name(key_toggle) << "\nnext = " << key_name(key_next)
+      << "\nprev = " << key_name(key_prev) << "\n; LB + cruceta abajo abre el menu\ngamepad = " << b(pad_enabled) << "\n";
+    return o.str();
+}
+
+bool Config::load(const fs::path& file, Config& out) {
+    out = Config{};
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    std::string s(256 * 1024, '\0');
+    in.read(s.data(), std::streamsize(s.size()));
+    s.resize(size_t(in.gcount()));
+    out = parse(s);
+    return true;
+}
+
+bool Config::save(const fs::path& file) const {
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    fs::path tmp = file;
+    tmp += ".tmp";
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        o << serialize();
+        o.flush();
+        if (!o) return false;
+    }
+    fs::rename(tmp, file, ec);
+    if (ec) { std::error_code e2; fs::remove(tmp, e2); return false; }
+    return true;
+}
+
+} // namespace va

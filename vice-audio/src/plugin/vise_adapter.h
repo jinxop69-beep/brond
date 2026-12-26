@@ -1,0 +1,48 @@
+#pragma once
+#include "game/adapter.h"
+#include <functional>
+#include <vise.hpp>
+#include <vise/game_ui.hpp>
+
+namespace va {
+
+// Adaptador de VISE (ABI 1.x). Solo usa la ABI pública: ni lee memoria del juego ni instala hooks.
+class ViseAdapter final : public GameAdapter {
+public:
+    // Devuelve false hasta que la tabla gameui esté lista.
+    using GameUiGetter = std::function<bool(vise_gameui_api_v1&)>;
+    enum class Compat { Ok, BadAbi, NoNatives, UnknownBuild };
+
+    // Mínimo real que se usa: invoke_native (1.1) y target_image (1.2).
+    static bool host_usable(const vise_host_api_v1* h);
+    static Compat check(const vise_host_api_v1* h, std::string& build);
+
+    ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, bool native_notices, bool wheel, std::string station);
+
+    GameState poll(double now, const Handle& source, bool need_source) override;
+    void set_game_radio(bool on) override;
+    bool notice(std::string_view title, std::string_view body) override;
+    void hold_menu_controls() override;
+
+private:
+    template <class R, class... A> R call(uint64_t hash, A... a);
+    void poll_ui(double now);
+    Cabin read_cabin(vise::NativeHandle v);
+    void log(vise_log_level_t l, std::string_view m) const;
+
+    const vise_host_api_v1* host_;
+    GameUiGetter get_ui_;
+    vise_gameui_api_v1 ui_{};
+    bool ui_ready_ = false, want_notices_, want_wheel_;
+    std::string station_;
+    uint32_t station_id_ = 0, station_hash_ = 0;
+    double next_ui_try_ = 0, next_cabin_ = 0, next_slow_ = 0;
+    bool failed_ = false; // hubo un error en la consulta actual
+    uint32_t logged_errors_ = 0;
+    GameState slow_;      // últimos valores de lo que se consulta 10 veces por segundo
+    Handle cabin_of_;
+    Cabin cabin_;
+    bool source_alive_ = false;
+};
+
+} // namespace va

@@ -1,0 +1,95 @@
+// Carga el .asi real y lo recorre de principio a fin con el mundo simulado.
+#include "fake_host.h"
+#include <chrono>
+#include <thread>
+#include <windows.h>
+
+static int failures = 0;
+#define CHECK(x) do { const bool ok = (x); std::printf("%s %s\n", ok ? "[ok]   " : "[FALLO]", #x); if (!ok) ++failures; } while (0)
+
+static FakeWorld w;
+static double worst = 0, total = 0;
+static int ticks = 0;
+static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM a, LPARAM b) { return DefWindowProcW(h, m, a, b); }
+static void run(int ms) {
+    for (int t = 0; t < ms; t += 16) {
+        MSG m;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+        const auto a = std::chrono::steady_clock::now();
+        if (w.tick) w.tick(w.user, 0.016);
+        const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count();
+        worst = std::max(worst, us); total += us; ++ticks;
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+}
+static void tap(BYTE vk) {
+    INPUT i{};
+    i.type = INPUT_KEYBOARD;
+    i.ki.wVk = vk;
+    SendInput(1, &i, sizeof i); run(64);
+    i.ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(1, &i, sizeof i); run(64);
+}
+static HWND overlay() { return FindWindowW(L"ViceAudioOverlay", nullptr); }
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 2) return 2;
+    SetConsoleOutputCP(CP_UTF8);
+    WNDCLASSW c{};
+    c.lpfnWndProc = proc; c.lpszClassName = L"Juego"; c.hInstance = GetModuleHandleW(nullptr);
+    RegisterClassW(&c);
+    HWND game = CreateWindowW(L"Juego", L"Juego", WS_POPUP | WS_VISIBLE, 0, 0, 1920, 1080, nullptr, nullptr, c.hInstance, nullptr);
+    SetForegroundWindow(game);
+    for (int round = 0; round < 2; ++round) { // cargar, descargar y volver a cargar
+        HMODULE m = LoadLibraryW(argv[1]);
+        CHECK(m != nullptr);
+        if (!m) return 1;
+        auto init = reinterpret_cast<vise_plugin_entry_fn>(reinterpret_cast<void*>(GetProcAddress(m, "vise_plugin_init")));
+        auto stop = reinterpret_cast<vise_plugin_shutdown_fn>(reinterpret_cast<void*>(GetProcAddress(m, "vise_plugin_shutdown")));
+        CHECK(init && stop);
+        vise_plugin_info_v1 info{};
+        if (round == 0) {
+            w.build = "9.9.9.9";
+            CHECK(init(&w.api, &info) == VISE_ERR_NOT_SUPPORTED && !w.tick);
+            w.build = "1.0.2.1";
+        }
+        CHECK(init(&w.api, &info) == VISE_OK);
+        CHECK(info.abi_major == 1 && info.name.len == 10);
+        CHECK(!overlay()); // la ventana no existe hasta que hace falta
+        run(400);
+        if (round == 0) {
+            tap(VK_F3);
+            run(300);
+            CHECK(w.radio_off_calls > 0 && !w.radio_on);
+            tap(VK_F6);
+            run(700);
+            CHECK(w.disabled > 0);
+            HWND o = overlay();
+            CHECK(o && IsWindowVisible(o));
+            const LONG ex = o ? GetWindowLongW(o, GWL_EXSTYLE) : 0;
+            CHECK((ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST)) == (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST));
+            CHECK(GetForegroundWindow() == game);
+            tap(VK_BACK);
+            run(800);
+            CHECK(!IsWindowVisible(overlay()));
+            std::puts("marca: dentro"); std::fflush(stdout);
+            run(2500);
+            w.in_vehicle = false; w.car[0] = 6; // el coche queda a la derecha
+            run(2500);
+            w.door_fl = 1;
+            run(2000);
+            w.car[0] = 100;
+            run(1500);
+        }
+        const auto a = std::chrono::steady_clock::now();
+        stop(&w.api);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
+        std::printf("cierre: %.0f ms\n", ms);
+        CHECK(ms < 3000 && !w.tick && !overlay());
+        CHECK(FreeLibrary(m));
+    }
+    CHECK(w.bad == 0);
+    std::printf("tick: media %.1f us, peor %.0f us (%d ticks)\nregistro:\n%s", total / ticks, worst, ticks, w.log.c_str());
+    std::printf("%d fallos\n", failures);
+    return failures ? 1 : 0;
+}

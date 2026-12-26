@@ -1,0 +1,240 @@
+#include "ui/overlay_win.h"
+#include "ui/scene.h"
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <windows.h>
+#include <objidl.h>
+#include <algorithm>
+namespace Gdiplus { using std::max; using std::min; }
+#include <gdiplus.h>
+
+namespace va {
+namespace {
+
+std::wstring wide(const std::string& s) {
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
+    std::wstring w(size_t(std::max(n, 0)), L'\0');
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), n);
+    return w;
+}
+
+Gdiplus::Color col(Color c) { return Gdiplus::Color(c.a, c.r, c.g, c.b); }
+
+void round_path(Gdiplus::GraphicsPath& p, float x, float y, float w, float h, float r) {
+    r = std::min({r, w / 2, h / 2});
+    if (r < 0.5f) { p.AddRectangle(Gdiplus::RectF(x, y, w, h)); return; }
+    const float d = r * 2;
+    p.AddArc(x, y, d, d, 180, 90);
+    p.AddArc(x + w - d, y, d, d, 270, 90);
+    p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+    p.AddArc(x, y + h - d, d, d, 90, 90);
+    p.CloseFigure();
+}
+
+void paint(Gdiplus::Graphics& g, const Scene& s) {
+    g.Clear(Gdiplus::Color(0, 0, 0, 0));
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias); // ClearType no admite transparencia
+    Gdiplus::FontFamily segoe(L"Segoe UI");
+    const Gdiplus::FontFamily* family = segoe.IsAvailable() ? &segoe : Gdiplus::FontFamily::GenericSansSerif();
+    Gdiplus::StringFormat fmt(Gdiplus::StringFormatFlagsNoWrap);
+    fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+    for (const auto& c : s.cmds) {
+        Gdiplus::SolidBrush brush(col(c.color));
+        switch (c.kind) {
+        case DrawCmd::Rect: {
+            Gdiplus::GraphicsPath p;
+            round_path(p, c.x, c.y, c.w, c.h, c.r);
+            g.FillPath(&brush, &p);
+            break;
+        }
+        case DrawCmd::Stroke: {
+            Gdiplus::GraphicsPath p;
+            round_path(p, c.x, c.y, c.w, c.h, c.r);
+            Gdiplus::Pen pen(col(c.color), std::max(1.0f, float(s.w) / 420));
+            g.DrawPath(&pen, &p);
+            break;
+        }
+        case DrawCmd::Triangle: {
+            const float base = c.r > 0 ? c.x : c.x + c.w, tip = c.r > 0 ? c.x + c.w : c.x;
+            const Gdiplus::PointF t[] = {{base, c.y}, {base, c.y + c.h}, {tip, c.y + c.h / 2}};
+            g.FillPolygon(&brush, t, 3);
+            break;
+        }
+        case DrawCmd::Text: {
+            Gdiplus::Font font(family, c.r, c.bold ? Gdiplus::FontStyleBold : Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+            fmt.SetAlignment(c.align == 1 ? Gdiplus::StringAlignmentCenter : c.align == 2 ? Gdiplus::StringAlignmentFar : Gdiplus::StringAlignmentNear);
+            const std::wstring w = wide(c.text);
+            g.DrawString(w.c_str(), INT(w.size()), &font, Gdiplus::RectF(c.x, c.y, c.w, c.h), &fmt, &brush);
+            break;
+        }
+        }
+    }
+}
+
+struct GdiplusSession {
+    ULONG_PTR token = 0;
+    bool ok = false;
+    GdiplusSession() {
+        Gdiplus::GdiplusStartupInput in;
+        ok = Gdiplus::GdiplusStartup(&token, &in, nullptr) == Gdiplus::Ok;
+    }
+    ~GdiplusSession() { if (ok) Gdiplus::GdiplusShutdown(token); }
+};
+
+} // namespace
+
+struct Overlay::Impl {
+    std::function<View()> source;
+    HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    std::atomic<bool> quit{false}, busy{false};
+    std::thread thread;
+
+    HWND hwnd = nullptr;
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr;
+    HGDIOBJ old = nullptr;
+    int bw = 0, bh = 0;
+    void* bits = nullptr;
+    bool visible = false;
+
+    void free_bitmap() {
+        if (dc && old) SelectObject(dc, old);
+        if (bmp) DeleteObject(bmp);
+        if (dc) DeleteDC(dc);
+        dc = nullptr; bmp = nullptr; old = nullptr; bits = nullptr; bw = bh = 0;
+    }
+    bool surface(int w, int h) {
+        if (w == bw && h == bh && bits) return true;
+        free_bitmap();
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        dc = CreateCompatibleDC(nullptr);
+        bmp = dc ? CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+        if (!bmp) { free_bitmap(); return false; }
+        old = SelectObject(dc, bmp);
+        bw = w; bh = h;
+        return true;
+    }
+    void hide() {
+        if (visible) ShowWindow(hwnd, SW_HIDE);
+        visible = false;
+        free_bitmap();
+    }
+    static HWND game_window() {
+        const HWND f = GetForegroundWindow();
+        DWORD pid = 0;
+        if (f) GetWindowThreadProcessId(f, &pid);
+        return pid == GetCurrentProcessId() ? f : nullptr;
+    }
+    void present(const Scene& s, POINT origin) {
+        if (!surface(s.w, s.h)) return;
+        {
+            Gdiplus::Bitmap target(bw, bh, bw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
+            Gdiplus::Graphics g(&target);
+            paint(g, s);
+        }
+        POINT pos{origin.x + s.x, origin.y + s.y}, zero{0, 0};
+        SIZE size{s.w, s.h};
+        BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+        UpdateLayeredWindow(hwnd, nullptr, &pos, &size, dc, &zero, 0, &bf, ULW_ALPHA);
+        // LMB se pone en primer plano él mismo: hay que reafirmar el orden.
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (visible ? 0 : SWP_SHOWWINDOW));
+        visible = true;
+    }
+
+    void run() {
+        // Coordenadas en píxeles reales aunque Windows escale al 125 % o 150 %.
+        using SetCtx = DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);
+        if (auto f = reinterpret_cast<SetCtx>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetThreadDpiAwarenessContext"))))
+            f(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        HMODULE self = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&render_view_png), &self);
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof wc;
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = self;
+        wc.lpszClassName = L"ViceAudioOverlay";
+        std::unique_ptr<GdiplusSession> gdi;
+        using clk = std::chrono::steady_clock;
+        const auto t0 = clk::now();
+        float appear = 0;
+        View last;
+        double last_t = 0, last_draw = -1;
+        while (!quit) {
+            if (!busy) WaitForSingleObject(event, INFINITE); // reposo total: ni ventana ni temporizador
+            else MsgWaitForMultipleObjects(1, &event, FALSE, 33, QS_ALLINPUT);
+            if (quit) break;
+            MSG m;
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+
+            View v = source();
+            const double t = std::chrono::duration<double>(clk::now() - t0).count();
+            const float dt = std::min(0.1f, float(t - last_t));
+            last_t = t;
+            const bool show = v.menu || v.toast;
+            if (show) last = v;
+            const float speed = last.animations ? dt / 0.18f : 1.0f;
+            appear = clamp01(appear + (show ? speed : -speed));
+            busy = show || appear > 0;
+            const HWND game = game_window();
+            if (!busy || !game) { hide(); continue; }
+            if (!hwnd) { // se crea la primera vez que hace falta
+                gdi = std::make_unique<GdiplusSession>();
+                if (!gdi->ok) break;
+                RegisterClassExW(&wc);
+                hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                                       wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, self, nullptr);
+                if (!hwnd) break;
+            }
+            // 30 fps durante la entrada, 12 fps con el menú quieto.
+            if (appear >= 1 && show && t - last_draw < 0.08) continue;
+            RECT rc{};
+            POINT origin{0, 0};
+            GetClientRect(game, &rc);
+            ClientToScreen(game, &origin);
+            const Scene s = build_scene(last, rc.right, rc.bottom, t, appear);
+            if (s.w > 0 && s.h > 0) present(s, origin);
+            last_draw = t;
+        }
+        free_bitmap();
+        if (hwnd) DestroyWindow(hwnd);
+        UnregisterClassW(wc.lpszClassName, self);
+    }
+};
+
+Overlay::Overlay(std::function<View()> source) : p_(std::make_unique<Impl>()) {
+    p_->source = std::move(source);
+    p_->thread = std::thread([i = p_.get()] {
+        try { i->run(); } catch (...) {} // un fallo de dibujo nunca llega al juego
+    });
+}
+
+Overlay::~Overlay() {
+    p_->quit = true;
+    SetEvent(p_->event);
+    p_->thread.join();
+    CloseHandle(p_->event);
+}
+
+void Overlay::wake() { if (!p_->busy) SetEvent(p_->event); }
+
+bool render_view_png(const View& v, int gw, int gh, const std::filesystem::path& out) {
+    GdiplusSession gdi;
+    if (!gdi.ok) return false;
+    const Scene s = build_scene(v, gw, gh, 1.3, 1);
+    if (s.w <= 0) return false;
+    Gdiplus::Bitmap b(s.w, s.h, PixelFormat32bppPARGB);
+    { Gdiplus::Graphics g(&b); paint(g, s); }
+    const CLSID png = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
+    return b.Save(out.c_str(), &png, nullptr) == Gdiplus::Ok;
+}
+
+} // namespace va
