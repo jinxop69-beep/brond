@@ -2,8 +2,10 @@
 #include "audio/engine.h"
 #include "core/context.h"
 #include "core/radio_guard.h"
+#include "core/links.h"
 #include "core/music_app.h"
 #include "game/adapter.h"
+#include "media/level.h"
 #include "media/media_control.h"
 
 namespace va {
@@ -16,8 +18,10 @@ public:
         bool safe = false;       // modo seguro: arranca apagada sin olvidar que estaba encendida
         int radio_owed = 0;      // radios originales que dejó apagadas una instancia anterior: 1 coche, 2 auriculares
         std::function<void(int)> on_radio_owed; // cambia radio_owed; hilo de script, debe ser inmediata
+        std::function<std::string()> clipboard{};          // texto del portapapeles; hilo de guardado
+        std::function<bool(const std::string&)> open_uri{}; // abrir en Spotify; hilo de guardado
     };
-    App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o);
+    App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o, std::unique_ptr<LevelControl> level = nullptr);
     // Conflicto confirmado con otro mod de radio; vacío cuando desaparece. Mientras dure no se puede encender.
     void set_conflict(std::string name);
     // Posible conflicto sin confirmar: no se toca la radio hasta saberlo.
@@ -50,6 +54,9 @@ private:
     void rearm() { entered_at_ = now_; last_off_ = -100; } // ventana en la que se silencia la radio original
     void flush_announce(const GameState& s);
     void step_radio(const GameState& s);
+    bool mixer_on() const { return level_ && cfg_.spotify_world && cfg_.source == Source::Spotify; } // Windows deja cambiar su volumen
+    void update_links();
+    void store_links();
     void remember(const GameState& s);
     void publish_owed();
     // MusicHost
@@ -65,6 +72,11 @@ private:
     Row row(Setting s) const override;
     std::string help(Setting s) const override;
     std::string status_line() const override;
+    float volume() const override;
+    const std::vector<Link>& links() const override { return links_; }
+    void add_link() override;
+    void name_link(const std::string& uri, const std::string& name) override;
+    void open_outside(const std::string& uri) override;
 
     void open_panel(bool on, bool docked = false);
     bool matters(Moment m) const; // con los ajustes y la fuente actuales
@@ -74,7 +86,8 @@ private:
     void arbitrate_radio(const GameState& s, double now);
     void update_local(const GameState& s, double now);
     void update_away(const GameState& s);
-    void update_spotify();
+    AcousticTarget heard(const GameState& s, bool world) const; // cómo llega la música al personaje
+    void update_spotify(const GameState& s, bool just_left);
     void update_notice(const GameState& s, double now);
     void publish(double now);
     void changed() { dirty_ = true; dirty_at_ = now_; }
@@ -84,6 +97,7 @@ private:
     std::filesystem::path dir_;
     GameAdapter& game_;
     std::unique_ptr<MediaControl> media_;
+    std::unique_ptr<LevelControl> level_; // volumen de Spotify en Windows
     Config cfg_;
     Engine engine_;
     MediaStatus ms_;
@@ -127,6 +141,15 @@ private:
     Notices notices_;
     uint32_t noted_ = 0, refused_ = 0;
     MediaGoal goal_ = MediaGoal::Off;
+    AcousticTarget remote_;      // Spotify: cómo debería oírse
+    double heard_at_ = -100;     // última vez que se la oía desde fuera del coche
+    double fade_at_ = -1, held_at_ = -100, off_at_ = -100;
+    bool resumed_ = false;       // el jugador acaba de quitar la pausa: empieza en silencio y sube
+    std::vector<Link> links_;
+    struct Clip { std::mutex mu; std::optional<std::string> text; };
+    std::shared_ptr<Clip> clip_ = std::make_shared<Clip>();
+    std::function<std::string()> clipboard_;
+    std::function<bool(const std::string&)> open_uri_;
     uint32_t noticed_serial_ = 0;
     std::string noticed_title_;
     double toast_until_ = -1, hint_until_ = -1;

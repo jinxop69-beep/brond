@@ -13,7 +13,7 @@ struct Demand {
     bool foot = false;   // radio del juego y actividad fuera del coche
     bool ears = false;   // vestuario
     bool cabin = false;  // carrocería del coche en el que va
-    bool talk = false, call = false, combat = false; // situaciones que cambian algo con los ajustes actuales
+    bool talk = false, call = false, combat = false, engine = false; // situaciones que cambian algo con los ajustes actuales
 };
 
 struct GameState {
@@ -31,8 +31,10 @@ struct GameState {
     int worn = -1;               // auriculares puestos según el vestuario; -1 desconocido
     uint32_t character = 0;      // 0 desconocido
     bool swimming = false, activity = false;
-    bool talking = false, calling = false, combat = false;
+    bool underwater = false;
+    bool talking = false, calling = false, combat = false, engine_off = false;
     bool walls = false;          // el personaje está dentro de un edificio y el coche emisor no
+    bool room = false;           // los dos en el mismo interior
     bool ears = false;           // lo decide App con EarsTracker
     bool phone_open = false;
     float phone_rect[4] = {};    // de 0 a 1

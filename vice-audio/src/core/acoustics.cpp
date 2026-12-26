@@ -39,7 +39,7 @@ AcousticTarget interior(const Config& cfg, const Cabin& cabin) {
     return t;
 }
 
-AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward, bool walls) {
+AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l, const Vec3& source, const Vec3& forward, bool walls, bool room) {
     AcousticTarget t;
     if (!cfg.spatial) return t; // sin audio espacial el coche no se oye desde fuera
     Vec3 d = source - l.pos;
@@ -90,6 +90,14 @@ AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l
     if (walls) { hz *= 0.35f; t.gain *= 0.5f; } // una pared se come sobre todo los agudos
     t.cutoff_hz = std::clamp(hz, 100.0f, 20000.0f);
     t.width = 0.35f * clamp01(1 - dist / 12);
+    if (room && cfg.room_echo) t.echo = 0.5f;
+    return t;
+}
+
+AcousticTarget underwater(AcousticTarget t) {
+    t.cutoff_hz = std::min(t.cutoff_hz, 650.0f);
+    t.gain *= 0.7f;
+    t.smooth = 0.15f;
     return t;
 }
 

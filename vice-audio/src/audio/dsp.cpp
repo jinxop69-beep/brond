@@ -2,6 +2,29 @@
 
 namespace va {
 
+void Echo::add(float* io, size_t frames, float amount) {
+    if (amount == 0 && resting()) return; // sin sala no cuesta nada
+    if (amount > 0) tail_ = kRate * 2;
+    else tail_ -= std::min(tail_, frames);
+    const float step = 1.0f / (0.25f * kRate); // entra y sale en un cuarto de segundo
+    for (size_t i = 0; i < frames; ++i) {
+        level_ = level_ < amount ? std::min(amount, level_ + step) : std::max(amount, level_ - step);
+        const float in = (io[i * 2] + io[i * 2 + 1]) * 0.5f * level_;
+        float o[4], sum = 0;
+        for (int k = 0; k < 4; ++k) {
+            damp_[k] += (line_[k][at_[k]] - damp_[k]) * 0.35f + 1e-20f;
+            sum += o[k] = damp_[k];
+        }
+        for (int k = 0; k < 4; ++k) {
+            line_[k][at_[k]] = in + (o[k] - sum * 0.5f) * 0.8f; // 0,8 por vuelta: se apaga en algo más de un segundo
+            if (++at_[k] == kLen[k]) at_[k] = 0;
+        }
+        io[i * 2] = std::clamp(io[i * 2] + (o[0] + o[2]) * 0.6f, -1.0f, 1.0f);
+        io[i * 2 + 1] = std::clamp(io[i * 2 + 1] + (o[1] + o[3]) * 0.6f, -1.0f, 1.0f);
+    }
+    if (!std::isfinite(damp_[0] + damp_[1] + damp_[2] + damp_[3]) || (level_ == 0 && tail_ == 0)) *this = Echo();
+}
+
 void SpatialProcessor::process(float* io, size_t frames, float master) {
     constexpr size_t kBlock = 32;
     // 60 ms en marcha: ni chasquidos ni sensación de retardo. Más largo al entrar y salir del coche.
@@ -57,6 +80,7 @@ void SpatialProcessor::process(float* io, size_t frames, float master) {
         last_l_ = l;
         last_r_ = r;
     }
+    echo_line_.add(io, frames, echo_.load(std::memory_order_relaxed));
     if (!std::isfinite(low_[0] + low_[1])) low_[0] = low_[1] = 0;
     if (!std::isfinite(ic1_[0] + ic1_[1] + ic2_[0] + ic2_[1])) ic1_[0] = ic1_[1] = ic2_[0] = ic2_[1] = 0;
     level_.store(g_, std::memory_order_relaxed);

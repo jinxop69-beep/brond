@@ -38,6 +38,20 @@ private:
     alignas(64) std::atomic<size_t> r_{0};
 };
 
+// Resonancia de sala: cuatro retardos cruzados entre sí (matriz de Householder), con los agudos apagándose antes.
+class Echo {
+public:
+    void add(float* io, size_t frames, float amount); // amount: nivel al que se dirige
+    bool resting() const { return level_ == 0 && tail_ == 0; }
+
+private:
+    static constexpr int kLen[4] = {1423, 1777, 2137, 2411}; // primos entre sí: de 30 a 50 ms
+    float line_[4][2411] = {}, damp_[4] = {};
+    int at_[4] = {};
+    float level_ = 0;
+    size_t tail_ = 0; // muestras que quedan por apagarse
+};
+
 // Procesa en el hilo de audio: ganancia, paso bajo de 12 dB/oct, panorama y anchura, todo suavizado.
 class SpatialProcessor {
 public:
@@ -49,16 +63,18 @@ public:
         smooth_.store(safe(t.smooth, 0.02f, 1, 0.06f), std::memory_order_relaxed);
         width_.store(clamp01(t.width), std::memory_order_relaxed);
         bass_.store(clamp01(t.bass), std::memory_order_relaxed);
+        echo_.store(clamp01(t.echo), std::memory_order_relaxed);
     }
     void process(float* io, size_t frames, float master);
     float current_gain() const { return level_.load(std::memory_order_relaxed); }
 
 private:
-    std::atomic<float> gain_{0}, cutoff_{20000}, pan_{0}, width_{1}, smooth_{0.06f}, bass_{1}, level_{0};
+    std::atomic<float> gain_{0}, cutoff_{20000}, pan_{0}, width_{1}, smooth_{0.06f}, bass_{1}, echo_{0}, level_{0};
     // Solo hilo de audio:
     float g_ = 0, log_fc_ = 9.9034876f, pan_now_ = 0, width_now_ = 1, last_l_ = 0, last_r_ = 0;
     float bass_now_ = 1, low_[2] = {0, 0};
     float ic1_[2] = {0, 0}, ic2_[2] = {0, 0};
+    Echo echo_line_;
 };
 
 } // namespace va

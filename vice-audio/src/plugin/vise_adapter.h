@@ -46,7 +46,7 @@ private:
     std::string station_;
     uint32_t station_id_ = 0, station_hash_ = 0;
     double next_ui_try_ = 0, next_cabin_ = 0, next_slow_ = 0, next_walls_ = 0;
-    bool walls_ = false, whole_ = false; // whole_: también posición, morro y estado del coche
+    bool walls_ = false, room_ = false, whole_ = false; // whole_: también posición, morro y estado del coche
     bool failed_ = false; // hubo un error en la consulta actual
     int fails_ = 0;        // consultas fallidas seguidas
     double retry_at_ = 0;

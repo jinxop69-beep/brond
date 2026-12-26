@@ -16,10 +16,10 @@ LmbPage* lmb_page() {
     return at->magic == 0x5A524F58 && at->version == 1 ? at : nullptr;
 }
 
-enum : uint32_t { kUp = 1, kDown = 2, kLeft = 4, kRight = 8, kA = 16, kB = 32, kLB = 64, kRB = 128, kX = 256, kY = 512 };
+enum : uint32_t { kUp = Pad::Up, kDown = Pad::Down, kLeft = Pad::Left, kRight = Pad::Right, kA = Pad::A, kB = Pad::B, kLB = Pad::LB, kRB = Pad::RB, kX = Pad::X, kY = Pad::Y };
 } // namespace
 
-InputReader::InputReader(const Config& c) : menu_(c.key_menu), toggle_(c.key_toggle), next_(c.key_next), prev_(c.key_prev), ears_(c.key_ears), pad_on_(c.pad_enabled), chords_(c.pad_shortcuts) {
+InputReader::InputReader(const Config& c) : c_(c), pad_on_(c.pad_enabled) {
     if (!pad_on_) return;
     // Por nombre completo de System32: xinput1_4.dll junto al juego es el cargador de VISE.
     wchar_t dir[MAX_PATH];
@@ -94,19 +94,28 @@ Input InputReader::poll(double now, bool open, bool text) {
     // Una tecla asignada que también escribe no actúa mientras hay un campo de texto.
     const auto writes = [](int vk) { return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') || (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) || vk == VK_SPACE; };
     const auto hot = [&](int vk) { return (text && writes(vk)) ? false : key(vk); };
-    in.menu = hot(menu_);
-    in.toggle = hot(toggle_);
-    in.next = hot(next_);
-    in.prev = hot(prev_);
-    in.ears = hot(ears_);
+    in.menu = hot(c_.key_menu);
+    in.toggle = hot(c_.key_toggle);
+    in.next = hot(c_.key_next);
+    in.prev = hot(c_.key_prev);
+    in.ears = hot(c_.key_ears);
+    in.play = hot(c_.key_play);
+    in.volume = int(hot(c_.key_volume_up)) - int(hot(c_.key_volume_down));
+    in.search = hot(c_.key_search);
+    in.library = hot(c_.key_library);
     const uint32_t p = pad(), edge = p & ~pad_prev_;
     pad_prev_ = p;
-    if ((p & kLB) && (edge & kDown)) in.menu = true; // LB + cruceta abajo
-
-    if (chords_ && !open && (p & kLB)) {
-        if (edge & kRight) in.next = true;
-        if (edge & kLeft) in.prev = true;
-        if (edge & kUp) in.toggle = true;
+    const uint32_t chords[] = {c_.pad_menu, c_.pad_next, c_.pad_prev, c_.pad_toggle, c_.pad_play, c_.pad_volume_up, c_.pad_volume_down, c_.pad_ears};
+    switch (pad_chord(p, edge, chords, c_.pad_shortcuts && !open ? 8 : 1)) {
+    case 0: in.menu = true; break;
+    case 1: in.next = true; break;
+    case 2: in.prev = true; break;
+    case 3: in.toggle = true; break;
+    case 4: in.play = true; break;
+    case 5: in.volume = 1; break;
+    case 6: in.volume = -1; break;
+    case 7: in.ears = true; break;
+    default: break;
     }
 
     // Tras cerrar se retiene el mando hasta soltar los botones, para que B no llegue al juego.

@@ -119,6 +119,17 @@ MusicApp::Entry MusicApp::list_entry(const LibraryPtr& lib, const TrackList& l) 
     return e;
 }
 
+MusicApp::Entry MusicApp::link_entry(const Link& l) const {
+    Entry e;
+    e.row.label = l.name;
+    e.row.detail = l.what();
+    e.row.tint = tint_of(l.id);
+    e.act = Act::OpenLink;
+    e.key = l.uri();
+    e.help = "A: abrirla en Spotify. X: cambiar el nombre o quitarla";
+    return e;
+}
+
 MusicApp::Content MusicApp::content(const Page& p) {
     Engine& en = h_.engine();
     const LibraryPtr lib = en.library();
@@ -201,6 +212,11 @@ MusicApp::Content MusicApp::content(const Page& p) {
             v.push_back(song_entry(lib, id, ""));
             if (++n == 4) break;
         }
+        if (sp) {
+            v.push_back(title("Accesos de Spotify"));
+            for (size_t i = 0; i < h_.links().size() && i < 4; ++i) v.push_back(link_entry(h_.links()[i]));
+            v.push_back(go(Icon::List, h_.links().empty() ? "Añadir playlists" : "Ver todos", {Kind::Links, {}, {}, {}, 0}));
+        }
         v.push_back(title("Radio"));
         setting(Setting::Station, Icon::Car);
         setting(Setting::SourceRow, Icon::Speaker);
@@ -208,7 +224,15 @@ MusicApp::Content MusicApp::content(const Page& p) {
     }
     case Kind::Search: {
         const auto hits = en.hits();
-        if (query_.empty() || !hits->lib) return {};
+        if (query_.empty()) return {};
+        if (sp) {
+            Entry& e = action(Icon::Search, "Buscar en Spotify", Act::OpenLink);
+            e.key = search_uri(trim(query_));
+            e.row.detail = query_;
+            e.help = "Se abre Spotify con la búsqueda";
+            for (auto& l : h_.links()) if (fold(l.name).find(fold(query_)) != std::string::npos) v.push_back(link_entry(l));
+        }
+        if (!hits->lib) return fixed(std::move(v));
         const LibraryPtr from = hits->lib;
         const auto groups = [&](const char* name, const std::vector<size_t>& ids, const std::vector<Group>& all, Icon icon) {
             if (!ids.empty()) v.push_back(title(name));
@@ -230,9 +254,15 @@ MusicApp::Content MusicApp::content(const Page& p) {
         return fixed(std::move(v));
     }
     case Kind::Library: {
-        if (!ready) return {};
-        const TrackList* f = lib->favorites();
         const auto n = [](size_t k) { return std::to_string(k); };
+        if (sp) {
+            v.push_back(title("Spotify"));
+            v.push_back(go(Icon::List, "Accesos", {Kind::Links, {}, {}, {}, 0}, n(h_.links().size())));
+            v.back().help = "Playlists, álbumes y artistas que abres en Spotify";
+            v.push_back(title("Tu música"));
+        }
+        if (!ready) return fixed(std::move(v));
+        const TrackList* f = lib->favorites();
         v.push_back(go(Icon::Note, "Canciones", {Kind::Songs, lib->lists[0].name, {}, {}, 0}, n(lib->lists[0].items.size())));
         v.push_back(go(Icon::Person, "Artistas", {Kind::Artists, {}, {}, {}, 0}, n(lib->artists.size())));
         v.push_back(go(Icon::Disc, "Álbumes", {Kind::Albums, {}, {}, {}, 0}, n(lib->albums.size())));
@@ -255,7 +285,8 @@ MusicApp::Content MusicApp::content(const Page& p) {
         v.push_back(title("En el coche"));
         setting(Setting::Exit, Icon::Car);
         setting(Setting::Spatial, Icon::Speaker);
-        setting(Setting::CabinSound, Icon::Car);
+        if (sp) setting(Setting::SpotifySound, Icon::Speaker);
+        else { setting(Setting::CabinSound, Icon::Car); setting(Setting::RoomEcho, Icon::Home); }
         setting(Setting::Wheel, Icon::Refresh);
         v.push_back(title("En la vida diaria"));
         setting(Setting::Ears, Icon::Headphones);
@@ -267,7 +298,7 @@ MusicApp::Content MusicApp::content(const Page& p) {
         setting(Setting::Rescan, Icon::Refresh);
         return fixed(std::move(v));
     case Kind::Rules: {
-        static constexpr Icon icons[kMoments] = {Icon::Swim, Icon::Chat, Icon::Phone, Icon::Film, Icon::Shield, Icon::Pause, Icon::Refresh, Icon::Person};
+        static constexpr Icon icons[kMoments] = {Icon::Swim, Icon::Chat, Icon::Phone, Icon::Film, Icon::Shield, Icon::Pause, Icon::Refresh, Icon::Person, Icon::Car};
         setting(Setting::Missions, Icon::Film);
         for (int i = 0; i < kMoments; ++i) setting(Setting(int(Setting::First) + i), icons[i]);
         setting(Setting::DuckLevel, Icon::Speaker);
@@ -357,6 +388,15 @@ MusicApp::Content MusicApp::content(const Page& p) {
         action(Icon::Cross, "Cancelar", Act::No);
         return fixed(std::move(v));
     case Kind::Name: return {};
+    case Kind::Links:
+        action(Icon::Plus, "Añadir enlace copiado", Act::AddLink).help = "En Spotify: Compartir, Copiar enlace. Después, pulsa aquí";
+        for (auto& l : h_.links()) v.push_back(link_entry(l));
+        return fixed(std::move(v));
+    case Kind::LinkMenu:
+        action(Icon::Play, "Abrir en Spotify", Act::OpenLink);
+        v.push_back(go(Icon::Pencil, "Cambiar el nombre", {Kind::Name, p.key, {}, "acceso", 0}));
+        action(Icon::Trash, "Quitar", Act::DropLink);
+        return fixed(std::move(v));
     }
     return {};
 }
@@ -397,12 +437,16 @@ void MusicApp::run(const Entry& e, int dir) {
         if (page().kind == Kind::ListMenu) pop();
         break;
     case Act::No: pop(); break;
+    case Act::OpenLink: h_.open_outside(e.key); break;
+    case Act::AddLink: h_.add_link(); break;
+    case Act::DropLink: h_.name_link(e.key, ""); pop(); break;
     default: break;
     }
 }
 
 void MusicApp::options(const Entry& e) {
-    if (e.act == Act::PlayQueued) h_.engine().unqueue(e.at, e.song);
+    if (e.act == Act::OpenLink) { if (page().kind != Kind::LinkMenu && e.key.compare(0, 15, "spotify:search:") != 0) push({Kind::LinkMenu, e.key, {}, {}, 0}); }
+    else if (e.act == Act::PlayQueued) h_.engine().unqueue(e.at, e.song);
     else if (e.act == Act::PlaySong) push({Kind::SongMenu, page().kind == Kind::Tracks ? page().key : "", e.song, {}, 0});
     else if (e.act == Act::Go && !e.key.empty())
         if (const TrackList* l = h_.engine().library()->list(e.key); l && l->editable && !is_favorites(*l)) push({Kind::ListMenu, e.key, {}, {}, 0});
@@ -517,7 +561,8 @@ void MusicApp::finish_name() {
     const Page p = page();
     std::string n = trim(name_);
     if (!n.empty() && n[0] >= 'a' && n[0] <= 'z') n[0] = char(n[0] - 32);
-    if (n.empty() && p.what == "renombrar") { pop(); return; }
+    if (n.empty() && p.what != "nueva") { pop(); return; }
+    if (p.what == "acceso") { h_.name_link(p.key, n); pop(); pop(); return; }
     if (p.what == "renombrar") {
         const std::string safe = safe_file_name(n);
         h_.engine().rename_list(p.key, n);
@@ -606,6 +651,7 @@ void MusicApp::transport(View& v) const {
         add(v.transport, sounding ? Icon::Pause : Icon::Play);
         if (m.available && m.can_next) add(v.transport, Icon::Next);
         if (m.available && m.can_repeat) add(v.transport, m.repeat == Repeat::One ? Icon::RepeatOne : Icon::Repeat, m.repeat != Repeat::Off);
+        v.volume = h_.volume();
         return;
     }
     const EngineStatus& es = h_.local();
@@ -625,7 +671,7 @@ void MusicApp::transport(View& v) const {
         add(v.actions, Icon::Queue);
         add(v.actions, Icon::List);
     }
-    v.volume = c.volume;
+    v.volume = h_.volume();
 }
 
 void MusicApp::render(View& v, double now) {
@@ -670,7 +716,9 @@ void MusicApp::render(View& v, double now) {
     }
     case Kind::ListMenu: v.heading = p.key; break;
     case Kind::Confirm: v.heading = p.what == "historial" ? "¿Borrar el historial?" : "¿Eliminar la playlist?"; v.sub = p.key; break;
-    case Kind::Name: v.heading = p.what == "renombrar" ? "Cambiar el nombre" : "Nueva playlist"; v.prompt = p.what == "renombrar" ? "Nombre" : "Nombre, o Listo para uno automático"; break;
+    case Kind::Links: v.heading = "Accesos de Spotify"; break;
+    case Kind::LinkMenu: for (auto& l : h_.links()) if (l.uri() == p.key) { v.heading = l.name; v.sub = l.what(); } break;
+    case Kind::Name: v.heading = p.what != "nueva" ? "Cambiar el nombre" : "Nueva playlist"; v.prompt = p.what != "nueva" ? "Nombre" : "Nombre, o Listo para uno automático"; break;
     }
     if (p.kind == Kind::Tracks) {
         if (const auto* ids = lib->resolve(p.key)) v.sub = songs(ids->size());
@@ -694,7 +742,7 @@ void MusicApp::render(View& v, double now) {
             {Icon::Next, "Siguiente"}, {Icon::Repeat, "Repetir"}, {Icon::RepeatOne, "Repetir esta canción"}, {Icon::Heart, "Añadir a Favoritos"}, {Icon::HeartFull, "Quitar de Favoritos"},
             {Icon::Plus, "Añadir a una playlist"}, {Icon::Queue, "Ver la cola"}, {Icon::List, "Ver la lista que suena"}};
         if (v.focus == 0) v.hint = "Izquierda y derecha: 10 segundos";
-        else if (v.focus == 3) v.hint = "Volumen";
+        else if (v.focus == 3) v.hint = sp ? "Volumen de Spotify en el juego" : "Volumen";
         else if (!b.empty()) for (auto& [i, t] : what) if (i == b[size_t(v.column)].icon) v.hint = t;
         return;
     }
@@ -724,7 +772,6 @@ void MusicApp::render(View& v, double now) {
         if (i == p.selected && !keys_) v.hint = e.act == Act::Set ? h_.help(e.set) : e.help;
         v.rows.push_back(std::move(e.row));
     }
-    if (p.kind == Kind::Home && sp && v.hint.empty()) v.hint = "Las listas y la búsqueda de Spotify están en su aplicación";
 }
 
 } // namespace va

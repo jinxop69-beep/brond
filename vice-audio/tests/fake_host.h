@@ -41,6 +41,7 @@ struct FakeWorld {
     uint32_t station = 0x8AA15692;
     bool scripted = false, no_optional = false, switching = false, loading = false;
     bool in_tick = true; // fuera del fotograma, VISE rechaza las nativas
+    bool engine = true, under = false;
     bool talking = false, combat = false, melee = false;
     int32_t ped_room = 0, car_room = 0;
     int stray = 0;
@@ -102,6 +103,7 @@ struct FakeWorld {
         case n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE: want(0); ret(scripted); break;
         case n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING: want(1); if (x->args[0]) ++bad; ret(talking); break;
         case n::PED::IS_PED_IN_COMBAT: want(4); if (x->args[2] || x->args[3]) ++bad; ret(combat); break;
+        case n::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING: want(2); if (x->args[0] != 200) ++bad; ret(engine); break;
         case n::PED::IS_PED_IN_MELEE_COMBAT: want(2); ret(melee); break;
         case n::INTERIOR::GET_INTERIOR_FROM_ENTITY: want(2); ret(uint32_t(x->args[0] == 100 ? ped_room : car_room)); break;
         case n::INTERIOR::IS_VALID_INTERIOR: want(1); ret(uint32_t(x->args[0]) != 0); break;
@@ -131,7 +133,8 @@ struct FakeWorld {
         case n::PAD::DISABLE_CONTROL_ACTION: want(3); ++disabled; x->return_count = 0; break;
         case n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION: want(2); ret(station); break;
         case n::PLAYER::_GET_PLAYER_CHARACTER_HASH: want(1); ret(character); break;
-        case n::PED::IS_PED_SWIMMING: case n::PED::IS_PED_SWIMMING_UNDER_WATER: want(2); ret(swimming); break;
+        case n::PED::IS_PED_SWIMMING: want(2); ret(swimming); break;
+        case n::PED::IS_PED_SWIMMING_UNDER_WATER: want(2); ret(under); break;
         case n::PED::IS_PED_USING_ANY_SCENARIO: want(3); ret(scenario); break;
         case n::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED: want(2); ret(uint32_t(inventory)); break;
         case n::INVENTORY::INVENTORY_GET_GUID_FROM_ITEMID: {

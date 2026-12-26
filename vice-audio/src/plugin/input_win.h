@@ -16,8 +16,9 @@ private:
     bool key(int vk);
     uint32_t pad();
     void lmb_hold(bool open);
-    int menu_, toggle_, next_, prev_, ears_;
-    bool pad_on_, chords_, typing_ = false;
+    const Config c_;
+    const bool pad_on_;
+    bool typing_ = false;
     bool down_[256] = {};
     uint32_t pad_prev_ = 0;
     double next_pad_scan_ = 0, now_ = 0;

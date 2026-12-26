@@ -102,13 +102,13 @@ int wmain(int argc, wchar_t** argv) {
         const auto run = [&](LevelGoal g, int ms, bool fresh = false) { for (int t = 0; t < ms; t += 16) { w.set(g, fresh); fresh = false; nap(16); } };
         run({1, 0, 0.08f}, 600);
         CHECK(w.ready() && near_(now().volume, 0.8f) && std::filesystem::exists(note));
-        run({0.25f, 0, 0.08f}, 900);
+        run({0.25f, 0, 0.08f}, 2500); // el medidor de Windows baja despacio
         CHECK(near_(now().volume, 0.2f));
         const Heard far_ = hear();
         std::printf("lejos %.3f %.3f\n", far_.l, far_.r);
         run({0.25f, 0, 0.08f}, 50);
         CHECK(far_.l < full.l * 0.4f && far_.l > 0.005f);
-        run({1, 0.7f, 0.08f}, 900);
+        run({1, 0.7f, 0.08f}, 2500);
         const Heard right = hear();
         std::printf("a la derecha %.3f %.3f\n", right.l, right.r);
         CHECK(right.r > full.r * 0.8f && right.l < right.r * 0.5f);
@@ -129,7 +129,7 @@ int wmain(int argc, wchar_t** argv) {
         run({1, 0, 0.05f}, 2200);
         run({0.5f, 0, 0.05f}, 700);
         CHECK(near_(now().volume, 0.3f));
-        nap(2200); // el juego deja de responder: se devuelve
+        nap(2000); // el juego deja de responder: se devuelve
         CHECK(near_(now().volume, 0.6f));
         run({0.5f, -0.5f, 0.05f}, 700);
         CHECK(near_(now().volume, 0.3f) && now().right < 0.9f);

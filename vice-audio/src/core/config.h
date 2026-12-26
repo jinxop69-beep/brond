@@ -6,6 +6,11 @@
 
 namespace va {
 
+// Botones del mando que se pueden combinar en un atajo.
+struct Pad {
+    enum : uint32_t { Up = 1, Down = 2, Left = 4, Right = 8, A = 16, B = 32, LB = 64, RB = 128, X = 256, Y = 512 };
+};
+
 struct Config {
     // [radio]
     std::string station_name = "Vice Audio";
@@ -18,6 +23,9 @@ struct Config {
     std::string music_dir; // vacío: <datos>/music
     ExitMode exit_mode = ExitMode::World;
     bool spotify_enabled = true;
+    // Spotify: su volumen dentro del juego, sobre el que tenga en Windows, y si suena situado en el mundo.
+    float spotify_volume = 1;
+    bool spotify_world = true;
     std::string playlist; // vacío: toda la música. Nombre de lista, "artista:..." o "album:..."
     MissionMode missions = MissionMode::Auto;
     EarsMode ears = EarsMode::Auto;
@@ -27,7 +35,7 @@ struct Config {
     bool wheel_station = false;
 
     // [situations], en el orden de Moment
-    std::array<Rule, kMoments> rules{Rule::Mute, Rule::Keep, Rule::Keep, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute};
+    std::array<Rule, kMoments> rules{Rule::Mute, Rule::Keep, Rule::Keep, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute, Rule::Keep};
     float duck_level = 0.3f;
     Rule rule(Moment m) const { return rules[size_t(m)]; }
     Rule& rule(Moment m) { return rules[size_t(m)]; }
@@ -42,6 +50,7 @@ struct Config {
     float closed_cutoff_hz = 480.0f;
     float open_cutoff_hz = 9000.0f;
     bool cabin_sound = true; // dentro del coche, ventanillas, puertas y techo abiertos quitan graves
+    bool room_echo = true;   // en un garaje, el coche resuena
 
     // [ui]
     bool ui_window = true;
@@ -59,8 +68,12 @@ struct Config {
     int key_next = 0;
     int key_prev = 0;
     int key_ears = 0; // ponerse o quitarse los auriculares a mano
+    int key_play = 0, key_volume_up = 0, key_volume_down = 0, key_search = 0, key_library = 0;
     bool pad_enabled = true;
-    bool pad_shortcuts = false; // LB + cruceta: derecha e izquierda cambian de canción, arriba enciende y apaga
+    uint32_t pad_menu = Pad::LB | Pad::Down;
+    bool pad_shortcuts = false; // los siguientes; 0 = sin asignar
+    uint32_t pad_next = Pad::LB | Pad::Right, pad_prev = Pad::LB | Pad::Left, pad_toggle = Pad::LB | Pad::Up;
+    uint32_t pad_play = 0, pad_volume_up = 0, pad_volume_down = 0, pad_ears = 0;
 
     // Deja todos los valores dentro de rangos seguros.
     void clamp();
@@ -74,5 +87,9 @@ struct Config {
 
 int parse_key(std::string_view s);
 std::string key_name(int vk);
+int64_t parse_pad(std::string_view s); // "LB+Right"; -1 si no se entiende
+std::string pad_name(uint32_t buttons);
+// El atajo que se acaba de completar, por su posición en la lista, o -1. Gana el que use más botones.
+int pad_chord(uint32_t held, uint32_t pressed, const uint32_t* chords, int count);
 
 } // namespace va

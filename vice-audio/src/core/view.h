@@ -75,7 +75,9 @@ constexpr int kKeySpace = 37, kKeyErase = 38, kKeyDone = 39;
 enum class Nav { None, Up, Down, Left, Right, Accept, Back, TabPrev, TabNext, Options, Play };
 
 struct Input {
-    bool menu = false, toggle = false, next = false, prev = false, ears = false; // flancos
+    bool menu = false, toggle = false, next = false, prev = false, ears = false, play = false; // flancos
+    int volume = 0;      // 1 sube, -1 baja
+    bool search = false, library = false; // abren Vice Music en esa sección
     Nav nav = Nav::None;
     char typed = 0; // letra, cifra o espacio del teclado; '\b' borra. Solo mientras hay un campo de texto
 };

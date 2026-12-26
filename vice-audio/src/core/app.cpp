@@ -14,8 +14,9 @@ static Config load_config(const std::filesystem::path& dir) {
     return c;
 }
 
-App::App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o)
-    : dir_(std::move(data_dir)), game_(game), media_(std::move(media)), cfg_(load_config(dir_)), engine_(o.open_device), on_radio_owed_(std::move(o.on_radio_owed)) {
+App::App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o, std::unique_ptr<LevelControl> level)
+    : dir_(std::move(data_dir)), game_(game), media_(std::move(media)), level_(std::move(level)), cfg_(load_config(dir_)), engine_(o.open_device), on_radio_owed_(std::move(o.on_radio_owed)),
+      links_(load_links(dir_ / "spotify-accesos.txt")), clipboard_(std::move(o.clipboard)), open_uri_(std::move(o.open_uri)) {
     if (cfg_.source == Source::Spotify && (!media_ || !cfg_.spotify_enabled)) { cfg_.source = Source::Local; source_parked_ = true; }
     if (o.safe && cfg_.active) { cfg_.active = false; parked_ = true; }
     if (o.radio_owed) {
@@ -79,7 +80,8 @@ void App::shutdown() {
     save_cv_.notify_one();
     if (saver_.joinable()) saver_.join();
     engine_.stop();
-    media_.reset();
+    media_.reset(); // primero calla y después recupera su volumen
+    level_.reset();
 }
 
 void App::stand_down(bool for_good) noexcept {
@@ -93,6 +95,7 @@ void App::stand_down(bool for_good) noexcept {
         yield_until_ = -1;
         if (for_good && cfg_.active) { cfg_.active = false; parked_ = true; }
         if (media_) media_->set_goal(goal_ = !cfg_.active || goal_ == MediaGoal::Off ? MediaGoal::Off : MediaGoal::Hold, false);
+        if (level_) goal_ == MediaGoal::Off ? level_->release() : level_->set({1, 0, 0.3f});
         publish(now_);
     } catch (...) {
     }
@@ -104,6 +107,7 @@ void App::idle_tick(double now) noexcept {
         now_ = now;
         rearm();
         if (media_) media_->set_goal(goal_, false);
+        if (level_ && goal_ != MediaGoal::Off) level_->set({1, 0, 0.3f});
         if (!radio_.returning() && !foot_radio_.returning()) return;
         GameState s = game_.poll(now, car_, Demand{false, true, false});
         s.ears = ears_.on();
@@ -181,6 +185,7 @@ void App::toggle_play() {
         if (!media_) return;
         play = ms_.user_paused || !ms_.playing;
         media_->user_play(play);
+        resumed_ = play;
     } else if (es_.ended) { user_paused_ = false; engine_.replay(); }
     else if (user_paused_) user_paused_ = false;
     else if (engine_.playing()) { user_paused_ = true; play = false; }
@@ -223,6 +228,7 @@ void App::apply_idle_rule() { // en el menú de pausa el juego no llama al mod: 
     const Rule r = cfg_.rule(Moment::Menu);
     engine_.set_idle_level(r == Rule::Mute ? 0 : r == Rule::Duck ? cfg_.duck_level : 1);
     if (media_) media_->hold_when_idle(r == Rule::Mute);
+    if (level_) level_->idle_gain(r == Rule::Mute ? 0 : r == Rule::Duck ? cfg_.duck_level : 1);
 }
 
 template <size_t N, class T> static T cycle(const T (&values)[N], T now, int step) { // a partir del valor más cercano
@@ -251,7 +257,11 @@ void App::change(Setting id, int dir) {
         break;
     case Setting::Volume:
         if (dir == 0) return;
-        if (sp) { say("El volumen de Spotify se ajusta en Spotify"); return; }
+        if (sp) {
+            if (volume() < 0) { say("El volumen de Spotify se ajusta en Spotify"); return; }
+            cfg_.spotify_volume = std::clamp(std::round(cfg_.spotify_volume * 20 + float(dir)) / 20, 0.05f, 1.0f);
+            break;
+        }
         cfg_.volume = clamp01(std::round(cfg_.volume * 20 + float(dir)) / 20);
         engine_.set_volume(cfg_.volume);
         break;
@@ -273,6 +283,8 @@ void App::change(Setting id, int dir) {
     case Setting::Exit: cfg_.exit_mode = turn(cfg_.exit_mode); break;
     case Setting::Spatial: cfg_.spatial = !cfg_.spatial; break;
     case Setting::CabinSound: cfg_.cabin_sound = !cfg_.cabin_sound; break;
+    case Setting::RoomEcho: cfg_.room_echo = !cfg_.room_echo; break;
+    case Setting::SpotifySound: if (!level_) return; cfg_.spotify_world = !cfg_.spotify_world; break;
     case Setting::Ears: cfg_.ears = turn(cfg_.ears); break;
     case Setting::Missions: cfg_.missions = MissionMode((int(cfg_.missions) + 4 + step) % 4); break;
     case Setting::DuckLevel: cfg_.duck_level = std::clamp(std::round(cfg_.duck_level * 10 + float(step)) / 10, 0.1f, 0.8f); apply_idle_rule(); break;
@@ -315,7 +327,7 @@ std::string App::status_line() const {
     if (yielding_ && !suspect_) return "En espera: la misión controla la radio";
     const std::string where = context_name(ctx_.now());
     if (cfg_.source == Source::Local) return where + (es_.count ? " · " + std::to_string(es_.index) + " de " + std::to_string(es_.count) : "");
-    return where + " · " + (!media_ ? "Spotify no disponible" : ms_.fault ? "Windows no responde" : ms_.available ? "Spotify conectado" : ms_.running ? "Spotify sin sesión" : "Spotify cerrado");
+    return where + " · " + (!media_ ? "Spotify no disponible" : ms_.fault ? "Windows no responde" : ms_.available ? mixer_on() && !level_->ready() ? "Spotify conectado, sin su volumen" : "Spotify conectado" : ms_.running ? "Spotify sin sesión" : "Spotify cerrado");
 }
 
 Row App::row(Setting id) const {
@@ -331,7 +343,7 @@ Row App::row(Setting id) const {
         return r;
     };
     if (id >= Setting::First) {
-        static constexpr const char* names[kMoments] = {"Nadando", "Conversaciones", "Llamadas", "Cinemáticas", "Combates", "Menú de pausa", "Cargas", "Cambio de personaje"};
+        static constexpr const char* names[kMoments] = {"Nadando", "Conversaciones", "Llamadas", "Cinemáticas", "Combates", "Menú de pausa", "Cargas", "Cambio de personaje", "Motor apagado"};
         static constexpr const char* rules[] = {"Sigue", "Baja", "Calla"};
         const int i = int(id) - int(Setting::First);
         return make(names[i], rules[int(cfg_.rules[size_t(i)])]);
@@ -342,7 +354,7 @@ Row App::row(Setting id) const {
     switch (id) {
     case Setting::Station: return make("Emisora", !conflict_.empty() ? "Bloqueada" : cfg_.active ? yielding_ ? "En espera" : "Encendida" : "Apagada");
     case Setting::SourceRow: return make("Fuente", sp ? "Spotify" : "Música local", media_ && cfg_.spotify_enabled);
-    case Setting::Volume: return sp ? make("Volumen", "En Spotify", false) : make("Volumen", pct(cfg_.volume), true, cfg_.volume);
+    case Setting::Volume: return volume() < 0 ? make("Volumen", "En Spotify", false) : make("Volumen", pct(volume()), true, volume());
     case Setting::Shuffle: return sp && !ms_.can_shuffle ? make("Orden aleatorio", "En Spotify", false) : make("Orden aleatorio", on(sp ? ms_.shuffle : cfg_.shuffle));
     case Setting::RepeatRow: return sp && !ms_.can_repeat ? make("Repetir", "En Spotify", false) : make("Repetir", repeats[int(sp ? ms_.repeat : cfg_.repeat)]);
     case Setting::Crossfade: {
@@ -352,6 +364,8 @@ Row App::row(Setting id) const {
     case Setting::Exit: return make("Al salir", exits[int(cfg_.exit_mode)]);
     case Setting::Spatial: return make("Audio espacial", on(cfg_.spatial));
     case Setting::CabinSound: return make("Acústica interior", on(cfg_.cabin_sound));
+    case Setting::RoomEcho: return make("Eco en garajes", on(cfg_.room_echo));
+    case Setting::SpotifySound: return level_ ? make("Spotify en el mundo", on(cfg_.spotify_world)) : make("Spotify en el mundo", "No disponible", false);
     case Setting::Ears: return make("Auriculares", cfg_.ears == EarsMode::On ? "Puestos" : cfg_.ears == EarsMode::Off ? "Quitados" : ears_.on() ? "Auto: puestos" : "Auto: no");
     case Setting::Missions: return make("Misiones", missions[int(cfg_.missions)]);
     case Setting::DuckLevel: return make("Volumen bajo", pct(cfg_.duck_level), true, cfg_.duck_level);
@@ -367,12 +381,13 @@ std::string App::help(Setting id) const {
     const bool sp = cfg_.source == Source::Spotify;
     if (id >= Setting::First) {
         const auto m = Moment(int(id) - int(Setting::First));
-        if (sp && cfg_.rule(m) == Rule::Duck) return "El volumen de Spotify no se puede bajar: seguirá igual";
+        if (sp && !mixer_on() && cfg_.rule(m) == Rule::Duck) return "Activa \"Spotify en el mundo\" para que pueda bajar";
         switch (m) {
         case Moment::Swim: return "Cuando lleva los auriculares";
         case Moment::Talk: return "Experimental: conversaciones del guion";
         case Moment::Call: return "Experimental: con la pantalla de llamada del móvil";
         case Moment::Combat: return "Experimental: vuelve cuatro segundos después";
+        case Moment::Engine: return "Experimental: dentro del coche, con el motor parado";
         case Moment::Menu: return "Como mucho durante diez minutos";
         default: return "";
         }
@@ -382,7 +397,10 @@ std::string App::help(Setting id) const {
     case Setting::SourceRow: return sp ? "Elige allí la canción o la playlist; aquí la controlas" : "";
     case Setting::Crossfade: return sp ? "Solo para tu música; en Spotify se ajusta allí" : "Entre una canción y la siguiente";
     case Setting::Exit: return "Qué hace la música si bajas sin auriculares";
-    case Setting::Spatial: return sp ? "Solo para tu música" : "El sonido sale del coche: distancia, dirección y puertas";
+    case Setting::Volume: return sp && mixer_on() ? "Sobre el que tenga Spotify en Windows; al apagar se devuelve" : "";
+    case Setting::SpotifySound: return "Usa el mezclador de Windows: distancia, lado y fundidos, sin filtros";
+    case Setting::RoomEcho: return "Si tú y el coche estáis en el mismo garaje";
+    case Setting::Spatial: return sp && !mixer_on() ? "Con Spotify necesita \"Spotify en el mundo\"" : "El sonido sale del coche: distancia, dirección y puertas";
     case Setting::CabinSound: return sp ? "Solo para tu música" : "Con ventanillas o techo abiertos se escapan los graves";
     case Setting::Ears:
         if (cfg_.ears != EarsMode::Auto) return "A mano: tú dices si los lleva puestos";
@@ -457,14 +475,24 @@ bool App::update_yield(const GameState& s, double now) {
     return yielding_ = y;
 }
 
+AcousticTarget App::heard(const GameState& s, bool world) const {
+    AcousticTarget t;
+    if (mix_.route == Route::Cabin) return interior(cfg_, ride_);
+    if (mix_.route == Route::Ears) t = headphones();
+    else if (mix_.route == Route::World && world && car_.valid() && s.source_ok) t = exterior(cfg_, s.cabin, s.listener, s.source_pos, s.source_forward, s.walls, s.room);
+    return s.underwater ? underwater(t) : t;
+}
+
+float App::volume() const {
+    return cfg_.source == Source::Local ? cfg_.volume : mixer_on() && level_->ready() ? cfg_.spotify_volume : -1;
+}
+
 void App::update_local(const GameState& s, double now) {
     const bool on = cfg_.active && cfg_.source == Source::Local && !user_paused_;
     if (s.ready && !s.blocked && s.in_vehicle) ride_ = s.cabin;
     if (on && mix_.route == Route::World && (!s.ready || s.blocked)) return; // parpadeo: sigue sonando donde estaba
     AcousticTarget t;
-    if (on && mix_.route == Route::Cabin) t = interior(cfg_, ride_);
-    else if (on && mix_.route == Route::Ears) t = headphones();
-    else if (on && mix_.route == Route::World && car_.valid() && s.source_ok) t = exterior(cfg_, s.cabin, s.listener, s.source_pos, s.source_forward, s.walls);
+    if (on) t = heard(s, true);
     const bool present = t.gain > 0;
     t.gain *= mix_.level;
     if (now - level_at_ < 2) t.smooth = 0.35f;      // conversaciones: baja y vuelve poco a poco
@@ -479,7 +507,7 @@ void App::update_local(const GameState& s, double now) {
 
 bool App::matters(Moment m) const {
     const Rule r = cfg_.rule(m);
-    return cfg_.active && (r == Rule::Mute || (r == Rule::Duck && cfg_.source == Source::Local));
+    return cfg_.active && (r == Rule::Mute || (r == Rule::Duck && (cfg_.source == Source::Local || mixer_on())));
 }
 
 // El juego no está para radio: carga, viaje rápido, cambio de personaje, cinemática o sin respuesta.
@@ -496,15 +524,90 @@ void App::update_away(const GameState& s) {
     }
 }
 
-void App::update_spotify() {
+// Spotify pone el sonido; Windows, su volumen. Aquí se decide si debe sonar y cuánto debe oírse.
+void App::update_spotify(const GameState& s, bool just_left) {
     if (!media_) return;
-    const bool selected = cfg_.source == Source::Spotify;
-    if (!selected || !cfg_.active) goal_ = MediaGoal::Off;
-    else goal_ = mix_.route == Route::Cabin || mix_.route == Route::Ears ? MediaGoal::Play : MediaGoal::Hold;
+    const bool selected = cfg_.source == Source::Spotify, on = selected && cfg_.active;
+    const bool ok = on && mixer_on() && level_->ready();
+    const bool blink = mix_.route == Route::World && (!s.ready || s.blocked || just_left); // sigue como estaba
+    if (!blink) remote_ = heard(s, ok);
+    bool play = mix_.route == Route::Cabin || mix_.route == Route::Ears;
+    if (play || (ok && blink && now_ - heard_at_ < 1) || (ok && remote_.gain > 0.004f)) heard_at_ = now_;
+    if (mix_.route == Route::World && ok) play = now_ - heard_at_ < 1; // lejos deja de oírse y se pausa; al volver, sigue
+
+    MediaGoal want = !on ? MediaGoal::Off : play ? MediaGoal::Play : MediaGoal::Hold;
+    const bool fading = ok && want == MediaGoal::Hold && goal_ == MediaGoal::Play && ms_.playing;
+    if (!fading) fade_at_ = -1;
+    else {
+        if (fade_at_ < 0) fade_at_ = now_;
+        if (now_ - fade_at_ < 0.35) want = MediaGoal::Play; // baja antes de callar
+    }
+    const bool starts = want == MediaGoal::Play && goal_ != MediaGoal::Play && !ms_.playing;
+    if (goal_ != want) { if (want == MediaGoal::Hold) held_at_ = now_; if (want == MediaGoal::Off) off_at_ = now_; }
+    goal_ = want;
+    if (level_) { // antes que la orden: al volver a sonar ya está en silencio
+        if (on && mixer_on()) {
+            const bool stopping = goal_ == MediaGoal::Hold && ms_.playing && now_ - held_at_ < 2;
+            LevelGoal g = level_of(remote_);
+            g.gain *= mix_.level * cfg_.spotify_volume;
+            if (now_ - level_at_ < 2) g.smooth = 0.35f;
+            if (now_ - moved_at_ < 0.8) g.smooth = 0.22f;
+            if (fading || stopping) g = {0, g.pan, 0.09f};
+            else if (goal_ == MediaGoal::Hold || (ms_.user_paused && !resumed_)) g = {1, 0, 0.05f}; // callada: en Windows, lo que tenía el usuario
+            level_->set(g, starts || (resumed_ && !ms_.playing));
+        } else if (selected || !ms_.playing || now_ - off_at_ > 2) level_->release();
+    }
     media_->set_goal(goal_, selected && panel_);
-    if (!selected) return;
+    if (!selected && !(level_ && now_ - off_at_ <= 2)) return;
+    if (ms_.playing) resumed_ = false;
     media_->status(ms_);
+    if (!selected) return;
     if (ms_.refused != refused_) { refused_ = ms_.refused; say("Spotify no aceptó la orden"); }
+}
+
+// ---- Accesos a Spotify ------------------------------------------------------------------------
+
+void App::store_links() { background([all = links_, f = dir_ / "spotify-accesos.txt"] { save_links(f, all); }); }
+
+void App::add_link() {
+    if (!clipboard_) { say("Portapapeles no disponible"); return; }
+    background([read = clipboard_, c = clip_] {
+        std::string t;
+        try { t = read(); } catch (...) {}
+        std::lock_guard l(c->mu);
+        c->text = std::move(t);
+    });
+}
+
+void App::update_links() { // lo leído del portapapeles; solo se conserva si es un enlace de Spotify
+    std::optional<std::string> t;
+    { std::lock_guard l(clip_->mu); t.swap(clip_->text); }
+    if (!t) return;
+    auto l = parse_link(*t);
+    if (!l) { say("Copia antes el enlace en Spotify: Compartir, Copiar enlace"); return; }
+    for (auto& o : links_) if (o.uri() == l->uri()) { say("Ya está guardado como " + o.name); return; }
+    if (links_.size() >= kMaxLinks) { say("Quita antes alguno: caben " + std::to_string(kMaxLinks)); return; }
+    int n = 1;
+    for (auto& o : links_) n += o.kind == l->kind;
+    l->name = std::string(l->what()) + " " + std::to_string(n);
+    say("Guardada. X: ponerle nombre");
+    links_.push_back(std::move(*l));
+    store_links();
+}
+
+void App::name_link(const std::string& uri, const std::string& name) {
+    for (size_t i = 0; i < links_.size(); ++i) if (links_[i].uri() == uri) {
+        if (name.empty()) links_.erase(links_.begin() + std::ptrdiff_t(i));
+        else links_[i].name = sanitize_utf8(name, 60);
+        store_links();
+        return;
+    }
+}
+
+void App::open_outside(const std::string& uri) {
+    if (!open_uri_) { say("No se puede abrir Spotify desde aquí"); return; }
+    say("Se abre Spotify: elige allí y vuelve al juego");
+    background([open = open_uri_, uri] { try { open(uri); } catch (...) {} });
 }
 
 void App::update_notice(const GameState& s, double now) {
@@ -536,7 +639,7 @@ void App::tick(double now, const Input& in) {
     if (es_.note_serial != noted_) { noted_ = es_.note_serial; say(es_.note); }
 
     Demand need;
-    const bool local = cfg_.source == Source::Local;
+    const bool local = cfg_.source == Source::Local || (mixer_on() && level_->ready());
     need.source = cfg_.active && !was_in_vehicle_ && local && car_.valid()
         && (mix_.route == Route::World || (mix_.route == Route::Silent && cfg_.exit_mode == ExitMode::World && !ears_.on()));
     need.foot = cfg_.active || cfg_.wheel_carrier || panel_ || foot_radio_.returning();
@@ -545,6 +648,7 @@ void App::tick(double now, const Input& in) {
     need.talk = matters(Moment::Talk);
     need.call = matters(Moment::Call);
     need.combat = matters(Moment::Combat);
+    need.engine = matters(Moment::Engine);
     GameState s = game_.poll(now, car_, need);
     update_away(s);
     if (s.ready && !s.blocked) {
@@ -566,7 +670,7 @@ void App::tick(double now, const Input& in) {
         open_panel(false);
         place();
         update_local(s, now);
-        update_spotify();
+        update_spotify(s, false);
         if (dirty_ && now - dirty_at_ > 1.5) queue_save();
         publish(now);
         return;
@@ -584,6 +688,11 @@ void App::tick(double now, const Input& in) {
         else game_.phone_claim(false); // se le dice a VISE que ya ha terminado
     }
     if (in.menu && window() && !s.blocked) open_panel(!panel_, s.phone_open);
+    else if ((in.search || in.library) && window() && !s.blocked) {
+        open_panel(true, s.phone_open);
+        music_.show(in.search ? MusicApp::Search : MusicApp::Library);
+        last_input_ = now;
+    }
     if (in.ears) {
         cfg_.ears = ears_.on() ? EarsMode::Off : EarsMode::On;
         changed();
@@ -598,6 +707,11 @@ void App::tick(double now, const Input& in) {
     }
     if (cfg_.active && in.next) skip(true);
     if (cfg_.active && in.prev) skip(false);
+    if (cfg_.active && in.play) toggle_play();
+    if (cfg_.active && in.volume) {
+        change(Setting::Volume, in.volume);
+        if (!panel_ && volume() >= 0) { notices_.clear(); say("Volumen " + std::to_string(int(std::lround(volume() * 100))) + " %"); toast_until_ = now + 2; }
+    }
     if (panel_ && !in.menu && (in.nav != Nav::None || in.typed)) {
         last_input_ = now;
         next_view_ = 0;
@@ -611,9 +725,10 @@ void App::tick(double now, const Input& in) {
     step_radio(s);
 
     // Recién bajado del coche: poll aún no traía la posición. Se conserva el objetivo un tick.
-    const bool just_left = mix_.route == Route::World && !need.source && cfg_.active && car_.valid() && cfg_.source == Source::Local;
+    const bool just_left = mix_.route == Route::World && !need.source && cfg_.active && car_.valid() && local;
     if (!just_left) update_local(s, now);
-    update_spotify();
+    update_spotify(s, just_left);
+    update_links();
     update_notice(s, now);
 
     if (dirty_ && now - dirty_at_ > 1.5) queue_save();

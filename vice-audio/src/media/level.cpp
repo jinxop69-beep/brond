@@ -209,7 +209,8 @@ void LevelWorker::run() {
 
         l.lock();
         if (leaving) return; // lo que no se haya podido devolver queda apuntado para la próxima vez
-        const double wait = failed ? backoff.delay() : !on ? 10 : there ? (seen ? 1.5 : 1) : 0.025;
+        double wait = failed ? backoff.delay() : !on ? 10 : there ? (seen ? 1.5 : 1) : 0.025;
+        if (on && there && !failed && !idle) wait = std::clamp(beat_ + 1.51 - clock(), 0.05, wait); // para notar a tiempo que el juego se ha parado
         cv_.wait_for(l, std::chrono::duration<double>(wait), [&] { return quit_ || (wake_ && !failed); });
     }
 }

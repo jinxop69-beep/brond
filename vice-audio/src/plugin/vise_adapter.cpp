@@ -275,7 +275,11 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             const auto v = call<vise::NativeHandle>(n::PED::GET_VEHICLE_PED_IS_USING, ped, false);
             slow_.vehicle = {v.lo, v.hi};
             slow_.in_vehicle = slow_.vehicle_has_radio = v.valid();
-        } else slow_.swimming = maybe<bool>(9, false, n::PED::IS_PED_SWIMMING, ped) || maybe<bool>(10, false, n::PED::IS_PED_SWIMMING_UNDER_WATER, ped);
+            if (need.engine && v.valid()) slow_.engine_off = !maybe<bool>(22, true, n::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING, v);
+        } else {
+            slow_.underwater = maybe<bool>(10, false, n::PED::IS_PED_SWIMMING_UNDER_WATER, ped);
+            slow_.swimming = slow_.underwater || maybe<bool>(9, false, n::PED::IS_PED_SWIMMING, ped);
+        }
         if (slow_.in_vehicle || need.foot) {
             slow_.game_radio_on = call<bool>(n::AUDIO::_GET_LOCAL_PLAYER_RADIO_IS_ON);
             uint32_t h = maybe<uint32_t>(2, 0u, n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
@@ -337,9 +341,12 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
     if (now >= next_walls_) { // 2 Hz
         next_walls_ = now + 0.5;
         const int32_t me = maybe<int32_t>(20, 0, n::INTERIOR::GET_INTERIOR_FROM_ENTITY, ped);
-        walls_ = me && maybe<bool>(21, false, n::INTERIOR::IS_VALID_INTERIOR, me) && maybe<int32_t>(20, me, n::INTERIOR::GET_INTERIOR_FROM_ENTITY, v) != me;
+        const bool inside = me && maybe<bool>(21, false, n::INTERIOR::IS_VALID_INTERIOR, me);
+        room_ = inside && maybe<int32_t>(20, 0, n::INTERIOR::GET_INTERIOR_FROM_ENTITY, v) == me;
+        walls_ = inside && !room_ && optional_fails_[20] == 0;
     }
     s.walls = walls_;
+    s.room = room_;
     s.source_forward = forward_;
     s.cabin = cabin_;
     s.source_ok = source_alive_;

@@ -29,7 +29,7 @@ if(UNIX)
 endif()
 
 add_library(va_core STATIC
-  src/core/text.cpp src/core/config.cpp src/core/library.cpp src/core/cover.cpp src/core/acoustics.cpp src/core/app.cpp src/core/music_app.cpp
+  src/core/text.cpp src/core/config.cpp src/core/library.cpp src/core/links.cpp src/core/cover.cpp src/core/acoustics.cpp src/core/app.cpp src/core/music_app.cpp
   src/audio/dsp.cpp src/audio/engine.cpp src/media/media_control.cpp src/media/level.cpp)
 target_include_directories(va_core PUBLIC src)
 target_link_libraries(va_core PUBLIC va_miniaudio)

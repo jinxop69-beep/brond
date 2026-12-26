@@ -118,6 +118,7 @@ public:
         talk_.step(watch(s.talking, talk_since_, 240, now), now, 0.1, 1.2);
         call_.step(watch(s.calling, call_since_, 600, now), now, 0.1, 1);
         combat_.step(s.combat, now, 0.3, 4);
+        engine_.step(s.in_vehicle && s.engine_off, now, 1.5, 0.2); // al subir tarda un momento en arrancar
         swim_ = swimming;
         mission_ = s.mission == 1;
     }
@@ -127,6 +128,7 @@ public:
         case Moment::Talk: return talk_.on;
         case Moment::Call: return call_.on;
         case Moment::Combat: return combat_.on;
+        case Moment::Engine: return engine_.on;
         default: return false; // carga, cinemática y cambio son la situación principal; el menú se nota por la falta de latido
         }
     }
@@ -138,7 +140,7 @@ private:
         if (since < 0) since = now;
         return now - since < limit;
     }
-    Latch talk_, call_, combat_;
+    Latch talk_, call_, combat_, engine_;
     double talk_since_ = -1, call_since_ = -1;
     bool swim_ = false, mission_ = false;
 };
@@ -174,6 +176,7 @@ inline Mix mix_of(Context c, const Config& cfg, bool ears, const MomentTracker& 
     }
     for (Moment k : {Moment::Talk, Moment::Call, Moment::Combat})
         if (m.on(k)) apply(cfg.rule(k));
+    if (m.on(Moment::Engine) && x.route == Route::Cabin) apply(cfg.rule(Moment::Engine));
     if (m.on(Moment::Swim) && ears && x.route == Route::Ears) apply(cfg.rule(Moment::Swim));
     if (m.mission() && cfg.missions == MissionMode::Duck) apply(Rule::Duck);
     return x;

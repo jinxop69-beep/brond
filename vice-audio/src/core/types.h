@@ -41,9 +41,9 @@ enum class MissionMode { Auto, Always, Never, Duck };
 // Auriculares del personaje: detectados, puestos o quitados a mano.
 enum class EarsMode { Auto, On, Off };
 enum class Repeat { List, One, Off };
-// Qué hace la música en cada situación. Duck la baja; con Spotify no hay control de volumen y equivale a Keep.
+// Qué hace la música en cada situación. Duck la baja; con Spotify, mediante el mezclador de Windows.
 enum class Rule { Keep, Duck, Mute };
-enum class Moment { Swim, Talk, Call, Cutscene, Combat, Menu, Loading, Switch };
-constexpr int kMoments = 8;
+enum class Moment { Swim, Talk, Call, Cutscene, Combat, Menu, Loading, Switch, Engine };
+constexpr int kMoments = 9;
 
 } // namespace va

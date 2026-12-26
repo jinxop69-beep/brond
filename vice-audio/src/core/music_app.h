@@ -1,6 +1,7 @@
 #pragma once
 #include "audio/engine.h"
 #include "core/config.h"
+#include "core/links.h"
 #include "core/shell.h"
 #include "media/media_control.h"
 #include <array>
@@ -8,7 +9,7 @@
 namespace va {
 
 enum class Setting {
-    Station, SourceRow, Volume, Shuffle, RepeatRow, Crossfade, Exit, Spatial, CabinSound, Ears, Missions, DuckLevel, Wheel, PhoneIcon, AutoHide, Rescan,
+    Station, SourceRow, Volume, Shuffle, RepeatRow, Crossfade, Exit, Spatial, CabinSound, Ears, Missions, DuckLevel, Wheel, PhoneIcon, AutoHide, Rescan, SpotifySound, RoomEcho,
     First, Last = First + kMoments - 1 // una por Moment, en su orden
 };
 
@@ -31,6 +32,12 @@ public:
     virtual Row row(Setting s) const = 0;
     virtual std::string help(Setting s) const = 0;
     virtual std::string status_line() const = 0;       // situación y estado de la fuente
+    virtual float volume() const = 0;                  // el de la fuente elegida; -1 si no se controla desde aquí
+    // Accesos a Spotify: abrirlos lleva a la aplicación oficial.
+    virtual const std::vector<Link>& links() const = 0;
+    virtual void add_link() = 0;                       // el enlace que haya en el portapapeles
+    virtual void name_link(const std::string& uri, const std::string& name) = 0; // vacío: quitarlo
+    virtual void open_outside(const std::string& uri) = 0;
 };
 
 // Vice Music: la aplicación de música del móvil. Solo navegación y contenido; el sonido es de Engine y el dibujo de scene.
@@ -48,7 +55,7 @@ public:
     void show(Tab t); // también para pruebas
 
 private:
-    enum class Kind { Home, Search, Library, Player, Settings, Rules, Songs, Artists, Albums, Lists, Tracks, History, Queue, SongMenu, PickList, ListMenu, Confirm, Name };
+    enum class Kind { Home, Search, Library, Player, Settings, Rules, Songs, Artists, Albums, Lists, Tracks, History, Queue, SongMenu, PickList, ListMenu, Confirm, Name, Links, LinkMenu };
     struct Page {
         Kind kind;
         std::string key;            // lista, artista o álbum
@@ -58,7 +65,7 @@ private:
     };
     enum class Act {
         None, Go, Play, Shuffle, Set, PlaySong, PlayQueued, PlayNext, AddQueue, Favorite, AddTo, RemoveFrom, MoveUp, MoveDown, NewList, Rename, Delete,
-        ClearHistory, ClearQueue, Unqueue, Yes, No, OpenPlayer, Resume,
+        ClearHistory, ClearQueue, Unqueue, Yes, No, OpenPlayer, Resume, OpenLink, AddLink, DropLink,
     };
     struct Entry {
         Row row;
@@ -77,6 +84,7 @@ private:
     };
     Content content(const Page& p);
     Entry song_entry(const LibraryPtr& lib, size_t id, const std::string& key) const;
+    Entry link_entry(const Link& l) const;
     Entry list_entry(const LibraryPtr& lib, const TrackList& l) const;
     static Entry go(Icon i, std::string label, Page to, std::string value = {});
     static Entry title(std::string text) { Entry e; e.row.label = std::move(text); e.row.title = true; return e; }
