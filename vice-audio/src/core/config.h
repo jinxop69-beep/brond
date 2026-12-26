@@ -27,7 +27,7 @@ struct Config {
     bool wheel_station = false;
 
     // [situations], en el orden de Moment
-    std::array<Rule, kMoments> rules{Rule::Mute, Rule::Duck, Rule::Keep, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute};
+    std::array<Rule, kMoments> rules{Rule::Mute, Rule::Keep, Rule::Keep, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute};
     float duck_level = 0.3f;
     Rule rule(Moment m) const { return rules[size_t(m)]; }
     Rule& rule(Moment m) { return rules[size_t(m)]; }

@@ -1496,7 +1496,7 @@ static void test_app_music() {
     CHECK(r.app->view().album == "Disco" && r.app->view().sub.find("Spotify conectado") != std::string::npos);
     r.tab(4); r.pick("Fuente");
     r.select("Auriculares"); r.key(Nav::Right); CHECK(r.app->config().ears == EarsMode::On);
-    r.pick("Según la situación"); r.select("Conversaciones"); r.key(Nav::Right); CHECK(r.app->config().rule(Moment::Talk) == Rule::Mute);
+    r.pick("Según la situación"); r.select("Conversaciones"); r.key(Nav::Right); CHECK(r.app->config().rule(Moment::Talk) == Rule::Duck);
     r.key(Nav::Back); CHECK(r.app->view().heading == "Ajustes");
     r.key(Nav::Back); CHECK(!r.app->view().open && !r.game.claimed && !r.app->menu_open());
     CHECK(wait_for([&] { return !r.app->engine().status().cover; }));
@@ -1697,12 +1697,13 @@ static void test_app_moments() {
     auto level = [&] { r.run(0.05); pull(e, 96000); return e.audible_level(); };
     r.game.s.worn = 1; r.run(0.5, Rig::toggle()); r.run(2);
     const float full = level();
-    CHECK(full > 0.7f && r.game.need.talk && !r.game.need.call && !r.game.need.combat && !r.game.need.cabin == false); // solo se consulta lo que cambia algo
+    auto& c = r.app->config_for_tests();
+    CHECK(full > 0.7f && !r.game.need.talk && !r.game.need.call && !r.game.need.combat && r.game.need.cabin); // lo experimental, apagado y sin consultas
+    c.rule(Moment::Talk) = Rule::Duck; r.run(0.1); CHECK(r.game.need.talk);
     r.game.s.talking = true; r.run(0.5);
     CHECK(std::fabs(level() / full - 0.3f) < 0.03f && e.playing());
     r.game.s.talking = false; r.run(0.5); CHECK(level() < full * 0.4f); // entre dos frases no sube
     r.run(1.5); CHECK(level() > full * 0.95f);
-    auto& c = r.app->config_for_tests();
     c.rule(Moment::Talk) = Rule::Keep; r.game.s.talking = true; r.run(2); CHECK(!r.game.need.talk && level() > full * 0.95f);
     r.game.s.talking = false;
     c.rule(Moment::Combat) = Rule::Mute; r.game.s.combat = true; r.run(5); CHECK(!e.playing() && r.app->config().active);

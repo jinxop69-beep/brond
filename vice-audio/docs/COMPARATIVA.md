@@ -1,4 +1,4 @@
-# Vice Audio 0.3.0 frente a TheBigRadVIo 2.2.2
+# Vice Audio 0.4.0 frente a TheBigRadVIo 2.2.2
 
 Comparación hecha el 26 de diciembre de 2026 leyendo el código y la documentación de [TheBigRadVIo](https://github.com/SixEyedVixen/TheBigRadVIo-Mod) (`6e78a92`, GPL-3.0 o posterior). No se ha ejecutado ninguno de los dos en el juego. No se ha copiado código suyo.
 
@@ -16,7 +16,7 @@ Comparación hecha el 26 de diciembre de 2026 leyendo el código y la documentac
 | Auriculares del personaje | Los detecta en su vestuario; también a mano | A mano (Ctrl+Mayús+H) y al sintonizar a pie |
 | Quitarse los auriculares | Pausa sola | No comprueba la prenda |
 | Coche, a pie, nadar, actividad, misión, carga | Una máquina de estados para todo | Reglas para coche, a pie, altavoz portátil y pausa |
-| Móvil del personaje | Vice Music sobre la pantalla del móvil | No |
+| Móvil del personaje | Vice Music sobre la pantalla del móvil, con búsqueda, playlists, favoritos, historial y cola | No |
 | Radio en coches del tráfico, altavoz portátil | No | Sí |
 | Carátula | Local y la que Spotify da a Windows | En una tarjeta de escritorio |
 | Mando | XInput | XInput, DualSense y DualShock |

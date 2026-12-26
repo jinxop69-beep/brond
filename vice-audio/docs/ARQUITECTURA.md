@@ -10,12 +10,14 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 
 | Módulo | Responsabilidad | Portable |
 |---|---|---|
-| `core/app` | Emisora, reparto con la radio del juego, menú, persistencia | Sí |
+| `core/app` | Emisora, reparto con la radio del juego, ajustes, persistencia | Sí |
+| `core/shell`, `core/view` | Contrato de una aplicación del móvil, avisos y descripción de lo que se ve | Sí |
+| `core/music_app` | Vice Music: páginas y navegación | Sí |
 | `core/context` | Situación del personaje, si lleva auriculares y por dónde suena la música | Sí |
 | `core/wardrobe` | Buscar los auriculares en el vestuario, por partes | Sí |
 | `core/cover` | Leer carátulas y validar sus medidas | Sí |
 | `core/acoustics` | Abertura del coche, distancia, filtro y panorama | Sí |
-| `core/library`, `core/config` | Escaneo, etiquetas, listas M3U, INI | Sí |
+| `core/library`, `core/config` | Biblioteca, búsqueda, listas M3U, historial, sesión, INI | Sí |
 | `core/recovery` | Pausa ante errores, reintentos espaciados, cierre acotado y modo seguro | Sí |
 | `core/radio_guard` | Recordar si el mod apagó la radio original y devolverla | Sí |
 | `core/conflict` | Reconocer otros mods de radio por su ruta y confirmar el conflicto | Sí |
@@ -23,7 +25,7 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 | `audio/engine`, `audio/dsp` | Decodificación, fundidos, cola y proceso en tiempo real | Sí |
 | `game/adapter.h` | Frontera con el juego | Sí |
 | `plugin/vise_adapter` | Traducción a nativas de VISE | Sí |
-| `ui/scene` | Composición del menú a cualquier resolución | Sí |
+| `ui/scene` | Composición de la interfaz a cualquier resolución | Sí |
 | `ui/overlay_win`, `media/smtc_win`, `plugin/*_win` | Ventana, Spotify, teclado y mando | Windows |
 
 ## Hilos
@@ -32,31 +34,50 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 |---|---|---|
 | Script del juego | `App::tick`, nativas | Sin disco ni esperas largas |
 | Audio (WASAPI) | `Engine::render` | Sin bloqueos, sin memoria dinámica |
-| Trabajo de audio | Escanear, decodificar, abrir el dispositivo | Llena una cola de 341 ms |
-| Ventana | Dibujar el menú y Vice Music, descodificar la carátula | Dormido si no hay nada que mostrar; la ventana se destruye a los 10 s |
+| Trabajo de audio | Decodificar, abrir el dispositivo | Llena una cola de 341 ms. No lee carátulas ni listas |
+| Disco | Biblioteca, listas, búsqueda, carátulas, historial, sesión y saltos dentro de una canción | Prioridad baja; termina lo encargado antes de cerrar |
+| Ventana | Dibujar Vice Music y los avisos, descodificar la carátula | Dormido si no hay nada que mostrar; la ventana se destruye a los 10 s |
 | Spotify | Llamadas a Windows | Dormido si la fuente es local; cada espera tiene un máximo de 2 s y se acorta al cerrar |
 | Guardado | Escribir el INI y la marca de arranque; buscar otros mods de radio | Archivo temporal y renombrado |
 
-Si el juego deja de llamar a `tick` durante 1,5 s (pausa, carga), el audio local se silencia solo.
+Si el juego deja de llamar a `tick` durante 1,5 s (pausa, carga), el audio local se silencia solo, o baja si así se ha elegido, durante 10 minutos como mucho.
+
+La biblioteca es una foto inmutable compartida. El hilo de disco prepara la siguiente y la publica entera; quien esté usando la anterior termina con ella. La memoria se libera en el hilo de disco, nunca en el del juego.
 
 ## De la situación a la música
 
 ```
-GameState ─ EarsTracker (¿auriculares?) ─ ContextMachine (¿dónde está?) ─ route_of (¿por dónde suena?)
+GameState ─ EarsTracker (¿auriculares?) ─ ContextMachine (¿dónde está?) ─┐
+         └─ MomentTracker (¿habla, pelea, llama?) ─────────────────────────┴─ mix_of (¿por dónde y a qué volumen?)
 ```
 
 | Situación | Local | Spotify |
 |---|---|---|
 | En el coche | Interior | Suena |
 | Con auriculares, también en actividad | Estéreo directo | Suena |
-| Nadando con auriculares | Silencio o estéreo, según el ajuste | Pausa o suena |
+| Nadando con auriculares | Según el ajuste | Según el ajuste |
 | A pie sin auriculares | Según `on_exit` | Pausa, salvo `follow` |
-| Misión que controla la radio, cinemática, cambio de personaje, carga | Silencio | Pausa |
-| Juego en pausa | Silencio por falta de latido | Pausa por falta de latido |
+| Misión que controla la radio | Silencio | Pausa |
+| Cinemática, cambio de personaje, carga, juego en pausa | Según el ajuste; de fábrica, silencio | Según el ajuste; de fábrica, pausa |
 
 Los cambios esperan a confirmarse: 1,5 s para quitarse los auriculares (4 s en una actividad), 1,5 s para nadar y 0,75 s para una carga. Como coche y auriculares comparten el objetivo `Play`, pasar de uno a otro no genera órdenes.
 
-`EarsTracker` da prioridad al vestuario. Si no lo puede leer, toma como indicio que la radio del juego suene a pie.
+`EarsTracker` guarda un estado por personaje. El vestuario confirmado manda siempre. Solo si no se puede leer se acepta como indicio que la radio del juego suene a pie; el indicio se anula en cuanto hay un dato confirmado y caduca a los 3 minutos.
+
+## Preparado para Vice Experience
+
+Vice Audio puede pasar a ser el módulo Vice Music de un paquete mayor. Lo reutilizable no sabe de música:
+
+| Pieza | Para qué serviría |
+|---|---|
+| `PhoneApp` (`core/shell.h`) | Cada aplicación recibe pulsaciones y describe lo que se ve. No dibuja ni conoce Windows o el juego |
+| `View` y `build_scene` | Un mismo dibujo para todas las aplicaciones, a cualquier tamaño |
+| `Notices` | Avisos de uno en uno, sin repetirse |
+| `ContextMachine`, `MomentTracker`, `EarsTracker` | Situación del personaje |
+| `GameAdapter` y `Demand` | Preguntar al juego solo lo que alguien necesita |
+| `MusicHost` | Lo que Vice Music pide a quien la aloja |
+
+`View` conserva hoy un formato propio de música (el reproductor). Otra aplicación necesitaría añadir el suyo. No hay ningún otro módulo empezado.
 
 ## Spotify: objetivo en lugar de órdenes
 
@@ -73,5 +94,5 @@ VISE no admite nativas durante `vise_plugin_shutdown`. La deuda pasa a la siguie
 ## Adaptarlo a otra versión o SDK
 
 1. Nueva versión con los mismos hashes documentados: actualiza `third_party/vise-sdk` y la versión admitida en `ViseAdapter::check`.
-2. Otro SDK: escribe una clase que implemente `GameAdapter` (cuatro funciones; las dos del móvil son opcionales) y su punto de entrada. El resto no cambia.
+2. Otro SDK: escribe una clase que implemente `GameAdapter` (cuatro funciones obligatorias; las del móvil son opcionales) y su punto de entrada. El resto no cambia.
 3. Ejecuta `tools/check_natives.py` con la tabla de VISE de esa versión, `ctest`, y repite el protocolo de [PRUEBAS.md](PRUEBAS.md) en el juego.

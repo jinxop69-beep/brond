@@ -1,5 +1,38 @@
 # Cambios
 
+## 0.4.0 (26 de diciembre de 2026) – Immersive Music Update
+
+Vice Music pasa a ser una aplicación completa y la música se adapta a lo que hace el personaje. Sin probar dentro del juego.
+
+### Corregido
+
+- **Auriculares que seguían "puestos" sin llevarlos.** Si la radio del juego había sonado a pie, ese indicio podía más que el vestuario. Ahora el vestuario confirmado manda siempre; el indicio solo cuenta si no se puede leer, y caduca a los 3 minutos. Jason y Lucía se recuerdan por separado.
+- Saltar de canción sin fundido ya no produce un chasquido.
+- Las listas `.m3u` con tabuladores ya no estropean los acentos.
+
+### Vice Music
+
+- Diseño nuevo, con Inicio, Buscar, Biblioteca, Playlists, Favoritos, Historial, Sonando y Ajustes. Sustituye al menú y al panel del móvil de la 0.3.0: es la misma aplicación en los dos sitios.
+- Búsqueda de canciones, artistas, álbumes y listas, sin distinguir acentos, con teclado en pantalla o físico.
+- Crear, renombrar, ordenar y eliminar playlists; elegir cualquier canción; cola; favoritos; historial.
+- Orden aleatorio, repetir la lista o la canción, barra de progreso manejable y fundido de 0 a 8 segundos.
+- Con Spotify, orden aleatorio, repetir y avanzar aparecen solo si su aplicación los ofrece a Windows. Lo que no se puede hacer no tiene botón.
+
+### En el coche y a pie
+
+- Recuerda la canción, el segundo, la cola y la fuente entre partidas.
+- Acústica interior: al abrir puertas, ventanillas o techo se pierden graves.
+- Con el coche en la calle y el personaje dentro de un edificio, la música se oye apagada.
+- Nueve situaciones con ajuste propio: natación, conversaciones, llamadas, misiones, cinemáticas, combates, menú de pausa, cargas y cambio de personaje. En cada una la música sigue, baja o calla.
+- La bajada en conversaciones es progresiva y se recupera sola. Conversaciones, llamadas y combates son experimentales y vienen sin efecto: la música sigue.
+- Opcional: LB + cruceta para cambiar de canción y encender la emisora sin abrir nada.
+
+### Por dentro
+
+- La lectura de disco (biblioteca, carátulas, listas, búsqueda) tiene su propio hilo: cargar una carátula no puede cortar el sonido.
+- Volver a buscar música solo lee los archivos que han cambiado.
+- Vice Music, los avisos y la situación del personaje son piezas separadas, preparadas para Vice Experience.
+
 ## 0.3.0 (26 de diciembre de 2026) – Personal Music Update
 
 La música acompaña al personaje. Sin probar dentro del juego.

@@ -22,7 +22,7 @@ Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su
 
 ## Versiones comprobadas
 
-VISE 1.0.1 (`7dfdc11`), LMB 0.9.0 (`8f4174a`), ViceHook `c6df5f9` y AuxVI 0.8.1 (`a2b58c1`) no habían cambiado desde el primer análisis. Las 38 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
+VISE 1.0.1 (`7dfdc11`), LMB 0.9.0 (`8f4174a`), ViceHook `c6df5f9` y AuxVI 0.8.1 (`a2b58c1`) no habían cambiado desde el primer análisis. Las 43 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
 
 ## Límites de VISE al descargar
 
@@ -43,6 +43,18 @@ El método elegido es leer el vestuario en el inventario, como hace el menú ofi
 
 TheBigRadVIo y kunaiss no miran la prenda: usan si el personaje va a pie, la radio sintonizada y teclas manuales.
 
+## Situaciones: qué se ha investigado
+
+| Función | Resultado |
+|---|---|
+| `_IS_ANY_SCRIPTED_CONVERSATION_PLAYING` | Usada, apagada de fábrica. La documentación de VISE la marca como verificada con fiabilidad media |
+| `IS_PED_IN_COMBAT`, `IS_PED_IN_MELEE_COMBAT` | Usadas, apagadas de fábrica |
+| `phone_call_state` de VISE | Usada, apagada de fábrica. Informa de si existe la pantalla de llamada |
+| `GET_INTERIOR_FROM_ENTITY`, `IS_VALID_INTERIOR` | Usadas para saber si hay una pared entre el personaje y su coche |
+| Desactivar todos los controles a la vez | La nativa no está en la tabla de VISE. Al escribir se frena una lista de acciones conocidas |
+
+Una conversación que dure más de 4 minutos, o una llamada de más de 10, deja de contar: protege de una consulta que se quede en "sí".
+
 ## Móvil: qué permite VISE
 
 | Función | Decisión |
@@ -56,18 +68,29 @@ TheBigRadVIo y kunaiss no miran la prenda: usan si el personaje va a pie, la rad
 
 | Vía | Decisión |
 |---|---|
-| Controles multimedia de Windows | **Usada.** Título, artista, álbum, carátula, posición y órdenes. Sin cuenta, sin claves y sin red |
-| API web de Spotify | Descartada. Desde febrero de 2026 los proyectos personales exigen Premium y admiten [cinco usuarios](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security). Obligaría a guardar claves de acceso y a conectarse a internet |
+| Controles multimedia de Windows | **Usada.** Título, artista, álbum, carátula, posición y órdenes. Orden aleatorio, repetir y avanzar, si la aplicación los anuncia. Sin cuenta, sin claves y sin red |
+| API web de Spotify | **No implementada.** Permitiría buscar, elegir playlists, usar favoritos, cola y volumen, pero no he encontrado un permiso expreso para un mod de juego |
+
+Lo que dicen sus documentos, leídos el 26 de diciembre de 2026:
+
+- Las [condiciones para desarrolladores](https://developer.spotify.com/terms) prohíben usar la plataforma para cualquier fin que no esté expresamente autorizado.
+- La [política para desarrolladores](https://developer.spotify.com/policy) excluye los juegos, sincronizar música con contenido visual, mezclarla o solaparla, y repetir la experiencia básica de Spotify. Controlar la reproducción exige Premium.
+- Los [consejos de cumplimiento](https://developer.spotify.com/compliance-tips) ponen como ejemplo no permitido incorporar Spotify a funciones de juego.
+- Los [proyectos personales](https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security) exigen Premium y admiten cinco usuarios.
+
+Ninguno menciona los mods. Es una zona dudosa, y el uso personal no la resuelve. No he leído las directrices de marca ni la parte final de las condiciones. Si Spotify diera permiso por escrito, encajaría como otra implementación de `MediaControl`.
+
+**Alternativas:** elegir la playlist en la aplicación oficial y manejarla desde Vice Music, o usar música local, que tiene todas las funciones.
 
 ## Ray Reconstruction y Frame Generation
 
 El overlay de VISE engancha la cadena de presentación de DirectX 12, y con él activo Frame Generation puede quedar desactivado. Decisiones:
 
 1. No se registran `register_hud` ni `register_ui`, que son lo que obliga a VISE a activar ese enganche.
-2. El menú es una ventana de Windows aparte, dibujada por CPU, sin foco y transparente al ratón. Usa los estilos que LMB reconoce como superposición. Solo existe mientras hay algo que mostrar.
+2. Vice Music es una ventana de Windows aparte, dibujada por CPU, sin foco y transparente al ratón. Usa los estilos que LMB reconoce como superposición. Solo existe mientras hay algo que mostrar.
 3. Los avisos de canción usan primero el aviso nativo del juego.
 
-El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstruction y XeSS FG 2x funcionen a la vez es una **deducción de ese código, no una prueba**. Con ventana superpuesta, Windows puede cambiar el modo de composición mientras el menú está abierto, lo que podría añadir latencia. Hay que medirlo.
+El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstruction y XeSS FG 2x funcionen a la vez es una **deducción de ese código, no una prueba**. Con ventana superpuesta, Windows puede cambiar el modo de composición mientras está abierta, lo que podría añadir latencia. Hay que medirlo.
 
 ## Requisitos y resultado
 
@@ -76,7 +99,7 @@ El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstru
 | Rueda de emisoras | Una emisora original, elegida por el jugador, sirve de interruptor. Solo se lee cuál está sintonizada |
 | Emisora con nombre propio en la rueda | No sin coste. La función de VISE sustituye una original hasta reiniciar; el método de ViceRadio escribe en la memoria del juego. Descartados por defecto |
 | Auriculares originales | Leídos del vestuario, con modo manual de reserva |
-| Aplicación en el móvil | Ventana propia sobre su pantalla; el icono es opcional |
+| Aplicación en el móvil | Vice Music, en ventana propia sobre su pantalla; el icono es opcional |
 | Detectar misiones | `mission_flag_get` de VISE y la nativa de radio controlada por guion |
 | Volumen de radio del juego | **No conseguido.** Sin función documentada; volumen propio |
 | Audio dentro del mezclador del juego | No. Exigiría hooks. Se usa WASAPI compartido, así que la reverberación del juego no afecta a la música |
