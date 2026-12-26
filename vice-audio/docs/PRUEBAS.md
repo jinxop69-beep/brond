@@ -71,8 +71,8 @@ A 144 Hz un fotograma dura 6,9 ms. **Coste, medido fuera del juego:**
 |---|---|
 | Audio, incluida la decodificación | 0,4 % de un núcleo (Linux) |
 | Tarea de audio de 10 ms | 7 µs de media, 63 µs el peor |
-| Trabajo por fotograma, 1474 fotogramas en Windows | 8 µs de media, 52 µs en el 99 %, 0,2 ms el peor |
-| Lo mismo con 0.2.0 y 0.2.1, en Wine | 119 y 123 µs de media: sin diferencia apreciable |
+| Trabajo por fotograma en Windows, 3 ejecuciones de 1474 fotogramas | Entre 8 y 31 µs de media; 0,5 ms el peor |
+| Lo mismo con 0.2.0 y 0.2.1, en Wine | 119 y 123 µs de media: sin diferencia apreciable. Wine es más lento que Windows |
 | Llamadas nativas por fotograma | 7 en el peor caso |
 | Memoria del motor de audio | 7 MB en total (proceso de prueba en Linux) |
 

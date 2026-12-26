@@ -9,7 +9,7 @@ Con las mismas herramientas, `ViceAudio.asi` y `vice-audio-lab.exe` salen idént
 | Imagen de GitHub Actions | `windows-2025-vs2026`, 20261213.340.1 |
 | Visual Studio | 2026 (18), herramientas C++ x64 |
 | MSVC | 14.52.37025 (`cl` 19.52.37032) |
-| Windows SDK | @SDK@ |
+| Windows SDK | 10.0.26100.0 |
 | CMake | 4.5.0 |
 
 No se descarga nada durante la compilación. Las dependencias están en `third_party`, con sus sumas; C++/WinRT viene con el SDK de Windows.
@@ -24,7 +24,7 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Para fijar las herramientas si tienes varias versiones, añade a la primera orden `-T version=14.52` y `-DCMAKE_SYSTEM_VERSION=@SDK@`.
+Para fijar las herramientas si tienes varias versiones, añade a la primera orden `-T version=14.52` y `-DCMAKE_SYSTEM_VERSION=10.0.26100.0`.
 
 Paquete instalable, desde Git Bash (comprueba antes las sumas de `third_party`):
 
@@ -38,7 +38,14 @@ tools/package.sh build dist
 certutil -hashfile build\Release\ViceAudio.asi SHA256
 ```
 
-Compara con la línea `ViceAudio.asi` de `SHA256SUMS.txt`, dentro de `ViceAudio-0.2.1.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
+Debe dar:
+
+```
+f0c24e044217dace13dc8d2670a72ab899d2f16a1140b861b6e55e45f5d6593d  ViceAudio.asi
+9e780a7ffac50eb9a4811899ee6613ad02b76c2697160c6fd8ff75d8a61d78b0  vice-audio-lab.exe
+```
+
+Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.2.1.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
 
 ## Pruebas adicionales en Windows
 
