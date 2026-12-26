@@ -9,7 +9,8 @@ A 144 Hz un fotograma dura 6,9 ms.
 | Medida | 0.2.1 | 0.3.0 |
 |---|---|---|
 | Trabajo por fotograma, mismo programa de prueba en Wine (mediana) | 129 µs | 135 µs |
-| Lo mismo en Windows | @WIN@ |
+| Lo mismo en Windows, media de cada ejecución | Entre 8 y 31 µs | 10 y 23 µs |
+| Lo mismo en Windows, el peor fotograma | 0,5 ms | 0,6 ms |
 | Audio con decodificación, en un núcleo de Linux | 0,51 % | 0,43 % |
 | Tarea de audio de 10 ms, media y peor | 7,4 y 109 µs | 7,3 y 65 µs |
 | Memoria del motor de audio, proceso entero | 7,1 MB | 7,1 MB |

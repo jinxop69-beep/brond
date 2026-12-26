@@ -41,17 +41,17 @@ certutil -hashfile build\Release\ViceAudio.asi SHA256
 Debe dar:
 
 ```
-f0c24e044217dace13dc8d2670a72ab899d2f16a1140b861b6e55e45f5d6593d  ViceAudio.asi
-9e780a7ffac50eb9a4811899ee6613ad02b76c2697160c6fd8ff75d8a61d78b0  vice-audio-lab.exe
+17df5e02573c37e753aee1ff8e8c5a7794b779e26ab5544a7cfa6fe4b06bd602  ViceAudio.asi
+53fe8f2c80ec26638b15da2be2c4d16924fc2b9874de68bd1b2e6c68ef870bf9  vice-audio-lab.exe
 ```
 
-Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.2.1.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
+Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.3.0.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
 
 ## Pruebas adicionales en Windows
 
 | Orden | Qué hace |
 |---|---|
-| `build\Release\va_asi_host.exe <ruta completa a ViceAudio.asi>` | Carga el `.asi` con un juego simulado. No toques el teclado durante 35 segundos |
+| `build\Release\va_asi_host.exe <ruta completa a ViceAudio.asi>` | Carga el `.asi` con un juego simulado. No toques el teclado durante 45 segundos |
 | `build\Release\va_smtc_test.exe` | Prueba los controles multimedia de Windows con un reproductor propio. Cierra Spotify antes |
 | `powershell -File tests\installer_tests.ps1 dist\ViceAudio` | Prueba el instalador en una carpeta temporal |
 

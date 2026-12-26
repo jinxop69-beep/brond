@@ -27,7 +27,7 @@
 | Bloqueo por conflicto con otro mod | Segundo complemento cargado en el mismo proceso |
 | Decidir cuándo devolver la radio original | Pruebas y `.asi` con el juego simulado |
 | Cierre acotado y sin nativas | Pruebas con un servicio colgado y `.asi` cargado |
-| Instalar, actualizar, volver a la versión anterior, restaurar, deshacer y desinstalar | @INST@ comprobaciones en Windows PowerShell 5.1 |
+| Instalar, actualizar, volver a la versión anterior, restaurar, deshacer y desinstalar | 46 comprobaciones en Windows PowerShell 5.1 |
 | Las 38 nativas existen con el mismo hash en la tabla de VISE | `tools/check_natives.py` |
 
 ## Implementadas, sin confirmar en el juego

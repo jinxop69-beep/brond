@@ -19,10 +19,10 @@ Ejecutadas el 26 de diciembre de 2026 sobre 0.3.0.
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
 | Adaptador de VISE, 11 129 comprobaciones: argumentos, errores, cargas, vestuario, radio a pie y móvil | Pasa | Pasa | Pasa |
 | Menú y Vice Music dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
-| `.asi` cargado tres veces seguidas, @ASI@ comprobaciones | – | Pasa | Pasa |
-| **Controles multimedia reales de Windows**, @SMTC@ comprobaciones | – | No disponibles | Pasa |
+| `.asi` cargado tres veces seguidas, 61 comprobaciones | – | Pasa | Pasa |
+| **Controles multimedia reales de Windows**, 18 comprobaciones | – | No disponibles | Pasa |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
-| Instalador, @INST@ comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
+| Instalador, 46 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
 | Nativas contra la tabla de VISE | 38 de 38 | – | – |
 | Dos compilaciones en carpetas distintas dan el mismo archivo | – | – | Pasa |
 
