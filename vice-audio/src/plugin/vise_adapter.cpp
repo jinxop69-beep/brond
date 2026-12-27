@@ -62,7 +62,7 @@ ViseAdapter::Compat ViseAdapter::check(const vise_host_api_v1* h, std::string& b
 }
 
 ViseAdapter::ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, Options o)
-    : host_(host), get_ui_(std::move(ui)), want_notices_(o.notices), want_wheel_(o.wheel), station_(std::move(o.station)),
+    : host_(host), get_ui_(std::move(ui)), want_notices_(o.notices), station_(std::move(o.station)),
       native_(ui_, [this](vise_log_level_t l, std::string_view m) { log(l, m); }) {}
 
 void ViseAdapter::log(vise_log_level_t l, std::string_view m) const {
@@ -156,10 +156,8 @@ void ViseAdapter::poll_phone(double now) {
     } else if (!app_id_ && now >= next_icon_) { // VISE puede no estar listo todavía
         next_icon_ = now + (icon_tries_ < 4 ? 3 : 60); // cinco intentos seguidos; después, uno por minuto
         icon_tries_ = std::min(icon_tries_ + 1, 6);
-        uint64_t key = 0;
-        const auto px = music_icon();
-        if (has(&vise_gameui_api_v1::picture_rgba) && has(&vise_gameui_api_v1::phone_app_add) && has(&vise_gameui_api_v1::phone_app_poll)
-            && ui_.picture_rgba(ui_.ctx, "vice_audio_music", 128, 128, px.data(), px.size(), &key) == VISE_OK && key)
+        const uint64_t key = icon_key();
+        if (key && has(&vise_gameui_api_v1::phone_app_add) && has(&vise_gameui_api_v1::phone_app_poll))
             if (!add_native_tile(key)) ui_.phone_app_add(ui_.ctx, "vice_audio_music", "Vice Music", key, &app_id_); // con el móvil cerrado queda en espera y da el número igual
         tile_ = app_id_ ? Tile::Asked : icon_tries_ < 5 ? Tile::None : Tile::Refused;
         if (app_id_) log(VISE_LOG_INFO, "Icono de Vice Music pedido");
@@ -280,17 +278,55 @@ void ViseAdapter::poll_ui(double now) {
     ui_ = t;
     ui_ready_ = true;
     if (has(&vise_gameui_api_v1::phone_is_open) == false) log(VISE_LOG_INFO, "Este VISE no informa del movil: Vice Music no estara disponible");
-    if (!ui_.text_key) return;
-    // VISE identifica cada emisora añadida por el texto de su nombre. Con él se reconoce la nuestra aunque la ponga otro.
-    if (ui_.text_key(ui_.ctx, station_.c_str(), &station_hash_) != VISE_OK) station_hash_ = 0;
-    if (!want_wheel_ || !ui_.radio_station_add) return;
-    // Experimental y apagado: hoy VISE la pone en el hueco de una original.
-    if (station_hash_ && ui_.radio_station_add(ui_.ctx, station_.c_str(), 0, &station_id_) == VISE_OK && station_id_)
-        log(VISE_LOG_INFO, "Emisora anadida a la rueda (experimental)");
-    else {
-        station_id_ = 0;
-        log(VISE_LOG_WARN, "La rueda no acepto la emisora; se usa el atajo de teclado o mando");
+}
+
+uint64_t ViseAdapter::icon_key() { // una sola imagen para el móvil y la rueda
+    if (icon_ || !has(&vise_gameui_api_v1::picture_rgba)) return icon_;
+    const auto px = music_icon();
+    if (ui_.picture_rgba(ui_.ctx, "vice_audio_music", 128, 128, px.data(), px.size(), &icon_) != VISE_OK) icon_ = 0;
+    return icon_;
+}
+
+bool ViseAdapter::wheel_face(double now, uint32_t& name, uint64_t& icon) {
+    if (!ui_ready_) return false;
+    if ((!station_hash_ || !icon_) && now >= next_face_ && face_tries_ < 30) {
+        next_face_ = now + 1;
+        ++face_tries_;
+        vise_status_t st = VISE_ERR_NOT_SUPPORTED;
+        if (!station_hash_ && ui_.text_key && (st = ui_.text_key(ui_.ctx, station_.c_str(), &station_hash_)) != VISE_OK) station_hash_ = 0;
+        icon_key();
+        if (station_hash_ && icon_) log(VISE_LOG_INFO, "Emisora propia: nombre e icono listos");
+        else if (face_tries_ == 5 || face_tries_ == 30)
+            log(VISE_LOG_WARN, !station_hash_ ? "Emisora propia: VISE no registra su nombre (" + std::to_string(st) + ")" : "Emisora propia: VISE no registra su icono; ira con uno prestado");
     }
+    name = station_hash_;
+    icon = icon_;
+    return station_hash_ && (icon_ || face_tries_ >= 5);
+}
+
+int ViseAdapter::replace_station(double now) {
+    if (station_id_) return 1;
+    if (!ui_ready_ || now < next_replace_) return 0;
+    next_replace_ = now + 3;
+    if (!ui_.radio_station_add) return -1;
+    const auto before = read_wheel();
+    if (before.empty()) return ++replace_tries_ < 10 ? 0 : -1;
+    const vise_status_t st = ui_.radio_station_add(ui_.ctx, station_.c_str(), icon_key(), &station_id_);
+    if (st != VISE_OK || !station_id_) {
+        station_id_ = 0;
+        if (++replace_tries_ < 10) return 0;
+        log(VISE_LOG_WARN, "La rueda no acepto la emisora por medio de VISE (" + std::to_string(st) + ")");
+        return -1;
+    }
+    // VISE no dice con qué identificador la ha puesto, y no es el de su texto: es el que antes no estaba.
+    uint32_t mine = 0;
+    for (uint32_t h : read_wheel()) if (std::find(before.begin(), before.end(), h) == before.end()) mine = h;
+    if (!mine) mine = 0x8AA15692; // sin nombre propio conserva el de WKTT, que es la que sustituye
+    added_ = mine;
+    char b[120];
+    std::snprintf(b, sizeof b, "Emisora puesta por VISE en el sitio de una original, hasta reiniciar: 0x%08X", unsigned(mine));
+    log(VISE_LOG_INFO, b);
+    return 1;
 }
 
 // VISE registra la pantalla de llamada del móvil al sonar y marca is_on_call mientras se habla.
@@ -318,16 +354,26 @@ bool ViseAdapter::read_call(double now) {
     return calling_ && now - call_seen_ < 2; // un fallo suelto no corta la llamada, y sin noticias no se queda puesta
 }
 
-void ViseAdapter::read_stations() {
-    const int32_t count = maybe<int32_t>(23, 0, n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS);
-    if (count <= 0 || count > 255) return; // la tabla del juego tiene 256 huecos
+std::vector<uint32_t> ViseAdapter::read_wheel() {
     std::vector<uint32_t> v;
-    for (int32_t i = 0; i < count; ++i) {
-        const uint32_t h = maybe<uint32_t>(24, 0u, n::AUDIO::GET_RADIO_STATION_NAME, i); // en esta versión devuelve un hash, no un texto
-        if (ours(h)) own_station_ = true;
-        else if (h && h != kRadioOff && std::find(v.begin(), v.end(), h) == v.end()) v.push_back(h);
+    const int32_t count = maybe<int32_t>(23, 0, n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS);
+    if (count <= 0 || count > 255) return v; // la tabla del juego tiene 256 huecos
+    for (int32_t i = 0; i < count; ++i)
+        if (const uint32_t h = maybe<uint32_t>(24, 0u, n::AUDIO::GET_RADIO_STATION_NAME, i); h && h != kRadioOff && std::find(v.begin(), v.end(), h) == v.end()) v.push_back(h); // en esta versión devuelve un hash, no un texto
+    return v;
+}
+
+void ViseAdapter::read_stations() {
+    auto v = read_wheel();
+    for (uint32_t h : v) own_station_ = own_station_ || ours(h);
+    std::erase_if(v, [&](uint32_t h) { return ours(h); });
+    if (v.empty()) return;
+    if (stations_ != v) {
+        std::string t = "Rueda: " + std::to_string(v.size()) + " emisoras originales" + (own_station_ ? " y la propia:" : ":");
+        for (uint32_t h : v) { char b[16]; std::snprintf(b, sizeof b, " %08X", unsigned(h)); t += b; }
+        log(VISE_LOG_INFO, t);
     }
-    if (!v.empty()) stations_ = std::move(v);
+    stations_ = std::move(v);
 }
 
 Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
@@ -409,12 +455,16 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             slow_.swimming = slow_.underwater || maybe<bool>(9, false, n::PED::IS_PED_SWIMMING, ped);
         }
         if (slow_.in_vehicle || need.foot) {
-            slow_.game_radio_on = call<bool>(n::AUDIO::_GET_LOCAL_PLAYER_RADIO_IS_ON);
+            slow_.game_radio_on = maybe<bool>(29, false, n::AUDIO::_GET_LOCAL_PLAYER_RADIO_IS_ON);
+            const bool mute = optional_[29].fails != 0; // no contesta: vale la emisora
             uint32_t h = maybe<uint32_t>(2, 0u, n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
-            if (!h && slow_.game_radio_on && !slow_.in_vehicle) h = maybe<uint32_t>(16, 0u, n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION, ped); // a pie, la primera puede callar
-            slow_.station = slow_.game_radio_on && h != kRadioOff ? h : 0;
+            // La primera puede callar. La del coche o la del personaje, según dónde esté.
+            if (!h && (slow_.game_radio_on || mute)) h = maybe<uint32_t>(16, 0u, n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION, slow_.in_vehicle ? vise::NativeHandle{slow_.vehicle.lo, slow_.vehicle.hi} : ped);
+            slow_.dial = h == kRadioOff ? 0 : h;
+            if (mute) slow_.game_radio_on = slow_.dial != 0;
+            slow_.station = slow_.game_radio_on ? slow_.dial : 0;
             if (ours(h)) own_station_ = true;
-            if ((station_id_ || own_station_) && slow_.in_vehicle) slow_.wheel = ours(h) ? Wheel::Tuned : Wheel::NotTuned;
+            if (added_ || own_station_) slow_.wheel = ours(h) ? Wheel::Tuned : Wheel::NotTuned;
         }
         if (need.foot && !slow_.in_vehicle) slow_.activity = maybe<bool>(11, false, n::PED::IS_PED_USING_ANY_SCENARIO, ped, false);
         // Conversaciones del guion y combate, solo si los ajustes hacen algo con ellos.

@@ -20,6 +20,7 @@ extern "C" __declspec(dllexport) int VISE_CALL vise_core_get_gameui_api(void* ou
     fp = &phone;
     fake_phone_table(t);
     t.picture_rgba = [](void*, const char*, uint32_t, uint32_t, const uint8_t*, size_t, uint64_t* k) { *k = 77; return VISE_OK; };
+    t.text_key = [](void*, const char* s, uint32_t* h) { *h = std::string(s) == "Vice Music" ? 0x4C41424Du : 0x4C41424Eu; return VISE_OK; };
     t.phone_screen_rect = [](void*, float* x, float* y, float* w, float* h) { *x = 0.775f; *y = 0.445f; *w = 0.175f; *h = 0.485f; return VISE_OK; };
     return 1;
 }

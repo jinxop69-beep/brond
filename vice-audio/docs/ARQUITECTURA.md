@@ -23,6 +23,7 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 | `core/library`, `core/config` | Biblioteca, búsqueda, listas M3U, historial, sesión, INI | Sí |
 | `core/recovery` | Pausa ante errores, reintentos espaciados, cierre acotado y modo seguro | Sí |
 | `core/radio_guard` | Recordar si el mod apagó la radio original y devolverla | Sí |
+| `core/radio_dial` | Qué ha elegido el jugador en la rueda, y por qué no se hace caso cuando no se hace | Sí |
 | `core/conflict` | Reconocer otros mods de radio por su ruta y confirmar el conflicto | Sí |
 | `media/media_control` | Decidir reproducir o pausar (`MediaPilot`) y el hilo que lo cumple (`MediaWorker`) | Sí |
 | `media/level` | Volumen de Spotify: recordar el del usuario (`LevelKeeper`) y moverlo con suavidad (`LevelWorker`) | Sí |
@@ -31,6 +32,7 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 | `audio/engine`, `audio/dsp` | Decodificación, fundidos, cola y proceso en tiempo real | Sí |
 | `game/adapter.h` | Frontera con el juego | Sí |
 | `plugin/vise_adapter` | Traducción a nativas de VISE | Sí |
+| `plugin/own_station` | Añadir la emisora propia. **Única parte que escribe en la memoria del juego**, y solo en su lista de emisoras. La búsqueda por patrones, en `own_station_win` | Sí |
 | `ui/scene` | Composición de la interfaz a cualquier resolución | Sí |
 | `ui/overlay_win`, `media/smtc_win`, `media/mixer_win`, `plugin/*_win` | Ventana, Spotify, mezclador, teclado, mando y portapapeles | Windows |
 

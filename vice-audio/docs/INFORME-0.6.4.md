@@ -1,6 +1,82 @@
 # Informe de la 0.6.4
 
-Responde a tu petición de integrar Vice Music en el propio móvil con VISE 1.1.0. **Nada de esta versión se ha probado dentro del juego.** Lo comprobado es simulación, o Windows sin el juego.
+**Nada de esta versión se ha probado dentro del juego.** Lo comprobado es simulación, o Windows sin el juego. La rueda no se da por resuelta hasta que funcione en el tuyo: los pasos R1 a R11 de `PRUEBAS.md` son lo primero.
+
+# Parte 1: la rueda de emisoras
+
+## Por qué fallaba WKTT
+
+He encontrado cinco fallos en el código. No puedo saber cuál te afectó a ti, porque la versión que probaste no lo registraba. Esta sí.
+
+| Fallo | Qué veías |
+|---|---|
+| `set_active` no hacía nada si Vice Music ya estaba encendida, aunque estuviera en pausa | Elegías WKTT y Spotify seguía callado |
+| Elegir la emisora no ponía Spotify como fuente ni quitaba tu pausa | Igual, o sonaba la música local |
+| Los 4 segundos de espera tras subir al coche descartaban la elección **para siempre**, no la aplazaban | Había que cambiar a otra y volver |
+| Todo dependía de que el juego dijera que la radio está encendida (`game_radio_on`). Si decía que no, la emisora se borraba | No reaccionaba nunca |
+| Con Vice Music encendida, el mod apagaba la radio nada más sintonizar WKTT, antes de comprobar que era una elección | WKTT se callaba al momento |
+
+Hay uno más, que no te afectó: la emisora que añade VISE lleva un identificador distinto del que yo buscaba. Con `wheel_station = true` nunca se habría reconocido.
+
+## Cómo funciona ahora
+
+- La emisora elegida y el aviso de "radio encendida" se leen por separado. Ninguno de los dos anula al otro.
+- Una elección cuenta tras medio segundo. Si no se acepta, se anota el motivo.
+- Elegir la emisora pone Spotify y quita la pausa. Cambiar a otra lo pausa. Volver lo reanuda en el mismo punto.
+- En el coche y a pie es la misma lógica. Si la eliges a pie, se da por hecho que llevas auriculares.
+- La emisora propia no emite nada, así que ya no hay que apagar la radio del juego.
+
+## La emisora propia
+
+| Vía | Conserva todas | Veredicto |
+|---|---|---|
+| `radio.station_add` de VISE 1.1.0 | No: ocupa WKTT hasta reiniciar. Su documentación dice que no se ha ejecutado en el juego | Reserva |
+| Instalar ViceHook | Sí | Descartada: el lanzador de LMB 0.9.1 marca ViceHook junto a VISE como conflicto |
+| El método de ViceHook, dentro de Vice Audio | **Sí** | **Elegida** |
+
+ViceHook es de licencia MIT. De él salen la disposición de los datos y dos patrones de código. El orden al final de la rueda sale de la documentación de VISE, también MIT, que describe cómo lo hace ViceRadio.
+
+**Qué escribe.** La lista de emisoras y la de nombres e iconos, en la memoria del juego. No engancha funciones, no toca DirectX ni la swapchain, y no cambia archivos ni código. Al cerrar el juego no queda nada.
+
+**Protecciones:**
+
+- Busca el código del juego por patrón. Si no aparece exactamente una vez, no hace nada.
+- Comprueba la forma de los datos antes de escribir. Si algo no cuadra, no escribe.
+- Si el juego la cuenta pero no la enseña, la quita y prueba la reserva.
+- Si el juego se cierra mal en dos arranques seguidos, el siguiente va sin ella.
+
+**Riesgo.** Es la primera vez que Vice Audio escribe en la memoria del juego, y un error ahí podría cerrarlo. Usa una partida de prueba. Con `own_station = off` no se escribe nada.
+
+## Lo que se sabe y lo que no
+
+| Dato | Fuente |
+|---|---|
+| El juego acepta y cuenta una emisora añadida así, y la mantiene sintonizada | Pruebas de los autores de ViceHook, con LMB |
+| Las emisoras añadidas al final salen en la rueda con nombre y logotipo | Observado en ViceRadio, según la documentación de VISE |
+| La radio puede volver sola a su emisora al poco de sintonizar una añadida | ViceHook lo vio al sintonizarla **por código**. No probaron a elegirla en la rueda |
+
+**Es la duda principal.** Nuestra emisora no emite sonido. Si el juego la abandona por eso, `rueda.txt` lo mostrará: la emisora cambiará sola segundos después de `elegida en la rueda`. Es el paso R7.
+
+Tampoco se sabe si el icono que registra VISE se ve en la rueda, ni qué responde el juego a pie.
+
+## Frame Generation, G-SYNC y rendimiento
+
+- No dibuja nada, así que por diseño no interviene en Frame Generation ni en G-SYNC. **No se ha medido.**
+- La búsqueda en el código del juego se hace una vez, en otro hilo.
+- Después, una lectura pequeña cada 10 segundos. La radio se consulta 10 veces por segundo, como antes.
+- No usa funciones nativas nuevas.
+
+## Qué está comprobado
+
+| Función | Simulada | Windows sin el juego | Dentro de GTA VI |
+|---|---|---|---|
+| Elegir, cambiar y volver, en coche y a pie | Sí, 16 combinaciones | Sí, en coche y con música local | **No** |
+| Añadirla sin quitar ninguna | Sí, con memoria simulada | Sí, con un juego de mentira | **No** |
+| Que aparezca en la rueda con su icono | No es posible | No | **No** |
+| Que el juego se quede en ella | No es posible | No | **No** |
+| Spotify real al elegirla | Con un reproductor simulado | No | **No** |
+
+# Parte 2: reproductor en el propio móvil
 
 ## Resumen
 
@@ -76,7 +152,7 @@ Los textos, las pulsaciones y la fila solo son nuestros mientras el foco del mó
 
 Mientras la pantalla es nuestra se retienen las cuatro filas, para que ninguna pueda cambiar tu fondo, tu tono ni tus complementos. No se escribe en archivos ni en partidas.
 
-**Riesgo.** Vice Audio no escribe en la memoria del juego, pero VISE sí, en el guion del móvil. Sus autores avisan de que un error ahí podría cerrar el juego. Por eso viene apagado: pruébalo con una partida de prueba.
+**Riesgo.** VISE escribe en el guion del móvil, dentro de la memoria del juego. Sus autores avisan de que un error ahí podría cerrar el juego. Por eso viene apagado: pruébalo con una partida de prueba.
 
 ## ViceHook, XeSS Frame Generation y G-SYNC
 

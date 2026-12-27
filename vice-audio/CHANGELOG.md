@@ -1,10 +1,29 @@
 # Cambios
 
-## 0.6.4 (27 de diciembre de 2026) – Reproductor en el propio móvil
+## 0.6.4 (27 de diciembre de 2026) – La rueda de emisoras
 
-Sin probar dentro del juego. Detalle en `INFORME-0.6.4.md`.
+Sin probar dentro del juego: **la rueda no se da por resuelta hasta que funcione en el tuyo.** Detalle en `INFORME-0.6.4.md`.
+
+### Corregido
+
+- **Elegir la emisora en la rueda no hacía nada** en varios casos: con Vice Music ya encendida, con Spotify en pausa, en los primeros 4 segundos tras subir, o si el juego no daba la radio por encendida.
+- Cambiar a otra emisora justo después ya no la deja muda.
+- La emisora que VISE pone en la rueda no se reconocía nunca: buscaba un identificador equivocado.
+- A pie, la emisora propia no se tenía en cuenta.
 
 ### Nuevo
+
+- **Emisora propia "Vice Music", con su icono, al final de la rueda y sin quitar ninguna.** No necesita ViceHook. Es la primera vez que Vice Audio escribe en la memoria del juego, solo en su lista de emisoras. Se quita con `own_station = off`.
+- Elegirla pone Spotify, elegir otra lo pausa y volver lo reanuda, sin abrir el menú.
+- `ViceAudio\rueda.txt`: qué responde el juego, qué decide Vice Music y por qué. `Comprobar.cmd` dice si la emisora está puesta.
+
+### Cambia
+
+- Con la emisora propia puesta, encender la radio a pie ya no pone Vice Music por sí solo: suena lo que elijas en la rueda.
+- La emisora se llama "Vice Music" en lugar de "Vice Audio". Si le habías puesto otro nombre, se conserva.
+- Desaparecen `wheel_station` y `vicehook_station`.
+
+### También nuevo
 
 - **Experimental y apagado: el icono de Vice Music abre un reproductor de texto en la pantalla Ajustes del móvil**, sin ventana ni overlay. Canción, artista, pausa, anterior, siguiente, volumen, Spotify y salida, en dos o tres filas. Se activa en Ajustes → "Móvil nativo (prueba)" y necesita VISE 1.1.0.
 - Todo vuelve a su sitio al salir de la pantalla. Ajustes, desde su propio icono, no cambia.

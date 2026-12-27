@@ -1,6 +1,7 @@
 #include "core/app.h"
 #include "core/text.h"
 #include <chrono>
+#include <fstream>
 #include <tuple>
 
 namespace va {
@@ -17,7 +18,7 @@ static Config load_config(const std::filesystem::path& dir) {
 
 App::App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o, std::unique_ptr<LevelControl> level)
     : dir_(std::move(data_dir)), game_(game), media_(std::move(media)), level_(std::move(level)), cfg_(load_config(dir_)), engine_(o.open_device), on_radio_owed_(std::move(o.on_radio_owed)),
-      links_(load_links(dir_ / "spotify-accesos.txt")), clipboard_(std::move(o.clipboard)), open_uri_(std::move(o.open_uri)), interop_(o.interop) {
+      links_(load_links(dir_ / "spotify-accesos.txt")), clipboard_(std::move(o.clipboard)), open_uri_(std::move(o.open_uri)), interop_(o.interop), log_(std::move(o.log)) {
     if (interop_) interop_->open(cfg_.interop_share, cfg_.interop_control);
     if (cfg_.source == Source::Spotify && (!media_ || !cfg_.spotify_enabled)) { cfg_.source = Source::Local; source_parked_ = true; }
     if (o.safe && cfg_.active) { cfg_.active = false; parked_ = true; }
@@ -118,7 +119,9 @@ void App::idle_tick(double now) noexcept {
         if (level_ && goal_ != MediaGoal::Off) level_->set({1, 0, 0.3f});
         if (!radio_.returning() && !foot_radio_.returning()) return;
         GameState s = game_.poll(now, car_, Demand{false, true, false});
-        s.ears = ears_.on();
+        if (s.wheel != Wheel::Unavailable) own_here_ = true;
+    if (!cfg_.active || (s.ready && s.in_vehicle)) foot_pick_ = false;
+    s.ears = ears_.on() || foot_pick_;
         step_radio(s);
     } catch (...) { // seguimos apartados: el siguiente intento lo decide RadioGuard
     }
@@ -315,6 +318,7 @@ void App::change(Setting id, int dir) {
     case Setting::DuckLevel: cfg_.duck_level = std::clamp(std::round(cfg_.duck_level * 10 + float(step)) / 10, 0.1f, 0.8f); apply_idle_rule(); break;
     case Setting::Wheel:
     {
+        if (own_here_) { say("Elige Vice Music en la rueda del juego"); return; }
         const auto all = carriers();
         const auto at = std::find(all.begin(), all.end(), cfg_.wheel_carrier);
         const int n = int(all.size()), i = at == all.end() ? -1 : int(at - all.begin()); // -1: ninguna
@@ -325,7 +329,7 @@ void App::change(Setting id, int dir) {
             const int to = (i + 1 + (dir < 0 ? n : 1)) % (n + 1) - 1;
             cfg_.wheel_carrier = to < 0 ? 0 : all[size_t(to)];
         }
-        carrier_armed_ = false; // elegirla no la enciende en este momento
+        dial_.reset(); // elegirla no la enciende en este momento
         break;
     }
     case Setting::PhoneIcon: if (!phone_ui_) return; cfg_.phone_app = !cfg_.phone_app; game_.phone_icon(cfg_.phone_app); break;
@@ -410,7 +414,7 @@ Row App::row(Setting id) const {
     case Setting::PhonesRadio: return make("Radio a pie", cfg_.phones_radio ? "Vice Music" : "La del juego");
     case Setting::Missions: return make("Misiones", missions[int(cfg_.missions)]);
     case Setting::DuckLevel: return make("Volumen bajo", pct(cfg_.duck_level), true, cfg_.duck_level);
-    case Setting::Wheel: return make("Emisora en la rueda", carrier_name());
+    case Setting::Wheel: return make("Emisora en la rueda", own_here_ ? "Vice Music" : carrier_name());
     case Setting::PhoneIcon: return phone_ui_ ? make("Icono en el móvil", on(cfg_.phone_app)) : make("Icono en el móvil", "No disponible", false);
     case Setting::PhoneNative: return phone_ui_ && cfg_.phone_app ? make("Móvil nativo (prueba)", on(cfg_.phone_native)) : make("Móvil nativo (prueba)", "No disponible", false);
     case Setting::AutoHide: return make("Ocultar solo", cfg_.ui_auto_hide > 0 ? std::to_string(int(cfg_.ui_auto_hide)) + " s" : "No");
@@ -465,7 +469,7 @@ std::string App::help(Setting id) const {
         if (mission_ < 0 && (cfg_.missions == MissionMode::Always || cfg_.missions == MissionMode::Duck)) return "VISE no informa de las misiones: calla solo si hace falta";
         return cfg_.missions == MissionMode::Auto ? "Calla si la misión controla la radio" : "";
     case Setting::DuckLevel: return "Cuánto queda de la música donde has elegido \"Baja\"";
-    case Setting::Wheel: return cfg_.wheel_carrier ? cfg_.wheel_carrier == last_station_ ? "La última que has oído. Al sintonizarla suena Vice Audio" : "Al sintonizarla suena Vice Audio. Aceptar: quitar"
+    case Setting::Wheel: return own_here_ ? "Está en la rueda del juego, con las demás" : cfg_.wheel_carrier ? cfg_.wheel_carrier == last_station_ ? "La última que has oído. Al sintonizarla suena Vice Music" : "Al sintonizarla suena Vice Music. Aceptar: quitar"
         : last_station_ || !game_.stations().empty() ? "Elige una original como interruptor; las demás siguen igual" : "Sintoniza una emisora en la rueda del juego y vuelve";
     case Setting::AutoHide: return "Solo el panel; sobre el móvil no se oculta";
     case Setting::Popups: return cfg_.ui_popups ? "Con G-SYNC o VRR, ponlo en No si al salir un aviso notas un tirón" : "La ventana solo aparece cuando abres este menú";
@@ -513,7 +517,7 @@ void App::announce_active() {
 void App::watch_headphones(const GameState& s, double now) {
     const uint32_t station = foot_.station;
     if (!s.in_vehicle && s.game_radio_on && s.station) foot_.station = s.station;
-    if (!cfg_.phones_radio || cfg_.active || !conflict_.empty() || s.in_vehicle || s.blocked || now - restored_at_ < 1) {
+    if (!cfg_.phones_radio || own_here_ || cfg_.active || !conflict_.empty() || s.in_vehicle || s.blocked || now - restored_at_ < 1) {
         foot_.off = false;
         foot_.off_since = foot_.on_at = -1;
         return;
@@ -606,6 +610,56 @@ void App::choose_car(const GameState& s, double now) {
     if (on_here() && !yielding_ && !car_guess_ && conflict_.empty()) note_car(cfg_.source == Source::Spotify ? CarChoice::Spotify : CarChoice::Local);
 }
 
+// El jugador ha elegido Vice Music en la rueda (o, con found, ya estaba elegida en este coche: se respetan sus pausas).
+void App::pick_station(const GameState& s, bool own, bool found) {
+    if (found && !s.in_vehicle && !by_ear(s)) { wheel_note("la emisora propia esta puesta a pie, sin auriculares: no se toca nada"); return; }
+    wheel_note(std::string(found ? "ya estaba puesta" : "elegida en la rueda") + (own ? " la emisora propia" : " la emisora original que hace de interruptor") + (cfg_.active ? "; ya estaba encendida" : ""));
+    if (!conflict_.empty()) wheel_note("bloqueada: " + conflict_ + " controla la radio");
+    const bool paused = user_paused_, was = on_here(), can = media_ && cfg_.spotify_enabled;
+    if (!found && cfg_.wheel_spotify && cfg_.source != Source::Spotify) {
+        if (!can) wheel_note(media_ ? "Spotify esta desactivado en vice-audio.ini: suena la musica local" : "sin control de Spotify en esta sesion: suena la musica local");
+        else { cfg_.source = Source::Spotify; source_parked_ = false; changed(); }
+    }
+    set_active(true);
+    if (!cfg_.active) return;
+    if (found) user_paused_ = paused;
+    else {
+        user_paused_ = false;
+        if (cfg_.source == Source::Spotify && media_) play_spotify(true); // también si la había pausado: elegirla es pedir que suene
+        else if (es_.ended) toggle_play();
+        if (!s.in_vehicle) foot_pick_ = true;
+    }
+    if (own) entered_at_ = -100; // no emite nada: no hay radio original que apagar
+    else rearm();
+    if (!was || !found) announce_active();
+}
+
+void App::wheel_note(const std::string& line) {
+    if (notes_ > 600) return;
+    char t[32];
+    std::snprintf(t, sizeof t, "[%8.2f] ", now_);
+    std::string out = "Rueda: " + line;
+    if (++notes_ > 600) out = "Rueda: demasiadas lineas; no se anota mas hasta reiniciar";
+    if (log_) log_(out);
+    background([f = dir_ / "rueda.txt", first = notes_ == 1, l = t + out + "\n"] { std::ofstream(f, first ? std::ios::trunc : std::ios::app) << l; });
+}
+
+// Una línea cada vez que cambia algo de lo que decide la rueda. Sin títulos, cuentas ni rutas.
+void App::trace(const GameState& s) {
+    const auto yes = [](bool v) { return v ? "si" : "no"; };
+    char hash[16];
+    std::snprintf(hash, sizeof hash, "%08X", unsigned(s.dial));
+    std::string t = std::string(!s.ready ? "sin datos" : s.blocked ? "bloqueado" : s.in_vehicle ? "coche" : "a pie") + " emisora=" + hash + (s.wheel == Wheel::Tuned ? "(propia)" : s.dial && s.dial == cfg_.wheel_carrier ? "(elegida)" : "")
+        + " radio=" + yes(s.game_radio_on) + " propia_en_rueda=" + yes(s.wheel != Wheel::Unavailable) + " auriculares=" + yes(s.ears) + " | encendida=" + yes(cfg_.active) + " cede_mision=" + yes(yielding_)
+        + " cede_coche=" + yes(car_yield_) + (conflict_.empty() ? "" : " conflicto=si") + " salida=" + std::to_string(int(mix_.route)) + " fuente=" + (cfg_.source == Source::Spotify ? "spotify" : "local");
+    if (cfg_.source == Source::Spotify)
+        t += std::string(" objetivo=") + (goal_ == MediaGoal::Play ? "sonar" : goal_ == MediaGoal::Hold ? "callar" : "nada") + " | Spotify sesion=" + yes(ms_.available) + " abierto=" + yes(ms_.running) + " suena=" + yes(ms_.playing)
+            + " pausa_del_usuario=" + yes(ms_.user_paused) + " rechazos=" + std::to_string(ms_.refused) + (ms_.fault ? " windows_no_responde" : "");
+    if (t == traced_) return;
+    traced_ = t;
+    wheel_note(t);
+}
+
 // Reparto con la radio del juego, la del coche o la que se oye por los auriculares. Al encender Vice Audio, subir
 // a un coche o ponerse los auriculares se apaga la original; si después el jugador sintoniza otra, manda el jugador.
 void App::arbitrate_radio(const GameState& s, double now) {
@@ -619,32 +673,26 @@ void App::arbitrate_radio(const GameState& s, double now) {
     if (listening && s.game_radio_on) greeted_ = true;
     if (entered || (greeting && greeted_ && on_here())) rearm();
 
-    // Emisora original que hace de Vice Audio en la rueda. Solo se lee qué hay sintonizado.
-    const uint32_t tuned = s.game_radio_on ? s.station : 0;
-    if (tuned != station_) {
-        station_ = tuned;
-        station_since_ = now;
-        // No cuenta la que suena al subir ni la que acaba de reponer el propio mod.
-        carrier_armed_ = tuned && tuned == cfg_.wheel_carrier && now - entered_at_ > 4 && now - restored_at_ > 4;
-    }
+    // Lo elegido en la rueda. Solo se lee.
+    const uint32_t tuned = s.game_radio_on ? s.station : 0, dial = s.dial ? s.dial : tuned;
     if (tuned && s.wheel != Wheel::Tuned) last_station_ = tuned;
-    if (carrier_armed_ && now - station_since_ >= 0.5) { // medio segundo: pasar por encima no la elige
-        carrier_armed_ = false;
-        set_active(true);
-        rearm();
+    const bool own = s.wheel == Wheel::Tuned, carrier = !own && !own_here_ && dial && dial == cfg_.wheel_carrier;
+    const auto what = dial_.step({true, s.in_vehicle != was_in_vehicle_ || (s.in_vehicle && !(s.vehicle == car_)), now - greet_at_ < 4, now - restored_at_ < 4, s.game_radio_on, dial,
+                                  own ? RadioDial::Kind::Own : carrier ? RadioDial::Kind::Carrier : RadioDial::Kind::Other}, now);
+    if (*dial_.why() && note_why_ != dial_.why()) wheel_note(std::string("no se enciende: ") + (note_why_ = dial_.why()));
+    if (what == RadioDial::Event::Picked || what == RadioDial::Event::Found) pick_station(s, own, what == RadioDial::Event::Found);
+    else if (what == RadioDial::Event::Left) {
+        const bool heard_here = s.in_vehicle || by_ear(s) || foot_pick_;
+        wheel_note(!on_here() ? "otra emisora: Vice Music no sonaba aqui" : heard_here ? "otra emisora o radio apagada: se para Vice Music" : "otra emisora a pie sin auriculares: sigue en el coche");
+        if (on_here() && heard_here) set_active(false, false);
+        foot_pick_ = false;
     }
 
-    if (s.in_vehicle && s.wheel != Wheel::Unavailable && !entered && last_wheel_ != s.wheel) {
-        if (s.wheel == Wheel::Tuned) set_active(true);
-        else if (last_wheel_ == Wheel::Tuned) set_active(false, false);
-    }
-    last_wheel_ = s.in_vehicle ? s.wheel : Wheel::Unavailable;
-
-    if (on_here() && listening && s.game_radio_on && s.wheel != Wheel::Tuned) {
+    if (on_here() && listening && s.game_radio_on && !own && !dial_.changing(dial, s.game_radio_on, carrier)) {
         const bool grace = now - entered_at_ < 4.0;
         if (grace) {
             if (now - last_off_ >= 0.4) { game_.set_game_radio(false); last_off_ = now; (s.in_vehicle ? radio_ : foot_radio_).silenced(); }
-        } else if (!was_radio_on_ && !(tuned && tuned == cfg_.wheel_carrier)) set_active(false, false); // encendida a propósito
+        } else if (!was_radio_on_ && !carrier) { wheel_note("el jugador enciende la radio original: se para Vice Music"); set_active(false, false); }
         else rearm();        // sigue encendida: se reintenta
     }
     remember(s);
@@ -839,8 +887,8 @@ void App::tick(double now, const Input& in) {
     const bool local = cfg_.source == Source::Local || (mixer_on() && level_->ready());
     need.source = cfg_.active && !was_in_vehicle_ && local && car_.valid()
         && car_ours_ && (mix_.route == Route::World || (mix_.route == Route::Silent && cfg_.exit_mode == ExitMode::World && cfg_.output != Output::Phone && !ears_.on()));
-    need.foot = cfg_.active || cfg_.wheel_carrier || cfg_.phones_radio || panel_ || foot_radio_.returning();
-    need.stations = panel_;
+    need.foot = cfg_.active || cfg_.wheel_carrier || cfg_.own_station != Config::OwnStation::Off || cfg_.phones_radio || panel_ || foot_radio_.returning();
+    need.stations = panel_ || (now < 120 && (cfg_.wheel_carrier || cfg_.own_station != Config::OwnStation::Off)); // al empezar, para el registro
     need.car = cfg_.per_car;
     need.score = cfg_.active && cfg_.missions != MissionMode::Never;
     need.ears = cfg_.output == Output::Auto && need.foot;
@@ -858,7 +906,9 @@ void App::tick(double now, const Input& in) {
     }
     if (s.ready && s.in_vehicle) s.cabin = cabin_.step(s.cabin, s.vehicle, now);
     else if (s.ready && s.source_ok) s.cabin = cabin_.step(s.cabin, car_, now);
-    s.ears = ears_.on();
+    if (s.wheel != Wheel::Unavailable) own_here_ = true;
+    if (!cfg_.active || (s.ready && s.in_vehicle)) foot_pick_ = false;
+    s.ears = ears_.on() || foot_pick_;
     const auto place = [&] {
         const Context c = ctx_.step(s, s.ears, away_, yielding_, now);
         moments_.step(s, ctx_.swimming(), now);
@@ -888,7 +938,7 @@ void App::tick(double now, const Input& in) {
     }
     choose_car(s, now);
     if (update_yield(s, now)) { // las variables de "antes" siguen al día; las decisiones esperan
-        last_wheel_ = s.in_vehicle ? s.wheel : Wheel::Unavailable;
+        dial_.reset();
         foot_ = {false, -1, -1, foot_.station};
         remember(s);
     } else { watch_headphones(s, now); arbitrate_radio(s, now); }
@@ -968,6 +1018,7 @@ void App::tick(double now, const Input& in) {
     update_links();
     update_notice(s, now);
 
+    if (now >= next_trace_) { next_trace_ = now + 0.1; trace(s); }
     if (dirty_ && now - dirty_at_ > 1.5) queue_save();
     tell_others(s);
     publish(now);

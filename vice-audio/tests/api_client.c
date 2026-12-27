@@ -11,7 +11,7 @@ int client_steps(int on) {
     s.size = sizeof s;
     if (!vice_music_connect(&c)) return 1;
     if (c.api.version != VICE_MUSIC_API_VERSION || !c.api.mod_version || !c.api.mod_version[0]) step = 2;
-    else if (c.api.get_state(&s) != VICE_MUSIC_OK || strcmp(s.station, "Vice Audio")) step = 3;
+    else if (c.api.get_state(&s) != VICE_MUSIC_OK || strcmp(s.station, "Vice Music")) step = 3;
     else if (on >= 0 && !!(s.flags & VICE_MUSIC_STATION_ON) != on) step = 4;
     else if (c.api.command("prueba", 99, 0) != VICE_MUSIC_BAD_ARGUMENT) step = 5;
     vice_music_disconnect(&c);

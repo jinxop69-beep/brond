@@ -72,7 +72,8 @@
 | Callar con la música de las misiones | Cuándo da el juego esa música por activa |
 | Radio de los auriculares | Que el juego informe de la radio a pie en cuanto se enciende |
 | Vice Music sobre el móvil | Que la posición que da VISE coincida con la pantalla que ves |
-| Emisora de la rueda como interruptor | Que el juego informe de la emisora sintonizada |
+| Emisora propia "Vice Music" en la rueda, encendida de fábrica | Que el juego la enseñe, muestre su icono, deje elegirla y se quede en ella |
+| Elegirla enciende, cambiar pausa y volver reanuda | Lo que responde el juego sobre la radio. La original como interruptor **no funcionó** en tu prueba de una versión anterior |
 | Que el juego ignore las teclas mientras escribes | Solo se frenan las acciones conocidas |
 | Mando | Un mando físico |
 | Spotify: órdenes, volumen situado | Que la aplicación real aparezca en Windows como el reproductor de prueba |
@@ -88,8 +89,6 @@
 | Reaccionar al motor apagado | Sin comprobar con motores averiados o al arrancar |
 | Atajos del mando sin abrir nada | Pueden chocar con acciones del juego |
 | `phone_native` | Reproductor de texto en la pantalla Ajustes del móvil. Falta confirmar en el juego que existen dos de los textos; si no, usa el icono normal |
-| `vicehook_station` | Emisora propia añadida por ViceHook. Sus autores no la dan por comprobada en la rueda |
-| `wheel_station` | Sustituye una emisora hasta reiniciar. No recomendada |
 
 Con ellas apagadas no se hace ninguna consulta al juego para detectarlas.
 
@@ -103,7 +102,7 @@ Con ellas apagadas no se hace ninguna consulta al juego para detectarlas.
 | Obstáculos sueltos entre el coche y tú | La nativa existe, pero no está documentado qué significan dos de sus argumentos |
 | Vice Music dibujada en el cristal del móvil | VISE no lo ofrece; su alternativa activa el overlay. ViceHook sí puede, con enganches de DirectX y sin probar con Frame Generation: ver `INFORME-0.6.4.md` |
 | Distinguir el gimnasio o una tienda | No hay identificadores verificados. La música sigue sonando en ambos |
-| Emisora propia solo con VISE | No permite añadirla, solo sustituir una original. Alternativa opcional con ViceHook, en `INFORME-0.6.3.md` |
+| Emisora propia solo con VISE | No permite añadirla, solo sustituir una original. Es la reserva de `own_station = auto` |
 | Identificar el coche personal con certeza | VISE no tiene una función comprobada; ver `INFORME-0.6.2.md` |
 | Animación de ponerse los auriculares | No hay ninguna documentada |
 | Seguir el volumen de radio del juego | Sin función documentada |

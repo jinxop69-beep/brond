@@ -297,6 +297,9 @@ function Informe-Carga {
     if ($t.Contains('[Vice Audio] Listo')) { Write-Host "[ok] vise.log ($cuando): VISE cargo Vice Audio" }
     elseif ($t.Contains('[Vice Audio]')) { Write-Host "[!]  vise.log ($cuando): Vice Audio se cargo pero no llego a activarse; busca [Vice Audio] en ese archivo" }
     else { Write-Host "[?]  vise.log ($cuando) no menciona Vice Audio: no has abierto el juego desde que la instalaste, o VISE no la cargo" }
+    if ($t -match 'Emisora propia: puesto \d+ de \d+, \d+ visibles, nombre si, orden hecho') { Write-Host '[ok] Emisora Vice Music puesta en la rueda, con todas las originales' }
+    elseif ($t.Contains('la emisora propia ocupa el sitio de una original')) { Write-Host '[!]  Emisora Vice Music puesta en el sitio de una original hasta reiniciar el juego' }
+    elseif ($t.Contains('[Vice Audio] Rueda:')) { Write-Host '[!]  La emisora Vice Music no consta en la rueda; envia ViceAudio\rueda.txt' }
     if ($t -match 'game ui phone: unavailable') { Write-Host '[!]  Esta VISE no puede usar el movil con este LMB, asi que no hay icono. Con LMB 0.9.1 actualiza a VISE 1.1.0 o posterior; mientras, Vice Music se abre con F6' }
     elseif ($t.Contains('[Vice Audio] Icono visible en el movil')) { Write-Host '[ok] Icono de Vice Music visto en el movil' }
     elseif ($t.Contains('[Vice Audio] El icono no aparece') -or $t.Contains('[Vice Audio] El movil no acepto')) { Write-Host '[!]  VISE no ha puesto el icono de Vice Music en el movil; busca "game ui phone" en vise.log' }
@@ -512,7 +515,7 @@ if (-not (Devolver-Volumen) -and -not $SinPreguntas) {
 Revertir-Vise (Leer-Registro)
 if (Test-Path -LiteralPath $asi) { Remove-Item -LiteralPath $asi -Force; Write-Host 'Borrado ViceAudio.asi' }
 if (Test-Path -LiteralPath $datos) {
-    foreach ($f in @('vice-audio.ini', 'vice-audio.ini.tmp', 'sesion.txt', 'sesion.txt.tmp', 'historial.txt', 'historial.txt.tmp', 'spotify-accesos.txt', 'spotify-accesos.txt.tmp', 'spotify-volumen.txt', 'spotify-volumen.txt.tmp', 'arranque.tmp', 'instalacion.json', 'instalacion.json.va-tmp', 'respaldo\ViceAudio.asi.anterior', 'respaldo\vice-audio.ini.anterior') + $propios) {
+    foreach ($f in @('vice-audio.ini', 'vice-audio.ini.tmp', 'sesion.txt', 'sesion.txt.tmp', 'historial.txt', 'historial.txt.tmp', 'spotify-accesos.txt', 'spotify-accesos.txt.tmp', 'spotify-volumen.txt', 'spotify-volumen.txt.tmp', 'arranque.tmp', 'rueda.txt', 'instalacion.json', 'instalacion.json.va-tmp', 'respaldo\ViceAudio.asi.anterior', 'respaldo\vice-audio.ini.anterior') + $propios) {
         $r = Join-Path $datos $f
         if (Test-Path -LiteralPath $r) { Remove-Item -LiteralPath $r -Force }
     }

@@ -9,7 +9,7 @@
 
 namespace va {
 
-// Adaptador de VISE (ABI 1.x). Solo usa la ABI pública: ni lee memoria del juego ni instala hooks.
+// Adaptador de VISE (ABI 1.x). Solo usa la ABI pública: ni lee memoria del juego ni instala hooks. La emisora propia está aparte, en own_station.
 class ViseAdapter final : public GameAdapter {
 public:
     // Devuelve false hasta que la tabla gameui esté lista.
@@ -20,7 +20,7 @@ public:
     static bool host_usable(const vise_host_api_v1* h);
     static Compat check(const vise_host_api_v1* h, std::string& build);
 
-    struct Options { bool notices = true, wheel = false; std::string station = "Vice Audio"; };
+    struct Options { bool notices = true; std::string station = "Vice Music"; };
     ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, Options o);
 
     GameState poll(double now, const Handle& source, const Demand& need) override;
@@ -34,7 +34,11 @@ public:
     void phone_words(const PhoneWords& w) override { native_.words(w); }
     void phone_claim(bool on) override;
     void phone_let_go(); // al descargar el complemento: no queda nada nuestro en Ajustes
-    void also_ours(uint32_t station) { added_ = station; } // emisora que ha añadido otra biblioteca para nosotros
+    void also_ours(uint32_t station) { added_ = station; } // la que se ha añadido a la rueda
+    // Nombre e icono de la emisora propia, ya registrados en el juego. false: VISE aún no los tiene.
+    bool wheel_face(double now, uint32_t& name, uint64_t& icon);
+    // Último recurso: VISE pone la nuestra en el sitio de una original (WKTT) hasta reiniciar. 1 puesta, 0 aún no, -1 no se puede.
+    int replace_station(double now);
 
 private:
     template <class R, class... A> R call(uint64_t hash, A... a);
@@ -46,6 +50,8 @@ private:
     bool add_native_tile(uint64_t key);
     bool read_call(double now);
     void read_stations();
+    std::vector<uint32_t> read_wheel();
+    uint64_t icon_key();
     int read_worn(vise::NativeHandle ped, uint32_t character, double now);
     template <class F> bool has(F vise_gameui_api_v1::*f) const;
     Cabin read_cabin(vise::NativeHandle v);
@@ -54,9 +60,12 @@ private:
     const vise_host_api_v1* host_;
     GameUiGetter get_ui_;
     vise_gameui_api_v1 ui_{};
-    bool ui_ready_ = false, want_notices_, want_wheel_;
+    bool ui_ready_ = false, want_notices_;
     std::string station_;
     uint32_t station_id_ = 0, station_hash_ = 0, added_ = 0;
+    uint64_t icon_ = 0;
+    int face_tries_ = 0, replace_tries_ = 0;
+    double next_face_ = 0, next_replace_ = 0;
     bool ours(uint32_t h) const { return h && h != 0x077E9145 && (h == station_hash_ || h == added_); }
     Handle model_of_;
     uint64_t model_ = 0;
@@ -68,7 +77,7 @@ private:
     int fails_ = 0;        // consultas fallidas seguidas
     double retry_at_ = 0;
     double now_ = 0;
-    Retry optional_[29], calls_, mission_, notices_;
+    Retry optional_[30], calls_, mission_, notices_;
     bool calling_ = false, connected_ = false;
     double call_seen_ = -1, ring_since_ = -1;
     Wardrobe wardrobe_;

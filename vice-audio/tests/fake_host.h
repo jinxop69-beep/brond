@@ -49,6 +49,7 @@ struct FakeWorld {
     int32_t ped_room = 0, car_room = 0;
     std::vector<uint32_t> wheel{0xA1, 0xA2, 0x8AA15692};
     int stray = 0;
+    uint64_t image = 0, image_size = 0; // el juego cargado, para quien busque en su código
     std::map<uint32_t, int> locked;
     int disabled = 0, radio_off_calls = 0, bad = 0, fail_status = 0;
     std::string build = "1.0.2.1", log;
@@ -79,6 +80,7 @@ struct FakeWorld {
         api.target_image = [](void* c, vise_target_image_info_v1* i) {
             auto& w = *static_cast<FakeWorld*>(c);
             i->build = {w.build.data(), w.build.size()};
+            i->base_address = w.image; i->image_size = w.image_size;
             return VISE_OK;
         };
         api.invoke_native = [](void* c, uint64_t h, vise_native_ctx_v1* x) { return static_cast<FakeWorld*>(c)->native(h, x); };

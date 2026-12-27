@@ -1,4 +1,5 @@
 #include "fake_host.h"
+#include "fake_radio.h"
 #include "plugin/vise_adapter.h"
 #include <functional>
 #include <chrono>
@@ -136,6 +137,88 @@ static void test_native_phone() {
         r.p.focus_stock(); r.tick(); CHECK(r.p.clean());
     }
     fp = nullptr;
+}
+
+
+static void test_own_station() {
+    using S = OwnStation::State;
+    { // se añade al final, con su nombre y su icono, y no falta ninguna de las otras
+        FakeRadio r;
+        auto o = r.station();
+        const auto old = r.names;
+        CHECK(o.poll(1, 0, 0) == S::Waiting && r.writes == 0); // sin nombre registrado, nada
+        CHECK(o.poll(2, kMine, 77) == S::Added && o.station() == kMine && r.built == 1);
+        CHECK(r.get<uint32_t>(0x840) == 142 && r.get<uint32_t>(0x964) == 22 && r.get<uint8_t>(0x978) == 1 && r.key(141) == kMine && r.order(141) == 142000);
+        for (uint32_t i = 0; i < 141; ++i) CHECK(r.key(i) == (i == 3 ? 0x52D5C2C4 : i == 20 ? 0x8AA15692 : 0xE000 + i));
+        const uint8_t* l = r.get<uint8_t*>(8);
+        CHECK(l != r.names.data() && r.names == old && !std::memcmp(l, old.data(), old.size()) && r.get<uint16_t>(0x10) == 23 && r.get<uint16_t>(0x12) >= 23); // la tabla del juego queda intacta
+        uint32_t a[2]; uint64_t icon; std::memcpy(a, l + 22 * 0x18, 8); std::memcpy(&icon, l + 22 * 0x18 + 8, 8);
+        CHECK(a[0] == kMine && a[1] == kMine && icon == 77);
+        const uint8_t* m; std::memcpy(&m, r.get<uint8_t*>(0x40 + 141 * 8) + 0x360, 8);
+        uint32_t ref; std::memcpy(&ref, m + 0x14, 4); CHECK(ref == 0xFFFFFFFF); // nada que emitir
+        std::memcpy(&ref, m + 0x34, 4); CHECK(ref == 0xFFFFFFFF);
+        r.sort(true);
+        for (double t = 3; t < 60; t += 0.1) o.poll(t, kMine, 77);
+        CHECK(o.state() == S::Added && r.said("puesto 22 de 142, 23 visibles, nombre si, orden hecho") && r.built == 1 && r.log.size() <= 3);
+        r.set(8, r.names.data()); r.set(0x10, uint16_t(22)); r.set(0x12, uint16_t(22)); // el juego vuelve a leer su tabla de nombres
+        for (double t = 60; t < 90; t += 0.1) o.poll(t, kMine, 77);
+        CHECK(r.get<uint16_t>(0x10) == 23 && r.built == 1 && o.state() == S::Added);
+        auto again = r.station(); // recarga del complemento: se reconoce, no se duplica
+        CHECK(again.poll(100, kMine, 77) == S::Added && r.built == 1 && r.get<uint32_t>(0x840) == 142 && r.said("ya estaba en la rueda"));
+    }
+    { // el juego la cuenta, pero no la enseña: se quita y se dice
+        FakeRadio r; auto o = r.station();
+        CHECK(o.poll(1, kMine, 0) == S::Added);
+        const uint8_t* l = r.get<uint8_t*>(8); uint64_t icon; std::memcpy(&icon, l + 22 * 0x18 + 8, 8); CHECK(icon == 0x1003); // sin icono propio, prestado
+        r.sort(false);
+        for (double t = 1; t < 30; t += 0.1) o.poll(t, kMine, 0);
+        CHECK(o.state() == S::Failed && o.station() == 0 && r.get<uint32_t>(0x840) == 141 && r.get<uint16_t>(0x10) == 22 && r.said("no la pone entre las visibles"));
+    }
+    { // lo que no tiene la forma esperada no se toca
+        const auto tries = [](FakeRadio& r, S want) {
+            const std::vector<uint8_t> before(r.manager, r.manager + sizeof r.manager);
+            auto o = r.station();
+            for (double t = 1; t < 10; t += 0.5) o.poll(t, kMine, 1);
+            CHECK(o.state() == want && r.built == 0 && r.writes == 0 && !std::memcmp(before.data(), r.manager, before.size()) && r.log.size() == 1);
+        };
+        { FakeRadio r; r.slot = nullptr; tries(r, S::Waiting); }
+        { FakeRadio r; r.readable = false; tries(r, S::Failed); }
+        { FakeRadio r; r.set(0x840, uint32_t(0)); tries(r, S::Waiting); }
+        { FakeRadio r; r.set(0x840, uint32_t(9999)); tries(r, S::Failed); }
+        { FakeRadio r; r.set(0x964, uint32_t(200)); tries(r, S::Failed); }
+        { FakeRadio r; r.set(0x10, uint16_t(0)); tries(r, S::Waiting); }
+        { FakeRadio r; r.set(0x40 + 5 * 8, static_cast<uint8_t*>(nullptr)); tries(r, S::Waiting); }
+        { FakeRadio r; uint8_t* m; std::memcpy(&m, r.get<uint8_t*>(0x40 + 3 * 8) + 0x360, 8); m[0] = 0x11; tries(r, S::Failed); }
+        { FakeRadio r; uint8_t* m; std::memcpy(&m, r.get<uint8_t*>(0x40 + 3 * 8) + 0x360, 8); m[8] = 1; tries(r, S::Failed); }
+        FakeRadio r; r.build_ok = false; auto o = r.station();
+        CHECK(o.poll(1, kMine, 1) == S::Failed && r.get<uint32_t>(0x840) == 141 && r.get<uint8_t*>(8) == r.names.data());
+    }
+    { // patrones
+        std::vector<uint8_t> b(5000, 0x48);
+        const uint8_t m[] = {0x48, 0x8B, 0x05, 1, 2, 3, 4, 0x8B, 0x80, 0x64, 0x09, 0, 0, 0xC3};
+        std::memcpy(&b[100], m, sizeof m); std::memcpy(&b[5000 - sizeof m], m, sizeof m);
+        std::vector<size_t> at; find_bytes(b.data(), b.size(), kManagerPattern, 1000, at);
+        CHECK((at == std::vector<size_t>{1100, 6000 - sizeof m}));
+        at.clear(); find_bytes(b.data(), 5, kBuildPattern, 0, at); find_bytes(b.data(), b.size(), kBuildPattern, 0, at); CHECK(at.empty());
+    }
+}
+
+// VISE pone la suya en el sitio de WKTT con un identificador que no dice cuál es.
+static void test_replaced_station() {
+    namespace n = vise::natives;
+    static FakeWorld* world; static bool keeps_name;
+    for (bool keep : {false, true}) {
+        FakeWorld q; world = &q; keeps_name = keep;
+        ViseAdapter o(&q.api, [](vise_gameui_api_v1& t) { gameui(t); t.radio_station_add = [](void*, const char*, uint64_t, uint32_t* id) { *id = 1; if (!keeps_name) world->wheel[2] = 0x4C415251; return VISE_OK; }; return true; }, {});
+        double u = 1; Demand d = kFoot;
+        CHECK(o.replace_station(u) == 0);
+        o.poll(u += 0.2, {}, d);
+        CHECK(o.replace_station(u) == 1 && o.replace_station(u) == 1);
+        const uint32_t mine = keep ? 0x8AA15692 : 0x4C415251;
+        q.station = 0xA1; CHECK(o.poll(u += 0.2, {}, d).wheel == Wheel::NotTuned);
+        q.station = mine; auto z = o.poll(u += 0.2, {}, d); CHECK(z.wheel == Wheel::Tuned && z.dial == mine);
+        q.in_vehicle = false; z = o.poll(u += 0.2, {}, d); CHECK(z.wheel == Wheel::Tuned); // también a pie
+    }
 }
 
 int main() {
@@ -332,10 +415,11 @@ int main() {
         double u = 1;
         Demand d = kFoot;
         ViseAdapter o(&q.api, gameui, {});
+        o.also_ours(1234); // la que añade el propio mod
         o.poll(u += 0.2, {}, d); CHECK(o.stations().empty() && !q.calls[n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS]);
         d.stations = true;
         auto z = o.poll(u += 0.2, {}, d);
-        CHECK((o.stations() == std::vector<uint32_t>{0xA1, 0xA2, 0x8AA15692}) && z.wheel == Wheel::Unavailable);
+        CHECK((o.stations() == std::vector<uint32_t>{0xA1, 0xA2, 0x8AA15692}) && z.wheel == Wheel::NotTuned);
         for (int i = 0; i < 100; ++i) o.poll(u += 0.2, {}, d);
         CHECK(q.calls[n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS] == 1);
         q.wheel = {0xA1, 0x077E9145, 0, 0xA1, 1234, 0xA3}; // apagada, vacía, repetida y la propia
@@ -445,13 +529,8 @@ int main() {
     w.fail_status = 0;
     CHECK(a.poll(t += 1, {}, kFoot).ready);
 
-    ViseAdapter r(&w.api, gameui, {false, true, "Vice Audio"});
-    w.in_vehicle = true;
-    w.api.invoke_native = [](void* c, uint64_t h, vise_native_ctx_v1* x) {
-        if (h == vise::natives::AUDIO::_GET_PLAYER_RADIO_STATION_HASH) { x->returns[0] = 1234; x->return_count = 1; return VISE_OK; }
-        return static_cast<FakeWorld*>(c)->native(h, x);
-    };
-    CHECK(r.poll(10, {}, kFoot).wheel == Wheel::Tuned);
+    test_own_station();
+    test_replaced_station();
     std::printf("%d comprobaciones, %d fallos\n", checks, failures);
     return failures ? 1 : 0;
 }

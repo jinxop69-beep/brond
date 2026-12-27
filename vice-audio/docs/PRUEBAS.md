@@ -41,6 +41,10 @@ El número de comprobaciones varía un poco: algunas se repiten según el tiempo
 | Qué hace cada fila | Con música local y Spotify; opciones que desaparecen si no se pueden usar |
 | `.asi` real | Abre la pantalla, pausa, cambia de opción sin que aparezca ninguna ventana, y se descarga con ella abierta |
 
+| Emisora propia | Memoria de radio simulada: se añade al final sin mover ni quitar ninguna, no se duplica al recargar, se repone si el juego rehace la lista, y se quita si no la enseña. Con nueve formas inesperadas no se escribe nada |
+| Elegirla en la rueda | 16 combinaciones: propia u original, en coche o a pie, con el juego conservando o callando la emisora, y diciendo o no que la radio está encendida |
+| `.asi` real | Busca los patrones en un juego de mentira, llama a sus funciones, añade la emisora, la enciende y la apaga, y se recarga |
+
 ### Pruebas nuevas de 0.6.3
 
 | Función | Cómo se prueba |
@@ -50,7 +54,7 @@ El número de comprobaciones varía un poco: algunas se repiten según el tiempo
 | Bajar y volver | Llamada, conversación y las dos a la vez, con música local y Spotify; pausa a mitad; ajustes antiguos |
 | Disparos | Cada acción de disparo y golpe, con mando, teclado y escribiendo; moverse y conducir, libres. En el `.asi`, mantener pulsada la tecla que cierra |
 | Acústica | Delante frente a detrás, y Spotify frente a la señal local filtrada |
-| Emisora propia | Un ViceHook simulado: la añade una vez, al sintonizarla enciende, al cambiar apaga y al descargar no queda nada |
+| Emisora propia | Un ViceHook simulado. Retirado en 0.6.4: ahora la añade Vice Audio |
 
 ### Pruebas nuevas de 0.6.2
 
@@ -173,9 +177,43 @@ El coste está en `RENDIMIENTO.md`.
 
 ## Guía para probarlo en tu equipo
 
-Los pasos nuevos de la 0.6.4 son del 32d al 32h y la sección "ViceHook con XeSS FG". Los de la 0.6.3, el 3b, 3c, 33b y la sección "G-SYNC y ventana".
+**Empieza por "La rueda de emisoras".** Los demás pasos nuevos de la 0.6.4 son del 32d al 32h y la sección "ViceHook con XeSS FG". Los de la 0.6.3, el 3b, 3c, 33b y la sección "G-SYNC y ventana".
 
 Hazlo en orden y para en el primer fallo. Usa una partida de prueba.
+
+### La rueda de emisoras (lo primero)
+
+Usa una partida de prueba. Abre Spotify antes y dale a reproducir una vez. No abras Vice Music en toda la prueba.
+
+| Nº | Paso | Resultado esperado |
+|---|---|---|
+| R1 | Entra en la partida, espera 15 segundos y sube a un coche | El juego sigue normal |
+| R2 | Abre la rueda | "Vice Music" al final, con su icono. Cuenta las originales: tienen que estar todas, también WKTT |
+| R3 | Elige Vice Music | En un segundo, suena Spotify |
+| R4 | Elige otra emisora | Spotify se pausa y suena la otra |
+| R5 | Vuelve a Vice Music | Sigue la misma canción donde estaba |
+| R6 | Apaga la radio desde la rueda y vuelve a elegir Vice Music | Se pausa; se reanuda |
+| R7 | Deja Vice Music sonando 3 minutos | El juego no salta a otra emisora por su cuenta |
+| R8 | Baja del coche, aléjate, vuelve y sube | Baja con la distancia; al subir, sigue |
+| R9 | A pie y con auriculares, repite R2 a R6 | Igual que en el coche |
+| R10 | Mide FPS y mueve la cámara con y sin Vice Music sonando | Sin diferencia |
+| R11 | Cierra el juego, ábrelo, carga la partida y guarda | Todo normal; las originales siguen |
+
+**Falle o no, envía `ViceAudio\rueda.txt`**, que está junto a `vice-audio.ini`. Apunta la hora de cada paso. Se borra al volver a abrir el juego: cópialo antes.
+
+Cómo leerlo:
+
+| Línea | Qué significa |
+|---|---|
+| `Emisora propia: anadida como ...` | Se ha puesto en la lista del juego |
+| `puesto 22 de 142, 23 visibles, nombre si, orden hecho` | El juego la ha aceptado entre las visibles |
+| `no se anade, ...` | El motivo exacto por el que no se puso |
+| `emisora=... radio=si/no` | Lo que responde el juego. Cambia cada vez que eliges otra |
+| `elegida en la rueda` | Vice Music se ha dado cuenta |
+| `no se enciende: ...` | Se ha dado cuenta, y el motivo por el que no arranca |
+| `objetivo=sonar` con `suena=no` | La rueda funciona; el problema está en Spotify |
+
+Si eliges Vice Music y no aparece ninguna línea nueva, el juego no informa del cambio.
 
 ### Preparación
 
@@ -243,7 +281,7 @@ Sirve para saber si dibujar en el cristal del móvil es compatible con tu config
 | 4 | Déjala abierta sin tocarla | Se oculta a los 12 segundos |
 | 5 | En Buscar, pulsa Intro y escribe con el teclado; crea una playlist, añade y quita una canción | El personaje no se mueve al escribir; aparece el `.m3u8` en `music` |
 | 6 | Sintoniza una emisora original | Vice Audio se apaga |
-| 7 | En Ajustes, elige una emisora de la rueda; sintonízala, cambia a otra y vuelve | Se enciende sola; las demás suenan normales |
+| 7 | Solo si no tienes la emisora propia: en Ajustes, elige una original; sintonízala, cambia a otra y vuelve | Se enciende sola; las demás suenan normales |
 | 8 | Quita la asignación y sintonízala | Suena la emisora original |
 | 9 | Baja del coche, rodéalo y aléjate | Dirección correcta; se apaga hacia los 45 m |
 | 10 | Abre solo la puerta del conductor y rodea el coche | Más clara desde ese lado |
@@ -271,12 +309,12 @@ Sirve para saber si dibujar en el cristal del móvil es compatible con tu config
 | 25 | Camina, corre, haz ejercicio y ve en bicicleta | No se corta |
 | 26 | Nada unos segundos y sal | Calla y vuelve |
 | 27 | Cambia entre Jason y Lucía, con y sin auriculares | Suena solo con quien los lleve |
-| 28 | A pie, elige en la rueda la emisora asignada y después otra | Se enciende Vice Audio; con la otra, se apaga |
+| 28 | A pie, elige en la rueda Vice Music y después otra | Se enciende; con la otra, se apaga |
 | 29 | Salida: Auriculares, sin llevarlos; guarda el móvil y camina. Después, Vehículo y Altavoz del teléfono | Te acompaña; se queda en el coche; suena floja |
 | 30 | Con el móvil en la mano, F6 o LB + cruceta abajo | Vice Music cubre la pantalla del móvil y el juego no reacciona a la cruceta |
 | 31 | Prueba cada sección, la carátula y B | Todo responde; B vuelve atrás y, al final, al móvil |
 | 32 | Con VISE 1.1.0, saca el móvil | Aparece el icono de Vice Music y la abre |
-| 32b | A pie y con auriculares, enciende la radio del juego; hazlo otra vez | Suena Vice Music; después, la original |
+| 32b | Con `own_station = off`, a pie y con auriculares, enciende la radio del juego; hazlo otra vez | Suena Vice Music; después, la original |
 | 32c | Mantén LB + cruceta abajo medio segundo | Enciende o apaga, sin abrir el menú ni la rueda de personajes |
 | 32d | Con una partida de prueba: Ajustes → "Móvil nativo (prueba)" en Sí. Guarda y saca el móvil, y pulsa el icono | Pantalla del propio móvil con "Siguiente canción" y "Cambiar opción", o con "Reproducir o pausar" y "Siguiente canción". Apunta cuál, si hay tercera fila y qué pone |
 | 32e | Pulsa cada fila, y cada opción de la tercera, con música local y con Spotify | Hace lo que dice, y no cambian ni tu fondo ni tu tono |

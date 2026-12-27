@@ -3,6 +3,7 @@
 #include "core/car_memory.h"
 #include "core/context.h"
 #include "core/interop.h"
+#include "core/radio_dial.h"
 #include "core/radio_guard.h"
 #include "core/links.h"
 #include "core/music_app.h"
@@ -23,6 +24,7 @@ public:
         std::function<std::string()> clipboard{};          // texto del portapapeles; hilo de guardado
         std::function<bool(const std::string&)> open_uri{}; // abrir en Spotify; hilo de guardado
         Interop* interop = nullptr; // otros mods; debe durar más que App
+        std::function<void(const std::string&)> log{}; // registro de VISE; hilo de script
     };
     App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<MediaControl> media, Options o, std::unique_ptr<LevelControl> level = nullptr);
     // Conflicto confirmado con otro mod de radio; vacío cuando desaparece. Mientras dure no se puede encender.
@@ -35,6 +37,8 @@ public:
     void stand_down(bool for_good = false) noexcept;
     // Mientras el mod está apartado: solo termina de devolver la radio original.
     void idle_tick(double now) noexcept;
+    // Diagnóstico de la rueda: al registro de VISE y a rueda.txt. Hilo de script.
+    void wheel_note(const std::string& line);
     // Trabajo de disco en el hilo de guardado.
     void background(std::function<void()> f);
     ~App() override;
@@ -130,12 +134,19 @@ private:
     uint32_t who_ = 0;
     int owed_told_ = 0;
     std::function<void(int)> on_radio_owed_;
-    Wheel last_wheel_ = Wheel::Unavailable;
+    // Rueda de emisoras
+    RadioDial dial_;
+    bool own_here_ = false;   // la emisora propia está en la rueda
+    bool foot_pick_ = false;  // la eligió a pie: si la oye, es que lleva auriculares
+    int notes_ = 0;
+    double next_trace_ = 0;
+    std::string traced_, note_why_;
+    void pick_station(const GameState& s, bool own, bool found);
+    void trace(const GameState& s);
     double entered_at_ = -100, last_off_ = -100, silent_since_ = -1;
     // Emisora de la rueda
-    uint32_t station_ = 0, last_station_ = 0;
-    double station_since_ = 0, restored_at_ = -100;
-    bool carrier_armed_ = false;
+    uint32_t last_station_ = 0;
+    double restored_at_ = -100;
     // Misiones
     double yield_until_ = -1, moved_at_ = -100;
     // Carga, cinemática o juego sin responder
@@ -198,6 +209,7 @@ private:
     std::function<std::string()> clipboard_;
     std::function<bool(const std::string&)> open_uri_;
     Interop* interop_ = nullptr;
+    std::function<void(const std::string&)> log_;
     uint32_t noticed_serial_ = 0;
     std::string noticed_title_;
     double toast_until_ = -1, hint_until_ = -1;

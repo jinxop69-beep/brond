@@ -46,6 +46,7 @@ struct GameState {
     bool game_radio_on = false;  // la del coche o, a pie, la que se oye por los auriculares
     Wheel wheel = Wheel::Unavailable;
     uint32_t station = 0;        // emisora original sintonizada; 0 si está apagada o no se sabe
+    uint32_t dial = 0;           // la elegida en la rueda, aunque el juego diga que la radio está apagada; 0 desconocida
     bool scripted_radio = false; // el guion controla la radio del coche
     int mission = -1;            // 1 en misión, 0 fuera, -1 desconocido
     int worn = -1;               // auriculares puestos según el vestuario; -1 desconocido

@@ -8,7 +8,7 @@
 #include "plugin/modules_win.h"
 #include "plugin/shell_win.h"
 #include "plugin/vise_adapter.h"
-#include "plugin/wheel_win.h"
+#include "plugin/own_station_win.h"
 #include "ui/overlay_win.h"
 #include <cstring>
 #include <windows.h>
@@ -26,7 +26,11 @@ struct Scan {
 struct Mod {
     const vise_host_api_v1* host;
     std::unique_ptr<ViseAdapter> game;
-    std::unique_ptr<WheelStation> wheel;
+    std::shared_ptr<RadioScan> radio; // nullptr: no se añade emisora
+    std::unique_ptr<OwnStation> own;
+    Config::OwnStation own_mode = Config::OwnStation::Off;
+    bool replace = false, scanning = false;
+    double wheel_until = 0;           // hasta entonces el arranque aún no es "estable"
     std::unique_ptr<App> app;
     std::unique_ptr<InputReader> input;
     std::unique_ptr<Overlay> overlay; // se destruye antes que app
@@ -134,6 +138,49 @@ void on_error(Mod& m, const char* what) noexcept {
     }
 }
 
+// Emisora propia: se busca dónde está la radio del juego, se añade y, si no se puede, la pone VISE.
+void step_wheel(Mod& m) {
+    using Mode = Config::OwnStation;
+    if (m.own_mode == Mode::Off) return;
+    const auto say = [&m](const std::string& l) { m.app->wheel_note(l); };
+    if (m.replace) {
+        const int r = m.game->replace_station(m.now);
+        if (r) { say(r > 0 ? "la emisora propia ocupa el sitio de una original hasta reiniciar" : "VISE no puede ponerla; queda la original elegida en Ajustes"); m.own_mode = Mode::Off; m.wheel_until = m.now + 30; }
+        return;
+    }
+    const auto give_up = [&](const std::string& why) {
+        say(why);
+        const bool crashed = m.own && m.own->crashed();
+        m.own.reset();
+        if (m.own_mode == Mode::Auto && !crashed) m.replace = true;
+        else m.own_mode = Mode::Off;
+    };
+    uint32_t name = 0;
+    uint64_t icon = 0;
+    if (!m.own) {
+        if (!m.scanning) {
+            vise_target_image_info_v1 i{};
+            i.size = sizeof i;
+            if (m.host->target_image(m.host->ctx, &i) != VISE_OK || !i.base_address || !i.image_size) return give_up("VISE no dice donde esta el juego");
+            m.scanning = true;
+            m.app->background([r = m.radio, b = i.base_address, n = i.image_size] { scan_radio(*r, b, n); });
+        }
+        if (!m.radio->done) return;
+        if (!m.radio->trouble.empty()) return give_up("no se puede anadir: " + m.radio->trouble);
+        auto env = own_station_env(say);
+        env.before = [&m] { // si el juego cayera ahora, el arranque siguiente debe saberlo aunque ya se diera por estable
+            m.wheel_until = m.now + 30;
+            if (m.stable) { m.stable = false; std::ofstream(m.guard, std::ios::trunc) << 1; }
+        };
+        m.own = std::make_unique<OwnStation>(std::move(env), m.radio->code);
+        say("codigo de radio del juego encontrado");
+    }
+    if (!m.game->wheel_face(m.now, name, icon)) return;
+    const auto st = m.own->poll(m.now, name, icon);
+    m.game->also_ours(m.own->station());
+    if (st == OwnStation::State::Failed) give_up("no se pudo anadir");
+}
+
 void VISE_CALL on_tick(void* user, double dt) {
     auto& m = *static_cast<Mod*>(user);
     m.now += dt > 0 && dt < 1 ? dt : 0.016;
@@ -142,15 +189,12 @@ void VISE_CALL on_tick(void* user, double dt) {
         return;
     }
     try {
-        if (!m.stable && m.now > 60) {
+        if (!m.stable && m.now > 60 && m.now > m.wheel_until) {
             m.stable = true;
             m.app->background([g = m.guard] { std::error_code ec; std::filesystem::remove(g, ec); });
         }
         check_conflicts(m);
-        if (m.wheel) {
-            if (const char* line = m.wheel->poll(m.now)) log(m.host, VISE_LOG_INFO, line);
-            m.game->also_ours(m.wheel->station());
-        }
+        step_wheel(m);
         m.app->set_window(m.overlay && !m.overlay->failed());
         m.app->tick(m.now, m.input->poll(m.now, m.app->menu_open(), m.app->typing()));
         if (m.overlay && m.app->wants_overlay()) m.overlay->wake();
@@ -193,15 +237,19 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
         if (safe) log(host, VISE_LOG_WARN, "Los dos ultimos arranques acabaron mal: modo seguro, sin ventana, Spotify ni rueda, y con la emisora apagada. El siguiente sera normal");
         Config cfg;
         Config::load(data / "vice-audio.ini", cfg);
-        m->game = std::make_unique<ViseAdapter>(host, get_game_ui, ViseAdapter::Options{cfg.native_notices, cfg.wheel_station && !safe, cfg.station_name});
+        m->game = std::make_unique<ViseAdapter>(host, get_game_ui, ViseAdapter::Options{cfg.native_notices, cfg.station_name});
         const bool spotify = cfg.spotify_enabled && !safe;
         m->app = std::make_unique<App>(data, *m->game, spotify ? make_system_media_control() : nullptr,
             App::Options{true, safe, owed_before(),
                          [](int owed) { const wchar_t v[] = {wchar_t(L'0' + owed), 0}; SetEnvironmentVariableW(kOwed, owed ? v : nullptr); },
-                         clipboard_text, open_in_spotify, safe ? nullptr : &g_interop},
+                         clipboard_text, open_in_spotify, safe ? nullptr : &g_interop, [host](const std::string& l) { log(host, VISE_LOG_INFO, l); }},
             // Aunque Spotify esté desactivado, si quedó un volumen apuntado hay que devolverlo.
             spotify || (!safe && std::filesystem::exists(data / "spotify-volumen.txt", ec)) ? make_system_level_control(data / "spotify-volumen.txt") : nullptr);
-        if (cfg.vicehook_station && !safe) m->wheel = std::make_unique<WheelStation>(cfg.station_name);
+        if (!safe && cfg.own_station != Config::OwnStation::Off) {
+            m->own_mode = cfg.own_station;
+            m->replace = cfg.own_station == Config::OwnStation::Replace;
+            m->radio = std::make_shared<RadioScan>();
+        }
         m->input = std::make_unique<InputReader>(cfg);
         if (cfg.ui_window && !safe) m->overlay = std::make_unique<Overlay>([a = m->app.get()] { return a->view(); });
         std::string other;
@@ -229,7 +277,6 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     const std::filesystem::path guard = g_mod->guard;
     g_mod->game->phone_let_go();
     g_mod->input.reset();
-    g_mod->wheel.reset();
     std::shared_ptr<Mod> dying(std::move(g_mod));
     // Un controlador de audio o el servicio multimedia colgados no pueden congelar el juego.
     bool closed = false;

@@ -8,6 +8,7 @@
 | miniaudio | 0.11.26 | Idéntico al original |
 | stb_vorbis | 1.22 | **Modificado** |
 | C++/WinRT | Cabeceras del SDK de Windows o de MinGW | No se incluye, solo su licencia |
+| ViceHook | 0.35.0 (`296720a`) | No se incluye. `src/plugin/own_station.cpp` está escrito a partir de su `radio.cpp` y dos de sus patrones; aquí va su licencia MIT |
 
 ## Cambios en stb_vorbis
 

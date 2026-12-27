@@ -1,5 +1,6 @@
 // Carga el .asi real y lo recorre de principio a fin con el mundo simulado.
 #include "fake_host.h"
+#include "fake_radio.h"
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -13,6 +14,22 @@ static int failures = 0;
 static FakeWorld w;
 static double worst = 0, total = 0;
 static int ticks = 0;
+static FakeRadio radio;
+// Un "juego" con lo justo para que la búsqueda por patrones funcione de verdad: cabecera, código y a dónde salta.
+static uint64_t fake_image(size_t size) {
+    auto* b = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    IMAGE_DOS_HEADER d{}; d.e_magic = IMAGE_DOS_SIGNATURE; d.e_lfanew = 0x80; std::memcpy(b, &d, sizeof d);
+    IMAGE_NT_HEADERS64 h{}; h.Signature = IMAGE_NT_SIGNATURE; h.FileHeader.NumberOfSections = 1; h.FileHeader.SizeOfOptionalHeader = sizeof h.OptionalHeader; std::memcpy(b + 0x80, &h, sizeof h);
+    IMAGE_SECTION_HEADER s{}; s.VirtualAddress = 0x1000; s.Misc.VirtualSize = DWORD(size - 0x2000); s.Characteristics = IMAGE_SCN_MEM_EXECUTE; std::memcpy(b + 0x80 + sizeof h, &s, sizeof s);
+    const auto rel = [&](size_t next, size_t to) { const int32_t r = int32_t(int64_t(to) - int64_t(next)); std::memcpy(b + next - 4, &r, 4); };
+    const auto write = [&](size_t at, const char* p) { for (; *p; ) { if (*p == ' ' || *p == '?') { at += *p++ == '?'; continue; } char* e; b[at++] = uint8_t(std::strtoul(p, &e, 16)); p = e; } };
+    const size_t slot = size - 0x800, code = 0x1000 + (size_t(1) << 20) - 20; // a caballo entre dos trozos de la búsqueda
+    write(0x1100, kManagerPattern); rel(0x1107, slot);
+    write(code, kBuildPattern); rel(code + 10, 0x1300); rel(code + 29, 0x1320);
+    for (auto [at, f] : {std::pair{size_t(0x1300), uint64_t(uintptr_t(&FakeRadio::alloc))}, {size_t(0x1320), uint64_t(uintptr_t(&FakeRadio::build))}}) { b[at] = 0xFF; b[at + 1] = 0x25; std::memcpy(b + at + 6, &f, 8); }
+    std::memcpy(b + slot, &radio.slot, 8);
+    return uint64_t(uintptr_t(b));
+}
 static void (*pump)() = nullptr;
 static std::vector<double> times;
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM a, LPARAM b) { return DefWindowProcW(h, m, a, b); }
@@ -72,16 +89,11 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(LoadLibraryW((dir + L"\\spotify_radio.asi").c_str()) != nullptr);
         }
         const std::wstring ini = guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"vice-audio.ini";
-        uint32_t (*vh_station)() = nullptr;
-        int (*vh_state)() = nullptr;
-        if (round) { // con ViceHook al lado, la emisora propia
-            CHECK(WritePrivateProfileStringW(L"radio", L"vicehook_station", L"true", ini.c_str()));
-            const HMODULE vh = LoadLibraryW(L"ViceHook.dll");
-            CHECK(vh != nullptr);
-            if (!vh) return 1;
-            pump = reinterpret_cast<void (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_pump")));
-            vh_station = reinterpret_cast<uint32_t (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_station")));
-            vh_state = reinterpret_cast<int (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_state")));
+        CHECK(WritePrivateProfileStringW(L"radio", L"wheel_plays", L"last", ini.c_str())); // aquí no hay Spotify
+        if (round == 1) { // ahora sí hay dónde añadir la emisora propia
+            w.image_size = 3 << 20;
+            w.image = fake_image(size_t(w.image_size));
+            pump = [] { if (radio.get<uint8_t>(0x978)) radio.sort(true); };
         }
         CHECK(WritePrivateProfileStringW(L"ui", L"phone_native", round == 1 ? L"true" : L"false", ini.c_str()));
         HMODULE m = LoadLibraryW(argv[1]);
@@ -171,15 +183,15 @@ int wmain(int argc, wchar_t** argv) {
         }
         if (round == 1) { // sintonizarla en la rueda la enciende; sintonizar otra la apaga
             w.in_vehicle = true; run(1500);
-            CHECK(vh_station() != 0);
+            CHECK(radio.built == 1 && radio.get<uint32_t>(0x840) == 142 && radio.get<uint32_t>(0x964) == 23 && radio.key(22) == kMine);
             tap(VK_F3); run(3000); // apagada
             w.radio_on = true; w.station = 0xA1; run(5000);
             const int offs = w.radio_off_calls;
-            w.station = vh_station(); run(600);
+            w.station = kMine; run(1000);
             CHECK(client_steps(1) == 0 && w.radio_on && w.radio_off_calls == offs); // la radio del juego sigue encendida, en una emisora que no emite nada
-            CHECK(w.log.find("Emisora propia anadida") != std::string::npos);
-            w.station = 0xA1; run(600); CHECK(client_steps(0) == 0 && w.radio_on && w.radio_off_calls == offs);
-            w.station = 0x8AA15692; tap(VK_F3); run(400);
+            CHECK(w.log.find("Emisora propia: anadida como") != std::string::npos);
+            w.station = 0xA1; run(1000); CHECK(client_steps(0) == 0 && w.radio_on && w.radio_off_calls == offs);
+            w.station = 0x8AA15692; run(1000); tap(VK_F3); run(400);
         }
         if (round == 1) { // la emisora sigue encendida de la vuelta anterior; al apagarla vuelve la original
             w.in_vehicle = true;
@@ -238,14 +250,13 @@ int wmain(int argc, wchar_t** argv) {
             run(1500);
             CHECK(w.radio_on && w.radio_off_calls == offs);
         }
-        if (vh_station) CHECK(vh_station() != 0 && vh_state() == 11); // añadida una vez, con su nombre y sin llamadas indebidas
+        if (round) CHECK(radio.built == 1 && radio.get<uint32_t>(0x840) == 142 && radio.get<uint16_t>(0x10) == 23); // una sola vez, aunque el complemento se recargue
         const int stray = w.stray;
         const auto a = std::chrono::steady_clock::now();
         CHECK(client_hold() == 1);
         stop(&w.api);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
         std::printf("cierre: %.0f ms\n", ms);
-        if (vh_state) CHECK(vh_state() == 1); // el guion ya no existe al descargar
         CHECK(round != 1 || clean() == 1); // Ajustes, como estaba
         phone(0);
         CHECK(!exists(guard));

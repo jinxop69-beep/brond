@@ -92,7 +92,7 @@ void Config::clamp() {
     const Config d;
     auto fix = [](float& v, float lo, float hi, float def) { v = std::isfinite(v) ? std::clamp(v, lo, hi) : def; };
     station_name = sanitize_utf8(station_name, 48);
-    if (station_name.empty()) station_name = d.station_name;
+    if (station_name.empty() || station_name == "Vice Audio") station_name = d.station_name;
     fix(volume, 0, 1, d.volume);
     fix(spotify_volume, 0.05f, 1, d.spotify_volume);
     crossfade_ms = std::clamp(crossfade_ms, 0, 8000);
@@ -180,8 +180,8 @@ Config Config::parse(std::string_view ini) {
             c.wheel_carrier = v;
         }
         else if (key == "radio.headphones_radio") b(c.phones_radio);
-        else if (key == "radio.wheel_station") b(c.wheel_station);
-        else if (key == "radio.vicehook_station") b(c.vicehook_station);
+        else if (key == "radio.own_station") c.own_station = lv == "add" ? OwnStation::Add : lv == "replace" ? OwnStation::Replace : lv == "off" ? OwnStation::Off : OwnStation::Auto;
+        else if (key == "radio.wheel_plays") c.wheel_spotify = lv != "last";
         else if (key == "spatial.enabled") b(c.spatial);
         else if (key == "spatial.doors_windows") b(c.use_doors_windows);
         else if (key == "spatial.min_distance") f(c.min_distance);
@@ -251,10 +251,11 @@ std::string Config::serialize() const {
       << "\n; por donde suena. auto: el coche, o a pie los auriculares del personaje | headphones | vehicle | phone: su altavoz\noutput = "
       << (output == Output::Ears ? "headphones" : output == Output::Car ? "vehicle" : output == Output::Phone ? "phone" : "auto")
       << "\n; remember: cada vehiculo recuerda lo ultimo que oiste y los demas conservan su radio | always: Vice Audio en todos\nvehicles = " << (per_car ? "remember" : "always")
-      << "\n; emisora original que enciende Vice Audio al sintonizarla (se elige en el menu). No la modifica\nwheel_carrier = " << carrier
+      << "\n; emisora original que enciende Vice Audio al sintonizarla, si no esta la propia (se elige en el menu). No la modifica\nwheel_carrier = " << carrier
       << "\n; al encender la radio del juego a pie, con auriculares, suena Vice Audio\nheadphones_radio = " << b(phones_radio)
-      << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
-      << "\n; EXPERIMENTAL: emisora propia en la rueda sin quitar ninguna. Necesita ViceHook 0.32.0 o posterior junto a VISE\nvicehook_station = " << b(vicehook_station)
+      << "\n; emisora propia en la rueda. auto: la anade sin quitar ninguna y, si no puede, ocupa WKTT hasta reiniciar | add: solo anadir | replace: ocupa WKTT | off\nown_station = "
+      << (own_station == OwnStation::Add ? "add" : own_station == OwnStation::Replace ? "replace" : own_station == OwnStation::Off ? "off" : "auto")
+      << "\n; que suena al elegirla en la rueda: spotify | last: lo ultimo que sonaba\nwheel_plays = " << (wheel_spotify ? "spotify" : "last")
       << "\n\n[situations]\n; keep: sigue | duck: la baja | mute: calla\n";
     for (int i = 0; i < kMoments; ++i) o << kMomentKeys[i] << " = " << kRuleNames[int(rules[size_t(i)])] << "\n";
     o << "; los valores de fabrica de 0.6.3 ya estan puestos: no la quites\ndefaults = 2\n; volumen mientras la baja, de 0.05 a 0.9\nduck_level = " << duck_level

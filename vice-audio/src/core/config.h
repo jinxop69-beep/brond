@@ -13,7 +13,7 @@ struct Pad {
 
 struct Config {
     // [radio]
-    std::string station_name = "Vice Audio";
+    std::string station_name = "Vice Music";
     bool active = false; // la emisora estaba encendida al salir
     Source source = Source::Local;
     float volume = 0.8f;
@@ -31,13 +31,13 @@ struct Config {
     Output output = Output::Auto;
     bool per_car = true;        // cada vehículo recuerda lo suyo y los demás conservan su radio; false: Vice Audio en todos
     std::vector<CarNote> cars;  // [vehicles], por personaje y modelo
-    // Emisora original que enciende Vice Audio al sintonizarla en la rueda. 0 = ninguna. No la modifica.
+    // Emisora original que enciende Vice Audio al sintonizarla en la rueda, solo si no está la propia. 0 = ninguna. No la modifica.
     uint32_t wheel_carrier = 0;
     bool phones_radio = true; // encender a pie la radio del juego, la de los auriculares, pone Vice Audio
-    // Experimental: VISE sustituye un hueco de la rueda hasta reiniciar el juego.
-    bool wheel_station = false;
-    // Experimental: emisora propia añadida por ViceHook, si el jugador lo tiene junto a VISE. No sustituye ninguna.
-    bool vicehook_station = false;
+    // Emisora propia en la rueda. Auto: al final, sin quitar ninguna, y si no se puede, VISE la pone en el sitio de WKTT hasta reiniciar.
+    enum class OwnStation { Auto, Add, Replace, Off };
+    OwnStation own_station = OwnStation::Auto;
+    bool wheel_spotify = true; // elegirla en la rueda pone Spotify; false: lo último que sonaba
 
     // [situations], en el orden de Moment
     std::array<Rule, kMoments> rules{Rule::Mute, Rule::Duck, Rule::Duck, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute, Rule::Keep};

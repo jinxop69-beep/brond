@@ -148,16 +148,25 @@ En Ajustes → Según la situación eliges qué hace la música en cada caso: **
 
 "Baja" también vale para Spotify, si "Spotify en el mundo" está en "Sí".
 
-## Emisora en la rueda
+## Vice Music en la rueda
 
-Vice Audio usa una emisora original como interruptor, sin modificarla:
+Elige **Vice Music** en la rueda del juego, en el coche o a pie con auriculares. No hace falta abrir el menú.
 
-1. En Ajustes, fila "Emisora en la rueda", pulsa derecha o izquierda hasta la que quieras.
-2. Desde entonces, al sintonizarla suena Vice Audio. Las demás emisoras funcionan como siempre.
+| Haces | Ocurre |
+|---|---|
+| Elegir Vice Music | Suena Spotify, aunque lo hubieras pausado |
+| Elegir otra emisora o apagar la radio | Spotify se pausa |
+| Volver a Vice Music | Sigue la canción |
 
-Solo se ve su número, por ejemplo "3 de 20", porque VISE no permite leer el nombre. La forma fácil: sintonízala en la rueda y pulsa derecha en esa fila.
+Spotify tiene que estar abierto. Si lo acabas de abrir, dale a reproducir una vez.
 
-En la rueda se siguen viendo el nombre y el icono originales. Mientras esté elegida no oirás esa emisora; para recuperarla, vuelve a "Ninguna". VISE no permite añadir una emisora propia. Si tienes también ViceHook, hay una opción experimental: `vicehook_station = true`. Lee antes `INFORME-0.6.3.md`.
+Se añade al final, y las originales no cambian. Sin probar aún en el juego: ver `INFORME-0.6.4.md`.
+
+**Si no se puede añadir**, VISE la pone en el sitio de WKTT hasta que reinicies el juego. **Si tampoco se puede**, elige una original en Ajustes → "Emisora en la rueda": al sintonizarla sonará Vice Music.
+
+**Si algo falla**, envía `ViceAudio\rueda.txt`. No contiene títulos de canciones ni datos de tu cuenta.
+
+Para quitarla: `own_station = off` en `vice-audio.ini`, y reinicia.
 
 ## Ray Reconstruction y XeSS Frame Generation 2x
 
@@ -211,17 +220,18 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 | `spotify` en `[spatial]` | `false`: no tocar el volumen de Spotify en Windows |
 | `room_echo` | Eco en garajes |
 | `popups` en `[ui]` | `false`: sin avisos flotantes; la ventana solo existe con Vice Music abierta |
-| `vicehook_station` en `[radio]` | Experimental: emisora propia mediante ViceHook |
+| `own_station` en `[radio]` | Emisora propia. `auto`: la añade y, si no puede, ocupa WKTT. `add`: solo añadir. `replace`: ocupa WKTT. `off`: ninguna |
+| `wheel_plays` | Qué suena al elegirla: `spotify`, o `last` para lo último que sonaba |
 | `gamepad_shortcuts` | Activa las combinaciones `pad_next`, `pad_prev`, `pad_toggle`, `pad_play`, `pad_volume_up`, `pad_volume_down` y `pad_headphones` |
 | `pad_menu` | Combinación que abre Vice Music; funciona siempre |
 | `gamepad_quick` | Mantener esa combinación enciende, apaga o reanuda |
-| `wheel_carrier` | Emisora que enciende Vice Audio; `none` para ninguna |
+| `wheel_carrier` | Original que enciende Vice Music si no está la propia; `none` para ninguna |
 | `auto_hide` | Segundos hasta ocultar Vice Music fuera del móvil; 0 para no ocultarla |
 | `on_exit` | Sin auriculares. `world`: sigue sonando en el coche. `pause`: se detiene. `follow`: te acompaña |
 | `output` | Salida: `auto`, `headphones`, `vehicle` o `phone` |
 | `vehicles` | `remember`: cada vehículo recuerda lo suyo. `always`: Vice Music en todos |
 | Sección `[vehicles]` | Lo recordado, por personaje y modelo. Bórrala para olvidarlo |
-| `headphones_radio` | Encender la radio a pie pone Vice Music |
+| `headphones_radio` | Encender la radio a pie pone Vice Music, si no está la emisora propia |
 | `headphones` en `[input]` | Tecla para cambiar entre auriculares y vehículo |
 | `phone_icon` | Icono en el móvil |
 | `phone_native` en `[ui]` | Experimental: el icono abre un reproductor de texto en la pantalla del propio móvil |
@@ -232,12 +242,11 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 | `window`, `native_notices` | Ventana propia y avisos del juego |
 | `menu`, `toggle`, `next`, `prev`, `play`, `volume_up`, `volume_down`, `search`, `library` | Teclas: una letra, un número, `F1` a `F24`, `Num0` a `Num9`, `Num+`, `Num-`, `MediaPlay`, `none`... |
 | `share`, `control` en `[interop]` | Dejar que otros mods vean qué suena y que lo controlen |
-| `wheel_station` | **No recomendado.** VISE sustituye una emisora original hasta reiniciar el juego |
 
 ## Límites conocidos
 
 - **El volumen de radio del juego no se sigue.** No he encontrado una función documentada para leerlo; Vice Audio tiene su propio volumen.
-- No se puede añadir una emisora con nombre e icono propios sin sustituir una original o escribir en la memoria del juego.
+- La emisora propia necesita escribir en la lista de emisoras que el juego tiene en memoria. Es lo único que Vice Audio escribe en el juego; no toca archivos.
 - **El gimnasio no se distingue de otras actividades.** El juego dice que el personaje está en una, no en cuál. La música sigue en todas.
 - **No sabe cuál es tu coche personal.** Tras reiniciar, un coche legal del mismo modelo se confunde con él.
 - Los auriculares añadidos por otros mods no se reconocen; elige la salida "Auriculares".
@@ -250,7 +259,7 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 
 - **F6 y F3 no hacen nada:** ejecuta `Comprobar.cmd`. Con LMB 0.9.1, lo más probable es que VISE esté en `bin`.
 - **Errores repetidos:** el mod se aparta, devuelve la radio original y lo intenta de nuevo a los 10, 30 y 120 segundos. Después se apaga hasta reiniciar.
-- **Dos arranques que acaban mal:** el siguiente es en modo seguro, con la emisora apagada y sin ventana, Spotify ni `wheel_station`. Tus ajustes no cambian.
+- **Dos arranques que acaban mal:** el siguiente es en modo seguro, con la emisora apagada y sin ventana, Spotify ni emisora propia. Tus ajustes no cambian. Si pasa desde la 0.6.4, prueba `own_station = off`.
 - **Otro mod de radio cargado** (TheBigRadVIo, AuxVI, Custom Radio, GTA6 FM, ViceRadio): Vice Audio no se puede encender y te dice con cuál choca. Quita uno de los dos y reinicia.
 - **La actualización va peor:** `Version-Anterior.cmd`.
 - **Nada funciona:** borra `plugins\ViceAudio.asi`. Con eso basta para que el juego arranque sin el mod.

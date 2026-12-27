@@ -11,7 +11,7 @@ Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` 
 - **Según la situación**: en conversaciones, misiones, combates o cargas, la música sigue, baja o calla.
 - **Audio espacial**: el sonido sale del coche, con distancia, dirección, puertas, ventanillas y techo.
 - **Spotify**, desde su aplicación oficial: control, volumen, distancia y dirección con el mezclador de Windows. Su audio no se captura ni se procesa.
-- **Rueda de emisoras**: una emisora original a tu elección enciende Vice Audio, sin modificarla.
+- **Rueda de emisoras**: emisora propia "Vice Music", añadida a las originales. Elegirla pone Spotify; cambiar, lo pausa. Sin probar aún en el juego.
 - **Interfaz en una ventana externa**: no engancha DirectX, para no interferir con DLSS Ray Reconstruction ni XeSS Frame Generation.
 - **Interfaz para otros mods**, opcional y documentada.
 - Sin telemetría, sin red, sin credenciales, sin tocar archivos del juego ni partidas.
@@ -20,7 +20,7 @@ Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` 
 |---|---|
 | [docs/GUIA.md](docs/GUIA.md) | Instalar, usar, configurar, desinstalar |
 | [docs/ESTADO.md](docs/ESTADO.md) | Funciones verificadas, experimentales y pendientes |
-| [docs/INFORME-0.6.4.md](docs/INFORME-0.6.4.md) | Qué cambia en la 0.6.4: reproductor en la pantalla del propio móvil, y estudio de ViceHook con Frame Generation |
+| [docs/INFORME-0.6.4.md](docs/INFORME-0.6.4.md) | Qué cambia en la 0.6.4: la rueda de emisoras, el registro de diagnóstico y el reproductor en la pantalla del móvil |
 | [docs/INFORME-0.6.3.md](docs/INFORME-0.6.3.md) | Qué cambia en la 0.6.3: llamadas, controles, G-SYNC, emisora propia y acústica |
 | [docs/INFORME-0.6.2.md](docs/INFORME-0.6.2.md) | Qué cambia en la 0.6.2, qué permite VISE y qué le falta |
 | [docs/INFORME-CORRECCIONES-0.6.1.md](docs/INFORME-CORRECCIONES-0.6.1.md) | Qué corrige la 0.6.1 y cómo se ha comprobado |

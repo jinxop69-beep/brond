@@ -7,7 +7,7 @@ Revisado el 27 de diciembre de 2026 leyendo código y documentación. "Según su
 | Proyecto | Arquitectura | Licencia | Uso en Vice Audio |
 |---|---|---|---|
 | [VISE](https://github.com/letilav0/VISE) 1.1.0 | Cargador y SDK con ABI C estable y nativas por hash | MIT | **SDK elegido.** Se incluyen sus cabeceras |
-| [ViceHook](https://github.com/0x000NULL/vicehook) | Script hook y cargador `.asi`. Su reproducción de audio va por Windows, no por el mezclador del juego | MIT | Opcional, solo para añadir una emisora a la rueda. Sin código copiado |
+| [ViceHook](https://github.com/0x000NULL/vicehook) | Script hook y cargador `.asi`. Su reproducción de audio va por Windows, no por el mezclador del juego | MIT | De él proceden la disposición de la radio y dos patrones de código para la emisora propia. No hace falta instalarlo |
 | [AuxVI](https://github.com/MenfaMAN/auxvi) | Complemento en Rust que lleva Spotify al mezclador de radio | AGPL-3.0 | Solo referencia. Su enfoque con Spotify queda fuera de los requisitos |
 | [Custom Radio (VODKA)](https://github.com/JaredWogan/GTA-6-Custom-Radio-Station-VODKA) | Complemento de VISE con hooks MinHook en la rueda y el audio | Sin licencia general; GPL-3.0 en una parte | Solo referencia |
 | [TheBigRadVIo](https://github.com/SixEyedVixen/TheBigRadVIo-Mod) 2.2.2 (`6e78a92`) | Sustituye WKTT, captura el reproductor y lo mezcla con efecto espacial | GPL-3.0 o posterior | Solo referencia; ver [COMPARATIVA.md](COMPARATIVA.md) |
@@ -28,7 +28,7 @@ Revisado el 27 de diciembre de 2026 leyendo código y documentación. "Según su
 |---|---|---|
 | LMB 0.9.1 (`8e9044a`) | Motor nativo, con `larp.exe` en la carpeta principal | VISE debe estar a su lado. Ver [INFORME-MOONSHOT.md](INFORME-MOONSHOT.md). Las versiones anteriores siguen valiendo |
 | VISE 1.1.0 (27 de diciembre) | Recupera el móvil con LMB 0.9.1 (#535) | Hace falta para el icono y para el móvil nativo experimental |
-| ViceHook 0.35.0 | Añade emisoras a la rueda sin sustituir ninguna, con función pública | Uso opcional y apagado. Ver [INFORME-0.6.3.md](INFORME-0.6.3.md) |
+| ViceHook 0.35.0 | Añade emisoras a la rueda sin sustituir ninguna | Se reutiliza su método y sus patrones de código (MIT), sin su DLL ni sus enganches. Ver [INFORME-0.6.4.md](INFORME-0.6.4.md) |
 
 "Ninguno" es una conclusión del código, no de una prueba con LMB.
 
@@ -126,8 +126,8 @@ El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstru
 
 | Requisito | Resultado |
 |---|---|
-| Rueda de emisoras | Una emisora original, elegida por el jugador, sirve de interruptor. Solo se leen la lista y cuál está sintonizada |
-| Emisora con nombre propio en la rueda | No sin coste. La función de VISE sustituye una original hasta reiniciar; el método de ViceRadio escribe en la memoria del juego. Qué le falta a VISE, en `INFORME-0.6.2.md` |
+| Rueda de emisoras | Emisora propia. Si no se puede poner, una original elegida por el jugador sirve de interruptor |
+| Emisora con nombre propio en la rueda | Se añade escribiendo en la lista de emisoras en memoria, con el método de ViceHook (MIT). Reserva: la función de VISE, que sustituye WKTT hasta reiniciar. Sin probar en el juego; ver `INFORME-0.6.4.md` |
 | Auriculares originales | Leídos del vestuario, con la salida "Auriculares" de reserva |
 | Auriculares visibles y animación | Ver `INFORME-0.6.2.md` |
 | Aplicación en el móvil | Vice Music, en ventana propia sobre su pantalla; el icono es opcional. Experimental: reproductor de texto en la pantalla del propio móvil |

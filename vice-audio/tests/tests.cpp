@@ -69,6 +69,7 @@ static Level pull(Engine& e, size_t frames) {
 struct FakeGame : GameAdapter {
     GameState s;
     int radio_calls = 0, notices = 0, holds = 0;
+    bool keeps_dial = false;
     bool accept_notice = false, stubborn = false, last_need = false;
     std::string last_notice;
     Demand need;
@@ -76,7 +77,8 @@ struct FakeGame : GameAdapter {
     GameState poll(double, const Handle&, const Demand& d) override {
         need = d; last_need = d.source;
         GameState o = s;
-        if (!s.in_vehicle && !d.foot) { o.game_radio_on = false; o.station = 0; o.activity = false; } // lo que no se pide, no se sabe
+        if (!o.dial) o.dial = s.wheel == Wheel::Tuned ? 0x777 : keeps_dial || s.game_radio_on ? s.station : 0; // apagada, unas versiones la callan y otras no
+        if (!s.in_vehicle && !d.foot) { o.game_radio_on = false; o.station = o.dial = 0; o.activity = false; } // lo que no se pide, no se sabe
         if (!d.ears) o.worn = -1;
         if (!d.cabin && s.in_vehicle) o.cabin = {};
         if (!d.talk) o.talking = false;
@@ -373,10 +375,12 @@ struct Rig {
         open(media);
     }
     App::Options opt{false, false, 0, {}};
+    bool wheel_spotify = false; // sin esto, elegirla en la rueda pone Spotify
     bool per_car = false; // casi todas las pruebas quieren Vice Audio en cualquier coche
     void open(bool media = true) {
         app = std::make_unique<App>(dir, game, media ? std::make_unique<FakeMedia>(ms, log, media_on) : nullptr, opt);
         app->config_for_tests().per_car = per_car;
+        app->config_for_tests().wheel_spotify = wheel_spotify;
         wait_for([&] { return app->engine().status().has_track; });
     }
     void run(double seconds, Input in = {}) {
@@ -574,9 +578,9 @@ static void test_app_wheel() {
     r.enter(1);
     r.game.s.wheel = Wheel::NotTuned; r.game.s.game_radio_on = true;
     r.run(1);
-    r.game.s.wheel = Wheel::Tuned; r.run(0.5);
+    r.game.s.wheel = Wheel::Tuned; r.run(0.7);
     CHECK(r.app->config().active && r.app->engine().playing() && r.game.radio_calls == 0);
-    r.game.s.wheel = Wheel::NotTuned; r.run(0.5);
+    r.game.s.wheel = Wheel::NotTuned; r.run(0.7);
     CHECK(!r.app->config().active && r.game.s.game_radio_on);
 }
 
@@ -754,9 +758,82 @@ static void test_app_carrier() {
     CHECK(r.app->config().wheel_carrier == 0xAA);
 }
 
+// La rueda manda: elegirla pone Spotify, elegir otra lo pausa y volver a elegirla lo reanuda, sin abrir el menú.
+// hold: el juego conserva la emisora con la radio apagada. deaf: el juego siempre dice que la radio está apagada.
+static void wheel_story(bool own, bool hold, bool deaf, bool foot) {
+    Rig r("wheel");
+    r.wheel_spotify = true; r.ms.available = true; r.app->shutdown(); r.open();
+    auto& c = r.app->config_for_tests();
+    if (!own) c.wheel_carrier = 0x8AA15692;
+    r.game.keeps_dial = hold;
+    const uint32_t mine = own ? 0x777 : 0x8AA15692;
+    if (foot) r.game.s.worn = own ? 0 : 1; else r.enter(1);
+    const auto tune = [&](uint32_t h) {
+        r.game.s.wheel = !own ? Wheel::Unavailable : h == mine ? Wheel::Tuned : Wheel::NotTuned;
+        r.game.s.station = h; r.game.s.dial = deaf ? h : 0; r.game.s.game_radio_on = h && !deaf;
+    };
+    const auto plays = [&] { return c.active && c.source == Source::Spotify && r.ms.playing; };
+    c.phones_radio = false;
+    tune(0xAA); r.run(6);
+    CHECK(!c.active && !r.ms.playing);
+    tune(mine); r.run(1.2); CHECK(plays());
+    CHECK(own ? r.game.radio_calls == 0 : deaf || !r.game.s.game_radio_on); // la propia no emite nada: no hay radio que apagar
+    tune(0xBB); r.run(1); // enseguida, sin esperar a nada
+    CHECK(!c.active && !r.ms.playing && (deaf || r.game.s.game_radio_on));
+    tune(mine); r.run(1.2); CHECK(plays());
+    r.run(8); CHECK(plays());
+    tune(0xCC); r.run(1); CHECK(!plays() && !c.active);
+    tune(mine); r.run(1.2); CHECK(plays());
+    { Input i; i.play = true; r.run(1, i); } CHECK(!r.ms.playing && c.active); // la pausa con la tecla...
+    tune(0xAA); r.run(1); tune(mine); r.run(1.2); CHECK(plays()); // ...no impide que elegirla la ponga
+    for (uint32_t h : {0xA1u, 0xA2u, 0xA3u}) { tune(h); r.run(0.2); }
+    tune(mine); r.run(1); CHECK(plays()); // dar la vuelta a la rueda no la corta
+    if (own && !deaf) { r.game.s.game_radio_on = false; r.run(3); CHECK(!plays()); r.game.s.game_radio_on = true; r.run(1); CHECK(plays()); } // apagar y encender
+    r.app->shutdown(); std::ifstream f(r.dir / "rueda.txt");
+    const std::string log((std::istreambuf_iterator<char>(f)), {});
+    CHECK(log.find("elegida en la rueda") != std::string::npos && log.find("se para Vice Music") != std::string::npos && log.find("objetivo=sonar") != std::string::npos);
+    CHECK(log.find("Tono") == std::string::npos);
+}
+
+static void test_app_wheel_choice() {
+    for (bool own : {true, false}) for (bool hold : {false, true}) for (bool deaf : {false, true}) for (bool foot : {false, true}) {
+        const int before = failures;
+        wheel_story(own, hold, deaf, foot);
+        if (failures != before) std::printf("  ^ propia=%d conserva=%d sorda=%d a pie=%d\n", own, hold, deaf, foot);
+    }
+    { // encendida y en pausa desde antes: elegir la emisora la pone igual (hasta 0.6.3 no hacía nada)
+        Rig r("wheel2"); r.wheel_spotify = true; r.ms.available = true; r.app->shutdown(); r.open();
+        auto& c = r.app->config_for_tests(); c.wheel_carrier = 0x8AA15692; r.enter(1);
+        r.run(0.5, Rig::toggle()); r.run(6); CHECK(c.active && c.source == Source::Local);
+        r.game.s.station = 0x8AA15692; r.game.s.game_radio_on = true; r.run(1.5);
+        CHECK(c.active && c.source == Source::Spotify && r.ms.playing && !r.game.s.game_radio_on);
+    }
+    { // elegida a los dos segundos de subir: antes se perdía para siempre
+        Rig r("wheel3"); r.wheel_spotify = true; r.ms.available = true; r.app->shutdown(); r.open();
+        auto& c = r.app->config_for_tests(); c.wheel_carrier = 0x8AA15692;
+        r.enter(1); r.game.s.game_radio_on = true; r.game.s.station = 0xAA; r.run(1.5);
+        r.game.s.station = 0x8AA15692; r.run(1.2); CHECK(c.active && r.ms.playing);
+        r.app->shutdown();
+    }
+    { // un coche que ya traía puesta la original no la enciende; el que trae la propia, sí, y sin quitar una pausa
+        Rig r("wheel4"); r.wheel_spotify = true; r.ms.available = true; r.per_car = true; r.app->shutdown(); r.open();
+        auto& c = r.app->config_for_tests(); c.wheel_carrier = 0x8AA15692;
+        r.enter(1); r.game.s.game_radio_on = true; r.game.s.station = 0x8AA15692; r.run(8); CHECK(!c.active);
+        r.leave(); r.game.s.game_radio_on = false; r.game.s.wheel = Wheel::NotTuned; r.run(3);
+        r.enter(2); r.game.s.wheel = Wheel::Tuned; r.game.s.station = 0x777; r.game.s.game_radio_on = true; r.run(1); r.game.s.wheel = Wheel::NotTuned; r.game.s.station = 0xAA; r.run(1);
+        r.game.s.wheel = Wheel::Tuned; r.game.s.station = 0x777; r.run(1); CHECK(c.active && r.ms.playing);
+        r.leave(3); r.game.s.wheel = Wheel::NotTuned; r.game.s.game_radio_on = false; r.run(3); CHECK(c.active); // sigue en el coche
+        r.enter(2); r.game.s.wheel = Wheel::Tuned; r.game.s.game_radio_on = true; r.run(2); CHECK(c.active && r.ms.playing && r.game.radio_calls == 0);
+        { Input i; i.play = true; r.run(1, i); } CHECK(!r.ms.playing);
+        r.leave(3); r.game.s.wheel = Wheel::NotTuned; r.game.s.game_radio_on = false; r.run(3);
+        r.enter(2); r.game.s.wheel = Wheel::Tuned; r.game.s.game_radio_on = true; r.run(3); CHECK(c.active && !r.ms.playing);
+    }
+}
+
 // Lo que falló dentro del juego: con Vice Audio encendida no hay ninguna original sonando y la fila no hacía nada.
 static void test_app_carrier_list() {
     Rig r("app7b");
+    r.app->config_for_tests().own_station = Config::OwnStation::Off;
     r.enter(1); r.run(0.5, Rig::toggle()); r.run(6);
     CHECK(r.app->config().active && !r.game.s.game_radio_on && !r.game.need.stations);
     r.run(0.1, Rig::menu()); r.run(0.1); CHECK(r.game.need.stations);
@@ -2757,7 +2834,7 @@ static void test_interop() {
     r.enter(1); st = get();
     CHECK(!(st.flags & VICE_MUSIC_STATION_ON) && (st.flags & VICE_MUSIC_IN_VEHICLE) && st.route == VICE_MUSIC_SILENT && ask(VICE_MUSIC_NEXT) == VICE_MUSIC_UNAVAILABLE);
     CHECK(ask(VICE_MUSIC_SET_STATION, 1) == VICE_MUSIC_OK); st = get();
-    CHECK((st.flags & (VICE_MUSIC_STATION_ON | VICE_MUSIC_PLAYING)) == (VICE_MUSIC_STATION_ON | VICE_MUSIC_PLAYING) && st.route == VICE_MUSIC_CABIN && st.title[0] && st.source == VICE_MUSIC_LOCAL && std::string(st.station) == "Vice Audio");
+    CHECK((st.flags & (VICE_MUSIC_STATION_ON | VICE_MUSIC_PLAYING)) == (VICE_MUSIC_STATION_ON | VICE_MUSIC_PLAYING) && st.route == VICE_MUSIC_CABIN && st.title[0] && st.source == VICE_MUSIC_LOCAL && std::string(st.station) == "Vice Music");
     const uint32_t song = st.track_serial;
     CHECK(ask(VICE_MUSIC_NEXT) == VICE_MUSIC_OK && wait_for([&] { return get().track_serial != song; }, 100));
     ask(VICE_MUSIC_PAUSE); st = get(); CHECK((st.flags & VICE_MUSIC_PAUSED_BY_USER) && !(st.flags & VICE_MUSIC_PLAYING));
@@ -2942,7 +3019,7 @@ int main(int argc, char** argv) {
         {"acústica", test_acoustics}, {"filtro", test_filter}, {"motor", test_engine}, {"formatos", [&] { test_formats(fx); }},
         {"app: radio", test_app_radio}, {"app: salir del coche", test_app_exit}, {"app: menú", test_app_menu},
         {"app: Spotify", test_app_spotify}, {"app: rueda", test_app_wheel},
-        {"archivos dañados", [&] { test_damaged(fx); }}, {"listas", test_lists}, {"recuperación", test_recovery}, {"app: emisora de la rueda", test_app_carrier}, {"app: lista de emisoras", test_app_carrier_list}, {"app: radio de los auriculares", test_app_headphone_radio}, {"app: del coche a los auriculares", test_app_handover}, {"mando: toque y mantener", test_pad_quick}, {"controles con el menú abierto", test_controls}, {"app: salida de sonido", test_app_output}, {"coche: aislamiento", test_occlusion}, {"app: memoria por vehículo", test_app_cars}, {"spotify: órdenes con retraso", test_pilot_lag}, {"app: volver al coche", test_app_return},
+        {"archivos dañados", [&] { test_damaged(fx); }}, {"listas", test_lists}, {"recuperación", test_recovery}, {"app: emisora de la rueda", test_app_carrier}, {"app: lista de emisoras", test_app_carrier_list}, {"app: elegirla en la rueda", test_app_wheel_choice}, {"app: radio de los auriculares", test_app_headphone_radio}, {"app: del coche a los auriculares", test_app_handover}, {"mando: toque y mantener", test_pad_quick}, {"controles con el menú abierto", test_controls}, {"app: salida de sonido", test_app_output}, {"coche: aislamiento", test_occlusion}, {"app: memoria por vehículo", test_app_cars}, {"spotify: órdenes con retraso", test_pilot_lag}, {"app: volver al coche", test_app_return},
         {"app: misiones y conflictos", test_app_missions}, {"app: páginas", test_app_pages},
         {"spotify: decisiones", test_pilot}, {"spotify: hilos", test_media_worker}, {"spotify: averías", test_media_errors},
         {"cortacircuitos", test_breaker_runs}, {"app: spotify y cargas", test_app_spotify_pauses},
