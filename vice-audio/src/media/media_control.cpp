@@ -65,6 +65,7 @@ MediaPilot::Order MediaPilot::step(const MediaStatus& seen, double now) {
     }
     session_ = true;
     if (!seen.settled) return Order::None;
+    if (!seen.playing && !sounding_) own_pause_at_ = -100; // nuestra pausa ya se cumplió: la próxima no es nuestra
 
     const bool want = goal_ == MediaGoal::Play && !user_paused_;
     if (want) {
@@ -99,7 +100,6 @@ MediaPilot::Order MediaPilot::step(const MediaStatus& seen, double now) {
     }
 
     if (!seen.playing) {
-        own_pause_at_ = -100; // cumplida
         if (silent_since_ < 0) silent_since_ = now;
         if (now - silent_since_ >= 1) {
             quiet_ = true;

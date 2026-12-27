@@ -37,7 +37,7 @@ El número de comprobaciones varía un poco: algunas se repiten según el tiempo
 |---|---|
 | Volver al coche | La radio del juego se enciende a los 0,5, 3, 6 y 12 s de subir. Con el código anterior fallaba |
 | Pausas | Spotify obedece con 0,1 a 1,5 s de retraso y se vuelve en cualquier momento. Con el código anterior fallaban 24 casos |
-| Pausa del jugador | Se mantiene al alejarse, volver y subir |
+| Pausa del jugador | Se mantiene al alejarse, volver y subir, también si la hace justo después de una pausa del mod. Este último fallo lo encontró Windows con su sistema multimedia real |
 | Salida | Las cuatro, con música local y Spotify: guardar el móvil, andar, subir y bajar sin cambiar de canción ni dar órdenes a Spotify |
 | Controles | Qué acciones se retienen con mando, con teclado y al escribir; cerrada, ninguna |
 | Aislamiento del coche | Cada abertura, la velocidad, y abrir todo de golpe sin saltos de volumen |

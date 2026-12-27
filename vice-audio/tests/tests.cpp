@@ -851,6 +851,20 @@ static void test_pilot_lag() {
         playing = false; run(MediaGoal::Play, 3); CHECK(p.user_paused());
         run(MediaGoal::Hold, away); run(MediaGoal::Play, 10); CHECK(!playing && p.user_paused());
     }
+    // Pausa por el juego cumplida justo al volver; el jugador pausa 1 o 2 segundos después: es suya.
+    for (double soon : {1.0, 1.5, 2.0, 3.0}) {
+        MediaPilot p;
+        MediaStatus s; s.available = true;
+        double t = 0;
+        const auto step = [&](MediaGoal g, bool playing) { t += 0.25; p.set_goal(g, t); s.playing = playing; return p.step(s, t); };
+        step(MediaGoal::Play, false); step(MediaGoal::Play, true);
+        CHECK(step(MediaGoal::Hold, true) == MediaPilot::Order::Pause);
+        CHECK(step(MediaGoal::Play, false) == MediaPilot::Order::Play); // ya había callado
+        for (double q = 0; q < soon; q += 0.25) step(MediaGoal::Play, true);
+        int orders = 0;
+        for (int i = 0; i < 40; ++i) orders += step(MediaGoal::Play, false) != MediaPilot::Order::None;
+        CHECK(p.user_paused() && orders == 0);
+    }
 }
 
 // Volver al coche recupera la música aunque el juego encienda su radio tarde, al arrancar el motor.
