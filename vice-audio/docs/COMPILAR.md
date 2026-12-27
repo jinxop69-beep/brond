@@ -41,8 +41,8 @@ certutil -hashfile build\Release\ViceAudio.asi SHA256
 Debe dar:
 
 ```
-5be7b3a4488e34c5c626fa1843a7400d3f4aa1ad0bcdb5c7e0fda8b175345bd2  ViceAudio.asi
-73ada808d17f46eca57ef47ab631721d6f47df016ca49010f2a43c4d1c983938  vice-audio-lab.exe
+63e464ba7cc0d697bd0fdba8bd6b94a0d789ccfb08391eea826f78487e30f39d  ViceAudio.asi
+d4571f1d189d977e821315ee6368394a63f953fdb8fdbc4a87908b9129374bff  vice-audio-lab.exe
 ```
 
 Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.6.3.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
