@@ -198,6 +198,7 @@ Config Config::parse(std::string_view ini) {
         else if (key == "ui.animations") b(c.ui_animations);
         else if (key == "ui.popups") b(c.ui_popups);
         else if (key == "ui.phone_icon") b(c.phone_app);
+        else if (key == "ui.phone_native") b(c.phone_native);
         else if (key == "ui.auto_hide") f(c.ui_auto_hide);
         else if (key == "interop.share") b(c.interop_share);
         else if (key == "interop.control") b(c.interop_control);
@@ -266,6 +267,7 @@ std::string Config::serialize() const {
       << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
       << "\n; avisos flotantes cuando el juego no puede ensenarlos; false = la ventana solo sale al abrir el menu\npopups = " << b(ui_popups)
       << "\n; icono de Vice Music en el movil del personaje. Con LMB 0.9.1 necesita VISE 1.1.0 o posterior\nphone_icon = " << b(phone_app)
+      << "\n; EXPERIMENTAL: el icono abre un reproductor de dos o tres filas en la pantalla Ajustes del movil, sin ventana encima. No probado dentro del juego\nphone_native = " << b(phone_native)
       << "\n; segundos sin uso antes de cerrar el menu; 0 = nunca\nauto_hide = " << ui_auto_hide
       << "\n\n[interop]\n; otros mods del juego: share, pueden ver que suena | control, tambien pausarla, bajarla o mostrar su propia interfaz\nshare = " << b(interop_share)
       << "\ncontrol = " << b(interop_control)

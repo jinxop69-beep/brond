@@ -56,6 +56,10 @@ int wmain(int argc, wchar_t** argv) {
     if (!core) return 1;
     const auto phone = reinterpret_cast<void (*)(int32_t)>(reinterpret_cast<void*>(GetProcAddress(core, "fake_phone")));
     const auto claim = reinterpret_cast<uint32_t (*)()>(reinterpret_cast<void*>(GetProcAddress(core, "fake_claim")));
+    const auto enter = reinterpret_cast<void (*)(int32_t)>(reinterpret_cast<void*>(GetProcAddress(core, "fake_enter")));
+    const auto press = reinterpret_cast<void (*)(const char*)>(reinterpret_cast<void*>(GetProcAddress(core, "fake_press")));
+    const auto line = reinterpret_cast<const char* (*)(int32_t)>(reinterpret_cast<void*>(GetProcAddress(core, "fake_line")));
+    const auto clean = reinterpret_cast<int32_t (*)()>(reinterpret_cast<void*>(GetProcAddress(core, "fake_clean")));
     std::wstring guard = argv[1];
     guard = guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"ViceAudio\\arranque.tmp";
     DeleteFileW((guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"sesion.txt").c_str()); // si no, seguiría por donde acabó la prueba anterior
@@ -79,6 +83,7 @@ int wmain(int argc, wchar_t** argv) {
             vh_station = reinterpret_cast<uint32_t (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_station")));
             vh_state = reinterpret_cast<int (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_state")));
         }
+        CHECK(WritePrivateProfileStringW(L"ui", L"phone_native", round == 1 ? L"true" : L"false", ini.c_str()));
         HMODULE m = LoadLibraryW(argv[1]);
         CHECK(m != nullptr);
         if (!m) return 1;
@@ -205,6 +210,19 @@ int wmain(int argc, wchar_t** argv) {
             { RECT z{}; const HWND o = overlay(); if (o && IsWindowVisible(o)) { GetWindowRect(o, &z); std::printf("visible %ld,%ld %ldx%ld\n", z.left, z.top, z.right - z.left, z.bottom - z.top); } }
             CHECK(!IsWindowVisible(overlay()));
         }
+        if (round == 1) { // el reproductor en la pantalla del propio móvil: sin ventana, y se descarga con ella abierta
+            CHECK(clean() == 0 && std::string(line(0)).empty());
+            phone(1); run(400);
+            enter(0); run(100); enter(1); run(600);
+            CHECK(std::string(line(0)) == "Siguiente canción" && std::string(line(1)) == "Cambiar opción");
+            const std::string now = line(2);
+            CHECK(now.find("Suena: ") == 0 || now.find("Pausa: ") == 0);
+            press("PLUGIN_SCANNER"); run(700);
+            CHECK(line(2) != now); // de sonar a pausa, o al revés
+            press("RINGTONE"); run(400); CHECK(std::string(line(2)) == "Canción anterior");
+            CHECK(!overlay() || !IsWindowVisible(overlay()));
+            press("PLUGIN_SCANNER"); run(200); CHECK(client_steps(1) == 0);
+        }
         if (round == 2) { // recarga con otro mod de radio: bloqueada, y la radio original vuelve sola
             w.in_vehicle = true;
             run(4000);
@@ -228,6 +246,8 @@ int wmain(int argc, wchar_t** argv) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
         std::printf("cierre: %.0f ms\n", ms);
         if (vh_state) CHECK(vh_state() == 1); // el guion ya no existe al descargar
+        CHECK(round != 1 || clean() == 1); // Ajustes, como estaba
+        phone(0);
         CHECK(!exists(guard));
         CHECK(ms < 3000 && !w.tick && !overlay());
         CHECK(client_after_unload() == 1);

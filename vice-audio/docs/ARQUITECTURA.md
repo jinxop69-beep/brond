@@ -14,6 +14,7 @@ juego ─ VISE ─ plugin.cpp ─ ViseAdapter ┐
 |---|---|---|
 | `core/app` | Emisora, reparto con la radio del juego, ajustes, persistencia | Sí |
 | `core/shell`, `core/view` | Contrato de una aplicación del móvil, avisos y descripción de lo que se ve | Sí |
+| `plugin/native_phone` | Reproductor de texto en la pantalla Ajustes del móvil: comprobar, tomar y devolver. Solo usa la tabla `gameui` de VISE | Sí |
 | `core/music_app` | Vice Music: páginas y navegación | Sí |
 | `core/context` | Situación del personaje, si lleva auriculares y por dónde suena la música | Sí |
 | `core/wardrobe` | Buscar los auriculares en el vestuario, por partes | Sí |

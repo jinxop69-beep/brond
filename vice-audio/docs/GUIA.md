@@ -1,6 +1,6 @@
 # Guía de uso
 
-Vice Audio 0.6.3 es un prototipo. **Lo nuevo de esta versión todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
+Vice Audio 0.6.4 es un prototipo. **Lo nuevo de esta versión todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
 
 ## Requisitos
 
@@ -70,6 +70,8 @@ Pulsa F6 o LB + cruceta abajo.
 **Carátulas.** La incluida en tus MP3 y FLAC, o `cover.jpg` o `folder.jpg` de la carpeta. Con Spotify, la que la aplicación entrega a Windows.
 
 **Icono en el móvil.** Vice Music aparece entre las aplicaciones del personaje. Necesita VISE 1.1.0 o posterior con LMB 0.9.1; con otra pondrá "No disponible" y se abre con F6. Si te da problemas, quítalo en Ajustes. `Comprobar.cmd` dice si se llegó a ver.
+
+**Móvil nativo (prueba).** Viene apagado. Al activarlo en Ajustes, el icono abre dos o tres filas de texto en la pantalla del propio móvil, sin ventana encima. El menú completo sigue en F6 y en el mando. Guarda y saca el móvil después de cambiarlo. Qué hace cada fila y qué riesgo tiene: `INFORME-0.6.4.md`.
 
 ## Playlists, favoritos y cola
 
@@ -222,6 +224,7 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 | `headphones_radio` | Encender la radio a pie pone Vice Music |
 | `headphones` en `[input]` | Tecla para cambiar entre auriculares y vehículo |
 | `phone_icon` | Icono en el móvil |
+| `phone_native` en `[ui]` | Experimental: el icono abre un reproductor de texto en la pantalla del propio móvil |
 | `music_dir` | Otra carpeta de música |
 | `volume` | Volumen propio, de 0 a 1 |
 | `max_distance` | Metros a los que deja de oírse el coche |

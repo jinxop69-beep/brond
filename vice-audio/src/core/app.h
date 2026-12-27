@@ -162,6 +162,15 @@ private:
     std::string told_track_;
     bool phone_ui_ = true;
     Tile tile_ = Tile::None;
+    // Reproductor en la pantalla del propio móvil
+    enum class PhoneOption { Now, Previous, Louder, Quieter, Source, Output, Full, Count };
+    PhoneScreen native_;
+    PhoneOption option_ = PhoneOption::Now;
+    double next_words_ = 0;
+    void step_phone_player(const GameState& s, double now);
+    bool phone_option_ok(PhoneOption o) const;
+    std::string phone_line(PhoneOption o) const;
+    std::pair<std::string, std::string> song() const; // título, o qué pasa si no hay, y artista
     // Radio del juego a pie: se busca que el jugador la encienda, no que ya estuviera encendida.
     struct { bool off = false; double off_since = -1, on_at = -1; uint32_t station = 0; } foot_;
     void watch_headphones(const GameState& s, double now);

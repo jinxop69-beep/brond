@@ -24,10 +24,10 @@ Revisado el 27 de diciembre de 2026 leyendo código y documentación. "Según su
 
 ## Versiones comprobadas
 
-| Proyecto | Revisado para 0.6.3 | Efecto en Vice Audio |
+| Proyecto | Revisado para 0.6.4 | Efecto en Vice Audio |
 |---|---|---|
 | LMB 0.9.1 (`8e9044a`) | Motor nativo, con `larp.exe` en la carpeta principal | VISE debe estar a su lado. Ver [INFORME-MOONSHOT.md](INFORME-MOONSHOT.md). Las versiones anteriores siguen valiendo |
-| VISE 1.1.0 (27 de diciembre) | Recupera el móvil con LMB 0.9.1 (#535) | Hace falta para el icono. Las funciones que usamos no cambian |
+| VISE 1.1.0 (27 de diciembre) | Recupera el móvil con LMB 0.9.1 (#535) | Hace falta para el icono y para el móvil nativo experimental |
 | ViceHook 0.35.0 | Añade emisoras a la rueda sin sustituir ninguna, con función pública | Uso opcional y apagado. Ver [INFORME-0.6.3.md](INFORME-0.6.3.md) |
 
 "Ninguno" es una conclusión del código, no de una prueba con LMB.
@@ -83,6 +83,7 @@ Una conversación que dure más de 4 minutos, o una llamada de más de 10, deja 
 | Saber si el móvil está abierto y dónde está su pantalla | Usada. Se consulta sin escribir nada |
 | Reservar la pantalla mientras Vice Music está abierta | Usada |
 | Icono en el móvil | Usado, y se puede quitar. Con LMB 0.9.1 necesita VISE 1.1.0 |
+| Pantalla Ajustes prestada, con textos propios | Experimental y apagada. Solo texto, dos o tres filas. Ver [INFORME-0.6.4.md](INFORME-0.6.4.md) |
 | Páginas a pantalla completa y dibujo con su interfaz | Descartado: lo primero está sin probar y lo segundo activa el overlay |
 
 ## Spotify: qué vía oficial usar
@@ -129,7 +130,7 @@ El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstru
 | Emisora con nombre propio en la rueda | No sin coste. La función de VISE sustituye una original hasta reiniciar; el método de ViceRadio escribe en la memoria del juego. Qué le falta a VISE, en `INFORME-0.6.2.md` |
 | Auriculares originales | Leídos del vestuario, con la salida "Auriculares" de reserva |
 | Auriculares visibles y animación | Ver `INFORME-0.6.2.md` |
-| Aplicación en el móvil | Vice Music, en ventana propia sobre su pantalla; el icono es opcional |
+| Aplicación en el móvil | Vice Music, en ventana propia sobre su pantalla; el icono es opcional. Experimental: reproductor de texto en la pantalla del propio móvil |
 | Detectar misiones | `mission_flag_get` de VISE y la nativa de radio controlada por guion |
 | Motor apagado | `GET_IS_VEHICLE_ENGINE_RUNNING`; misma firma en VISE y ViceHook |
 | Volumen de radio del juego | **No conseguido.** Sin función documentada; volumen propio |

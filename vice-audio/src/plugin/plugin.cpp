@@ -227,6 +227,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     // VISE rechaza las nativas en este punto: si la radio original está apagada por el mod, la marca kOwed
     // hace que la devuelva la instancia siguiente.
     const std::filesystem::path guard = g_mod->guard;
+    g_mod->game->phone_let_go();
     g_mod->input.reset();
     g_mod->wheel.reset();
     std::shared_ptr<Mod> dying(std::move(g_mod));

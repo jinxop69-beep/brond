@@ -67,6 +67,7 @@ struct Config {
     bool ui_popups = true; // avisos en la ventana propia cuando el juego no los enseña; false: la ventana solo sale al abrir el menú
     // Experimental: icono de Vice Music en el móvil. VISE escribe en la memoria del guion del móvil para ponerlo.
     bool phone_app = true;
+    bool phone_native = false; // experimental: el icono abre un reproductor de texto en la pantalla Ajustes del móvil
     float ui_auto_hide = 12; // segundos sin tocar nada; 0 = no se cierra solo
 
     // [interop] otros mods, dentro del propio juego

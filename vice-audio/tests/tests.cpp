@@ -84,11 +84,15 @@ struct FakeGame : GameAdapter {
         if (!d.combat) o.combat = false;
         if (!d.engine) o.engine_off = false;
         s.app_launch = false;
+        s.native.pressed = {};
         return o;
     }
     std::vector<uint32_t> list;
     const std::vector<uint32_t>& stations() const override { return list; }
     void phone_icon(bool on) override { icon = on; }
+    void phone_native(bool on) override { native = on; }
+    void phone_words(const PhoneWords& w) override { words = w; }
+    bool native = false; PhoneWords words;
     void phone_claim(bool on) override { claimed = on; }
     void set_game_radio(bool on) override { ++radio_calls; if (!stubborn) s.game_radio_on = on; }
     bool notice(std::string_view, std::string_view b) override { ++notices; last_notice = b; return accept_notice; }
@@ -1844,6 +1848,45 @@ static void test_app_music() {
     fuzz_ui(r, 9, 4000, true);
 }
 
+// Reproductor de texto en el propio móvil: qué dice cada fila y qué hace.
+static void test_native_player() {
+    Rig r("nativo");
+    r.game.s.worn = 1; r.run(0.5, Rig::toggle());
+    CHECK(!r.game.native && !Config{}.phone_native); // apagado de fábrica
+    r.run(0.1, Rig::menu()); r.tab(4); r.select("Móvil nativo (prueba)"); r.key(Nav::Right); r.run(0.1);
+    CHECK(r.app->config().phone_native && r.game.native); r.run(0.1, Rig::menu());
+    auto& n = r.game.s.native;
+    const auto press = [&](int row) { n.pressed[size_t(row)] = 1; r.run(0.1); };
+    n.rows = 3; n.up = n.live = r.game.s.phone_open = true; r.run(0.3);
+    auto& w = r.game.words.row;
+    CHECK(w[0] == "Siguiente canción" && w[1] == "Cambiar opción" && w[2].find("Suena: ") == 0);
+    press(2); CHECK(!r.app->engine().playing()); r.run(0.3); CHECK(w[2].find("Pausa: ") == 0);
+    press(2); CHECK(r.app->engine().playing());
+    const auto serial = r.app->engine().status().serial;
+    press(0); CHECK(wait_for([&] { return r.app->engine().status().serial != serial; }));
+    press(1); CHECK(w[2] == "Canción anterior");
+    press(1); CHECK(w[2] == "Subir volumen (80 %)"); press(2); CHECK(w[2] == "Subir volumen (85 %)");
+    press(1); press(2); press(2); CHECK(w[2] == "Bajar volumen (75 %)");
+    press(1); CHECK(w[2] == "Fuente: tu música"); press(2); CHECK(w[2] == "Fuente: Spotify" && r.app->config().source == Source::Spotify);
+    r.ms.available = r.ms.playing = r.ms.can_next = true; r.ms.can_prev = false; r.ms.track = {"~r~Te<b>ma", "Grupo", "Disco"};
+    press(1); CHECK(w[2].find("Salida: ") == 0); press(2); CHECK(r.app->config().output != Output::Auto);
+    press(1); CHECK(w[2] == "Abrir el menú completo"); press(2); CHECK(r.app->view().docked && r.app->menu_open());
+    r.key(Nav::Back); r.key(Nav::Back); if (r.app->menu_open()) r.run(0.1, Rig::menu());
+    press(1); r.run(0.3); CHECK(w[2] == "Suena: -r-Te(b)ma · Grupo");
+    press(1); CHECK(w[2].find("Fuente") == 0); // sin volumen de Windows ni canción anterior, esas opciones no salen
+    r.log.clear(); press(0); CHECK(!r.log.empty() && r.log.back() == MediaCommand::Next);
+    // La tercera fila no responde: la segunda abre el menú completo en vez de elegir a ciegas.
+    n.live = false; press(1); CHECK(r.app->menu_open()); r.run(0.1, Rig::menu());
+    // Dos filas.
+    n.rows = 2; r.run(0.1); CHECK(w[0] == "Reproducir o pausar" && w[1] == "Siguiente canción" && w[2].empty());
+    r.log.clear(); press(1); CHECK(!r.log.empty() && r.log.back() == MediaCommand::Next);
+    // Bloqueado, no obedece; otro mod con la interfaz, errores o apagarlo: se devuelve.
+    r.log.clear(); r.game.s.blocked = true; press(1); CHECK(r.log.empty()); r.game.s.blocked = false;
+    r.app->stand_down(false); CHECK(!r.game.native); r.run(0.1); CHECK(r.game.native);
+    r.app->config_for_tests().phone_app = false; r.run(0.1); CHECK(!r.game.native);
+    Config c; c.phone_native = true; CHECK(Config::parse(c.serialize()).phone_native);
+}
+
 // ---- 0.4.0 ----------------------------------------------------------------------------------------
 
 // MP3 vacío pero con etiquetas; para la biblioteca basta.
@@ -2909,7 +2952,7 @@ int main(int argc, char** argv) {
         {"biblioteca", test_library}, {"motor 0.4.0", test_engine_040}, {"app: situaciones", test_app_moments}, {"app: biblioteca y teclado", test_app_library},
         {"spotify: aleatorio, repetir y posición", test_media_extras},
         {"volumen: cuentas", test_level_math}, {"volumen: hilo", test_level_worker}, {"volumen: fallos de Windows", test_level_failures}, {"volumen: vuelta rechazada", test_level_restore}, {"app: Spotify en el mundo", test_app_spotify_world}, {"accesos de Spotify", test_links},
-        {"otros mods", test_interop}, {"atajos", test_shortcuts}, {"eco", test_echo}, {"app: partida larga", test_long_run}};
+        {"otros mods", test_interop}, {"atajos", test_shortcuts}, {"eco", test_echo}, {"app: reproductor en el móvil nativo", test_native_player}, {"app: partida larga", test_long_run}};
     // Segundo argumento: parte del nombre de una prueba, o "2/6" para repartirlas en seis procesos.
     std::string only = argc > 2 ? argv[2] : "";
     size_t part = 0, parts = 1, at = 0;

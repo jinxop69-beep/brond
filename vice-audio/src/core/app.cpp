@@ -1,6 +1,7 @@
 #include "core/app.h"
 #include "core/text.h"
 #include <chrono>
+#include <tuple>
 
 namespace va {
 
@@ -92,6 +93,7 @@ void App::shutdown() {
 
 void App::stand_down(bool for_good) noexcept {
     try {
+        game_.phone_native(false);
         open_panel(false);
         toast_until_ = -1;
         engine_.set_playing(false);
@@ -327,6 +329,7 @@ void App::change(Setting id, int dir) {
         break;
     }
     case Setting::PhoneIcon: if (!phone_ui_) return; cfg_.phone_app = !cfg_.phone_app; game_.phone_icon(cfg_.phone_app); break;
+    case Setting::PhoneNative: if (!phone_ui_ || !cfg_.phone_app) return; cfg_.phone_native = !cfg_.phone_native; break; // se aplica en el fotograma siguiente
     case Setting::AutoHide: {
         static constexpr float t[] = {0, 6, 12, 30};
         cfg_.ui_auto_hide = cycle(t, cfg_.ui_auto_hide, step);
@@ -409,6 +412,7 @@ Row App::row(Setting id) const {
     case Setting::DuckLevel: return make("Volumen bajo", pct(cfg_.duck_level), true, cfg_.duck_level);
     case Setting::Wheel: return make("Emisora en la rueda", carrier_name());
     case Setting::PhoneIcon: return phone_ui_ ? make("Icono en el móvil", on(cfg_.phone_app)) : make("Icono en el móvil", "No disponible", false);
+    case Setting::PhoneNative: return phone_ui_ && cfg_.phone_app ? make("Móvil nativo (prueba)", on(cfg_.phone_native)) : make("Móvil nativo (prueba)", "No disponible", false);
     case Setting::AutoHide: return make("Ocultar solo", cfg_.ui_auto_hide > 0 ? std::to_string(int(cfg_.ui_auto_hide)) + " s" : "No");
     case Setting::Popups: return make("Avisos flotantes", on(cfg_.ui_popups));
     case Setting::Rescan: return make("Volver a buscar", es_.scanning ? "Buscando..." : "", false);
@@ -453,6 +457,10 @@ std::string App::help(Setting id) const {
         : tile_ == Tile::Shown ? "Ya está en la pantalla de inicio del móvil"
         : tile_ == Tile::Refused ? "VISE no lo ha aceptado. Abre este menú con el móvil en la mano"
         : "Aparece al abrir el móvil; si no lo ves, mira en la página siguiente";
+    case Setting::PhoneNative: return !phone_ui_ || !cfg_.phone_app ? "Necesita el icono en el móvil"
+        : !cfg_.phone_native ? "El icono abre unas filas de texto del propio móvil, sin ventana"
+        : native_.refused ? "El juego o VISE no lo admiten: el icono abre este menú"
+        : native_.rows ? "Guarda y saca el móvil. Este menú sigue en su tecla" : "Se comprueba al poner el icono";
     case Setting::Missions:
         if (mission_ < 0 && (cfg_.missions == MissionMode::Always || cfg_.missions == MissionMode::Duck)) return "VISE no informa de las misiones: calla solo si hace falta";
         return cfg_.missions == MissionMode::Auto ? "Calla si la misión controla la radio" : "";
@@ -894,6 +902,7 @@ void App::tick(double now, const Input& in) {
     }
 
     std::copy(std::begin(s.phone_rect), std::end(s.phone_rect), phone_rect_);
+    step_phone_player(s, now);
     if (panel_ && (s.blocked || !window() || (docked_ && !s.phone_open))) open_panel(false); // cinemática, o guardó el móvil
     if (s.app_launch) {
         if (window() && !hosted_ && s.phone_open && !s.blocked) { open_panel(false); open_panel(true, true); }
@@ -1030,6 +1039,83 @@ void App::tell_others(const GameState& s) { // diez veces por segundo
     interop_->publish(o);
 }
 
+std::pair<std::string, std::string> App::song() const {
+    if (cfg_.source == Source::Local) return {es_.has_track ? es_.track.title : es_.scanning ? "Buscando música..." : es_.error, es_.track.artist};
+    return {ms_.available ? ms_.track.title : ms_.fault ? "Windows no responde; reintentando" : ms_.running ? "Pulsa reproducir una vez en Spotify" : "Abre Spotify para controlarlo", ms_.track.artist};
+}
+
+bool App::phone_option_ok(PhoneOption o) const {
+    const bool sp = cfg_.source == Source::Spotify;
+    switch (o) {
+    case PhoneOption::Previous: return sp ? ms_.available && ms_.can_prev : es_.has_track;
+    case PhoneOption::Louder: case PhoneOption::Quieter: return volume() >= 0;
+    case PhoneOption::Source: return media_ && cfg_.spotify_enabled;
+    case PhoneOption::Full: return window();
+    default: return true;
+    }
+}
+
+std::string App::phone_line(PhoneOption o) const {
+    const auto level = [&] { return " (" + std::to_string(int(std::lround(volume() * 100))) + " %)"; };
+    std::string t;
+    switch (o) {
+    case PhoneOption::Now: {
+        const auto [title, artist] = song();
+        const bool have = cfg_.source == Source::Local ? es_.has_track : ms_.available;
+        t = !on_here() ? "Encender Vice Music" : !have ? title : (sounding() ? "Suena: " : "Pausa: ") + title + (artist.empty() ? "" : " · " + artist);
+        break;
+    }
+    case PhoneOption::Previous: t = "Canción anterior"; break;
+    case PhoneOption::Louder: t = "Subir volumen" + level(); break;
+    case PhoneOption::Quieter: t = "Bajar volumen" + level(); break;
+    case PhoneOption::Source: t = std::string("Fuente: ") + (cfg_.source == Source::Spotify ? "Spotify" : "tu música"); break;
+    case PhoneOption::Output: t = "Salida: " + row(Setting::OutputRow).value; break;
+    default: t = "Abrir el menú completo";
+    }
+    std::replace(t.begin(), t.end(), '~', '-'); // el juego usa esos signos para colores y botones
+    std::replace(t.begin(), t.end(), '<', '(');
+    std::replace(t.begin(), t.end(), '>', ')');
+    return sanitize_utf8(t, 60);
+}
+
+// Reproductor de texto en la pantalla del propio móvil. Las dos primeras filas se leen al abrirse y no cambian: solo
+// pueden decir lo que hacen siempre. La tercera, si el juego la admite, enseña la canción y las demás opciones.
+void App::step_phone_player(const GameState& s, double now) {
+    const PhoneScreen was = native_;
+    native_ = s.native;
+    game_.phone_native(cfg_.phone_native && cfg_.phone_app && !hosted_);
+    if (!cfg_.phone_native || !native_.rows || !s.phone_open) { option_ = PhoneOption::Now; next_words_ = 0; return; }
+    if (native_.up != was.up) option_ = PhoneOption::Now;
+    if (native_.rows != was.rows) next_words_ = 0;
+    const bool three = native_.rows == 3;
+    if (native_.up && !panel_ && !s.blocked) {
+        const auto full = [&] { if (window()) open_panel(true, true); };
+        for (int i = 0; i < native_.pressed[0]; ++i) three ? skip(true) : toggle_play();
+        for (int i = 0; i < native_.pressed[1]; ++i) {
+            if (!three) skip(true);
+            else if (!native_.live) { full(); break; } // sin la tercera fila no se vería qué se elige
+            else do option_ = PhoneOption((int(option_) + 1) % int(PhoneOption::Count)); while (!phone_option_ok(option_));
+        }
+        if (native_.pressed[0] && three) option_ = PhoneOption::Now; // que se vea la canción nueva
+        for (int i = 0; three && native_.live && i < native_.pressed[2] && !panel_; ++i) switch (option_) {
+            case PhoneOption::Now: toggle_play(); break;
+            case PhoneOption::Previous: skip(false); break;
+            case PhoneOption::Louder: change(Setting::Volume, 1); break;
+            case PhoneOption::Quieter: change(Setting::Volume, -1); break;
+            case PhoneOption::Source: change(Setting::SourceRow, 1); break;
+            case PhoneOption::Output: change(Setting::OutputRow, 1); break;
+            default: full();
+        }
+        for (int n : native_.pressed) if (n) next_words_ = 0;
+    }
+    if (now < next_words_) return;
+    next_words_ = now + 0.25;
+    if (!phone_option_ok(option_)) option_ = PhoneOption::Now;
+    PhoneWords w;
+    w.row = {three ? "Siguiente canción" : "Reproducir o pausar", three ? "Cambiar opción" : "Siguiente canción", three ? phone_line(option_) : ""};
+    game_.phone_words(w);
+}
+
 void App::publish(double now) {
     const bool panel = panel_ && window(), toast = !panel_ && cfg_.ui_popups && window() && now < toast_until_;
     if (!panel && !toast) { // reposo: sin copias de texto en cada fotograma
@@ -1052,18 +1138,15 @@ void App::publish(double now) {
     v.scale = cfg_.ui_scale;
     v.opacity = cfg_.ui_opacity;
     v.animations = cfg_.ui_animations;
+    std::tie(v.title, v.artist) = song();
     if (cfg_.source == Source::Local) {
         v.playing = sounding();
-        v.title = es_.has_track ? es_.track.title : es_.scanning ? "Buscando música..." : es_.error;
-        v.artist = es_.track.artist;
         v.album = es_.track.album;
         v.cover = es_.cover;
         v.position = es_.position;
         v.duration = es_.duration;
     } else {
         v.playing = ms_.playing;
-        v.title = ms_.available ? ms_.track.title : ms_.fault ? "Windows no responde; reintentando" : ms_.running ? "Pulsa reproducir una vez en Spotify" : "Abre Spotify para controlarlo";
-        v.artist = ms_.track.artist;
         v.album = ms_.track.album;
         v.cover = ms_.cover;
         v.position = ms_.position;

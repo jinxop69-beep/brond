@@ -1,5 +1,15 @@
 # Cambios
 
+## 0.6.4 (27 de diciembre de 2026) – Reproductor en el propio móvil
+
+Sin probar dentro del juego. Detalle en `INFORME-0.6.4.md`.
+
+### Nuevo
+
+- **Experimental y apagado: el icono de Vice Music abre un reproductor de texto en la pantalla Ajustes del móvil**, sin ventana ni overlay. Canción, artista, pausa, anterior, siguiente, volumen, Spotify y salida, en dos o tres filas. Se activa en Ajustes → "Móvil nativo (prueba)" y necesita VISE 1.1.0.
+- Todo vuelve a su sitio al salir de la pantalla. Ajustes, desde su propio icono, no cambia.
+- El menú completo sigue igual. Si no activas la opción, nada cambia respecto a la 0.6.3.
+
 ## 0.6.3 (27 de diciembre de 2026) – Llamadas, controles y acústica
 
 Sin probar dentro del juego. Detalle en `INFORME-0.6.3.md`.

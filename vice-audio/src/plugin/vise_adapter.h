@@ -2,6 +2,7 @@
 #include "core/retry.h"
 #include "core/wardrobe.h"
 #include "game/adapter.h"
+#include "plugin/native_phone.h"
 #include <functional>
 #include <vise.hpp>
 #include <vise/game_ui.hpp>
@@ -29,7 +30,10 @@ public:
     void hold_gesture_controls() override;
     const std::vector<uint32_t>& stations() const override { return stations_; }
     void phone_icon(bool on) override { want_icon_ = on; }
+    void phone_native(bool on) override;
+    void phone_words(const PhoneWords& w) override { native_.words(w); }
     void phone_claim(bool on) override;
+    void phone_let_go(); // al descargar el complemento: no queda nada nuestro en Ajustes
     void also_ours(uint32_t station) { added_ = station; } // emisora que ha añadido otra biblioteca para nosotros
 
 private:
@@ -38,6 +42,8 @@ private:
     template <class R, class... A> R maybe(int slot, R def, uint64_t hash, A... a);
     void poll_ui(double now);
     void poll_phone(double now);
+    void drop_tile();
+    bool add_native_tile(uint64_t key);
     bool read_call(double now);
     void read_stations();
     int read_worn(vise::NativeHandle ped, uint32_t character, double now);
@@ -66,6 +72,9 @@ private:
     bool calling_ = false, connected_ = false;
     double call_seen_ = -1, ring_since_ = -1;
     Wardrobe wardrobe_;
+    NativePhone native_;
+    bool want_native_ = false, native_no_ = false, cloned_ = false; // cloned_: el icono lleva a la pantalla prestada
+    uint64_t fills_at_add_ = 0;
     bool want_icon_ = false, claimed_ = false;
     int icon_tries_ = 0, icon_looks_ = 0;
     double next_icon_ = 0, next_list_ = 0;

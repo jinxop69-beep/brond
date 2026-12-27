@@ -1,8 +1,8 @@
-# Estado de las funciones en 0.6.3
+# Estado de las funciones en 0.6.4
 
 **Comprobado dentro de GTA VI, por un usuario, con la 0.6.0 y LMB 0.9.1:** VISE carga el mod, Vice Music se abre, detecta Spotify y la música se oye al bajar del coche. La misma prueba encontró los fallos que corrigió la 0.6.2.
 
-**Todo lo demás, incluido lo nuevo de la 0.6.2 y la 0.6.3, está sin comprobar en el juego.** No he tenido acceso a él, a la aplicación de Spotify ni a un mando físico. El detalle de lo nuevo está en `INFORME-0.6.3.md`.
+**Todo lo demás, incluido lo nuevo desde la 0.6.2 hasta la 0.6.4, está sin comprobar en el juego.** No he tenido acceso a él, a la aplicación de Spotify ni a un mando físico. El detalle de lo nuevo está en `INFORME-0.6.4.md` e `INFORME-0.6.3.md`.
 
 | Grupo | Qué significa |
 |---|---|
@@ -87,6 +87,7 @@
 | Reaccionar a combates | Sin comprobar cuánto tarda en apagarse |
 | Reaccionar al motor apagado | Sin comprobar con motores averiados o al arrancar |
 | Atajos del mando sin abrir nada | Pueden chocar con acciones del juego |
+| `phone_native` | Reproductor de texto en la pantalla Ajustes del móvil. Falta confirmar en el juego que existen dos de los textos; si no, usa el icono normal |
 | `vicehook_station` | Emisora propia añadida por ViceHook. Sus autores no la dan por comprobada en la rueda |
 | `wheel_station` | Sustituye una emisora hasta reiniciar. No recomendada |
 
@@ -100,7 +101,7 @@ Con ellas apagadas no se hace ninguna consulta al juego para detectarlas.
 | Filtros, graves y eco con Spotify | Exigiría capturar su sonido |
 | Sonido de túnel | Sin función verificada |
 | Obstáculos sueltos entre el coche y tú | La nativa existe, pero no está documentado qué significan dos de sus argumentos |
-| Vice Music dibujada en el cristal del móvil | VISE no lo ofrece; su alternativa activa el overlay |
+| Vice Music dibujada en el cristal del móvil | VISE no lo ofrece; su alternativa activa el overlay. ViceHook sí puede, con enganches de DirectX y sin probar con Frame Generation: ver `INFORME-0.6.4.md` |
 | Distinguir el gimnasio o una tienda | No hay identificadores verificados. La música sigue sonando en ambos |
 | Emisora propia solo con VISE | No permite añadirla, solo sustituir una original. Alternativa opcional con ViceHook, en `INFORME-0.6.3.md` |
 | Identificar el coche personal con certeza | VISE no tiene una función comprobada; ver `INFORME-0.6.2.md` |

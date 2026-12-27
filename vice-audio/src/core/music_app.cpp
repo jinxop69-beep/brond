@@ -305,6 +305,7 @@ MusicApp::Content MusicApp::content(const Page& p) {
         v.back().help = "Conversaciones, misiones, combates, natación, cargas...";
         v.push_back(title("Aplicación"));
         setting(Setting::PhoneIcon, Icon::Phone);
+        setting(Setting::PhoneNative, Icon::Phone);
         setting(Setting::AutoHide, Icon::Clock);
         setting(Setting::Popups, Icon::Chat);
         setting(Setting::Rescan, Icon::Refresh);

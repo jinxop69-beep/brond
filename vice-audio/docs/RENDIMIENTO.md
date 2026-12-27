@@ -1,5 +1,7 @@
 # Informe de rendimiento de 0.6.0
 
+La 0.6.4 no añade nada al fotograma con `phone_native` apagado. Encendido, lee una vez por fotograma el estado del móvil, sin funciones nativas. No se ha medido en el juego.
+
 En la 0.6.3, con Vice Music abierta se retienen algunas acciones más por fotograma, y la ventana deja de pedir ponerse encima en cada dibujo. Mismo peor caso medio: 7,8 nativas por fotograma y 0,23 µs. En Wine, la mediana del `.asi` es de 115 µs. No se ha medido en el juego.
 
 La 0.6.2 añadió poco al hilo del juego: la lista de emisoras, que solo se lee con Ajustes o Vice Music abiertos, y, en el coche, el estado del motor, el modelo al subir y si es robado, una vez por segundo. En el anfitrión simulado, el peor caso medio sigue en 7,8 nativas por fotograma y 0,22 µs de coste propio. Con Vice Music abierta se añaden entre 40 y 80 llamadas por fotograma para retener los controles del menú. No se ha medido en el juego.

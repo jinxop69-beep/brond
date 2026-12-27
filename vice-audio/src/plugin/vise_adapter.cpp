@@ -1,4 +1,5 @@
 #include "plugin/vise_adapter.h"
+#include "core/joaat.h"
 #include "core/text.h"
 #include <algorithm>
 #include <cstddef>
@@ -12,17 +13,6 @@ namespace n = vise::natives;
 namespace {
 constexpr uint32_t kRadioOff = 0x077E9145; // hash documentado de "OFF"
 
-constexpr uint32_t joaat(std::string_view s) {
-    uint32_t h = 0;
-    for (char c : s) {
-        h += uint8_t(c >= 'A' && c <= 'Z' ? c + 32 : c);
-        h += h << 10;
-        h ^= h >> 6;
-    }
-    h += h << 3;
-    h ^= h >> 11;
-    return h + (h << 15);
-}
 // Nombres de acciones del menú oficial de VISE (vise-menu, MIT). Se dividen por lo que las pulsa.
 constexpr uint32_t kMenu[] = { // cruceta y menús: siempre
     joaat("INPUT_GAME_MENU_UP"), joaat("INPUT_GAME_MENU_DOWN"), joaat("INPUT_GAME_MENU_LEFT"), joaat("INPUT_GAME_MENU_RIGHT"),
@@ -72,7 +62,8 @@ ViseAdapter::Compat ViseAdapter::check(const vise_host_api_v1* h, std::string& b
 }
 
 ViseAdapter::ViseAdapter(const vise_host_api_v1* host, GameUiGetter ui, Options o)
-    : host_(host), get_ui_(std::move(ui)), want_notices_(o.notices), want_wheel_(o.wheel), station_(std::move(o.station)) {}
+    : host_(host), get_ui_(std::move(ui)), want_notices_(o.notices), want_wheel_(o.wheel), station_(std::move(o.station)),
+      native_(ui_, [this](vise_log_level_t l, std::string_view m) { log(l, m); }) {}
 
 void ViseAdapter::log(vise_log_level_t l, std::string_view m) const {
     const std::string s = "[Vice Audio] " + std::string(m);
@@ -122,11 +113,7 @@ template <class R, class... A> R ViseAdapter::maybe(int slot, R def, uint64_t ha
     return def;
 }
 
-// La tabla crece por el final: un VISE anterior puede no traer la función.
-template <class F> bool ViseAdapter::has(F vise_gameui_api_v1::*f) const {
-    const auto at = size_t(reinterpret_cast<const char*>(&(ui_.*f)) - reinterpret_cast<const char*>(&ui_));
-    return ui_ready_ && ui_.size >= at + sizeof(F) && ui_.*f;
-}
+template <class F> bool ViseAdapter::has(F vise_gameui_api_v1::*f) const { return ui_ready_ && gameui_has(ui_, f); }
 
 namespace {
 // Icono propio: disco con tres barras, sin archivos. 128 x 128, RGBA.
@@ -164,11 +151,8 @@ void ViseAdapter::poll_phone(double now) {
 
     // Poner el icono es lo único que hace escribir a VISE en el guion del móvil.
     if (!want_icon_) {
-        if (app_id_ && has(&vise_gameui_api_v1::phone_app_remove)) ui_.phone_app_remove(ui_.ctx, app_id_);
-        app_id_ = 0;
-        icon_tries_ = icon_looks_ = 0;
-        next_icon_ = 0;
-        tile_ = Tile::None;
+        drop_tile();
+        icon_tries_ = 0;
     } else if (!app_id_ && now >= next_icon_) { // VISE puede no estar listo todavía
         next_icon_ = now + (icon_tries_ < 4 ? 3 : 60); // cinco intentos seguidos; después, uno por minuto
         icon_tries_ = std::min(icon_tries_ + 1, 6);
@@ -176,7 +160,7 @@ void ViseAdapter::poll_phone(double now) {
         const auto px = music_icon();
         if (has(&vise_gameui_api_v1::picture_rgba) && has(&vise_gameui_api_v1::phone_app_add) && has(&vise_gameui_api_v1::phone_app_poll)
             && ui_.picture_rgba(ui_.ctx, "vice_audio_music", 128, 128, px.data(), px.size(), &key) == VISE_OK && key)
-            ui_.phone_app_add(ui_.ctx, "vice_audio_music", "Vice Music", key, &app_id_); // con el móvil cerrado queda en espera y da el número igual
+            if (!add_native_tile(key)) ui_.phone_app_add(ui_.ctx, "vice_audio_music", "Vice Music", key, &app_id_); // con el móvil cerrado queda en espera y da el número igual
         tile_ = app_id_ ? Tile::Asked : icon_tries_ < 5 ? Tile::None : Tile::Refused;
         if (app_id_) log(VISE_LOG_INFO, "Icono de Vice Music pedido");
         else if (icon_tries_ == 5) log(VISE_LOG_WARN, "El movil no acepto el icono; abre Vice Music con el atajo del menu");
@@ -186,14 +170,67 @@ void ViseAdapter::poll_phone(double now) {
             for (uint32_t i = 0; i < std::min(home_.count, uint32_t(VISE_GAMEUI_PHONE_HOME_MAX)); ++i)
                 if (home_.apps[i].id == app_id_) tile_ = Tile::Shown;
             if (tile_ == Tile::Shown) log(VISE_LOG_INFO, "Icono visible en el movil");
-            else if (++icon_looks_ == 10) log(VISE_LOG_WARN, "El icono no aparece en la pagina abierta del movil; mira en las siguientes");
+            else if (++icon_looks_ == 10 && cloned_ && home_.page_count <= 1 && native_.fills() == fills_at_add_) icon_looks_ = 0; // hasta que no se guarde y saque el móvil no puede llegar
+            else if (icon_looks_ == 10 && cloned_ && home_.page_count <= 1) { // VISE solo lo pone si Ajustes está en la pantalla
+                log(VISE_LOG_WARN, "Movil nativo: el icono no aparece; se vuelve al normal");
+                native_no_ = true;
+                drop_tile();
+            } else if (icon_looks_ == 10) log(VISE_LOG_WARN, "El icono no aparece en la pagina abierta del movil; mira en las siguientes");
         }
     }
     slow_.tile = tile_;
     if (app_id_) {
         uint32_t opened = 0;
-        slow_.app_launch = ui_.phone_app_poll(ui_.ctx, app_id_, &opened) == VISE_OK && opened == app_id_;
+        slow_.app_launch = ui_.phone_app_poll(ui_.ctx, app_id_, &opened) == VISE_OK && opened == app_id_
+                        && !(cloned_ && native_.launched(now)); // la enseña el propio móvil; si no estaba lista, el menú completo
     }
+}
+
+void ViseAdapter::drop_tile() {
+    native_.drop(); // antes que el icono: mientras existe, Ajustes es solo nuestra
+    if (app_id_ && has(&vise_gameui_api_v1::phone_app_remove)) ui_.phone_app_remove(ui_.ctx, app_id_);
+    app_id_ = 0;
+    cloned_ = false;
+    icon_looks_ = 0;
+    next_icon_ = 0;
+    tile_ = Tile::None;
+}
+
+// true: ya hay icono, o hay que volver a intentarlo dentro de un momento. false: que se ponga el normal.
+bool ViseAdapter::add_native_tile(uint64_t key) {
+    if (!want_native_ || native_no_) return false;
+    const auto no = [&](const char* why) {
+        native_no_ = true;
+        log(VISE_LOG_WARN, std::string("Movil nativo no disponible: ") + why + ". Se pone el icono normal");
+        return false;
+    };
+    if (!ui_ready_ || !native_.offered()) return no("hace falta VISE 1.1.0 o posterior");
+    uint32_t id = 0;
+    const vise_status_t st = ui_.phone_app_add_clone(ui_.ctx, "vice_audio_music", "Vice Music", key, NativePhone::kSettings, &id);
+    if (!id) return st == VISE_ERR_UNAVAILABLE && icon_tries_ < 4 ? true : no(st == VISE_ERR_ALREADY_REGISTERED ? "otro mod usa la pantalla Ajustes" : "VISE rechazo el icono");
+    // Solo ahora: VISE da Ajustes a un único mod, así que comprobar los textos no puede pisar los de otro.
+    const auto c = native_.check();
+    if (c == NativePhone::Check::Yes) {
+        app_id_ = id;
+        cloned_ = true;
+        fills_at_add_ = native_.fills();
+        native_.take(id);
+        return true;
+    }
+    ui_.phone_app_remove(ui_.ctx, id);
+    return c == NativePhone::Check::Later && icon_tries_ < 4 ? true : no("el juego no confirma los textos de Ajustes");
+}
+
+void ViseAdapter::phone_native(bool on) {
+    if (on == want_native_) return;
+    want_native_ = on;
+    native_no_ = false;
+    icon_tries_ = 0;
+    drop_tile(); // se vuelve a pedir enseguida, de la otra clase
+}
+
+void ViseAdapter::phone_let_go() {
+    if (cloned_) drop_tile();
 }
 
 void ViseAdapter::phone_claim(bool on) {
@@ -318,6 +355,7 @@ Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
 GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need) {
     GameState s;
     now_ = now;
+    native_.poll(now); // antes que nada: sus textos vuelven a su sitio aunque el juego no esté para consultas
     if (now < retry_at_) return s;
     failed_ = false;
     poll_ui(now);
@@ -399,6 +437,8 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
     }
     s = slow_;
     slow_.app_launch = false; // una sola vez
+    s.native = native_.take_state();
+    s.native.refused = want_native_ && native_no_;
     if (s.ready && !s.blocked && need.ears) s.worn = read_worn(ped, s.character, now);
     if (s.ready && s.in_vehicle && need.cabin && s.vehicle.valid()) { // ventanillas y puertas del coche en el que va, a 4 Hz
         if (now >= next_cabin_ || !(cabin_of_ == s.vehicle)) {

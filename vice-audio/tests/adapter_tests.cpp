@@ -1,5 +1,6 @@
 #include "fake_host.h"
 #include "plugin/vise_adapter.h"
+#include <functional>
 #include <chrono>
 #include <cmath>
 #include <utility>
@@ -23,6 +24,7 @@ static uint32_t launched = 0, claim = 0;
 static int add_refusals = 0, home_reads = 0;
 static bool landed = false;
 static bool in_tick = false;
+#include "fake_phone.h"
 static bool gameui(vise_gameui_api_v1& t) {
     t = {};
     t.size = sizeof t; t.version = VISE_GAMEUI_API_VERSION; t.available = 1;
@@ -51,7 +53,93 @@ static bool gameui(vise_gameui_api_v1& t) {
     return true;
 }
 
+static bool native_ui(vise_gameui_api_v1& t) { gameui(t); fake_phone_table(t); return true; }
+
+static void test_native_phone() {
+    struct Rig {
+        FakePhone p; FakeWorld q; ViseAdapter o; double u = 1; GameState s;
+        explicit Rig(std::function<bool(vise_gameui_api_v1&)> ui = native_ui) : o(&q.api, ui, {}) { fp = &p; }
+        void start() { o.phone_icon(true); o.phone_native(true); o.phone_words({{"Siguiente", "Cambiar", "Suena: A"}}); run(1); }
+        GameState& tick(double d = 0.02) { in_tick = true; s = o.poll(u += d, {}, kFoot); in_tick = false; return s; }
+        void run(double secs) { bool launched = false; for (double t = 0; t < secs; t += 0.02) launched = tick().app_launch || launched; s.app_launch = launched; }
+        void open() { p.open = true; ++p.fills; run(0.3); }
+        void enter() { p.focus_clone(); tick(); p.press_tile(); run(0.4); }
+    };
+    { // el camino entero, con tres filas
+        Rig r; r.start();
+        CHECK(r.p.clone_of == FakePhone::kStock && r.s.native.rows == 3 && !r.s.native.up && r.p.clean());
+        r.open(); CHECK(r.p.clean()); r.run(4); CHECK(r.s.tile == Tile::Shown);
+        // Ajustes desde su propio icono: la del juego.
+        r.p.focus_stock(); r.tick(); r.p.press_tile(); r.run(1);
+        CHECK(r.p.line[0] == "Fondo" && r.p.line[1] == "Tono" && r.p.third().empty() && r.p.clean() && !r.s.native.up);
+        r.p.press("WALLPAPER"); CHECK(r.p.stock_actions == 1);
+        // Desde el nuestro.
+        r.p.screen = false; r.enter();
+        CHECK(!r.s.app_launch && r.s.native.up && r.s.native.live && r.p.line[0] == "Siguiente" && r.p.line[1] == "Cambiar" && r.p.third() == "Suena: A" && r.p.rows == 2);
+        const int w = r.p.writes; r.run(2); CHECK(r.p.writes == w); // sin cambios no se escribe nada
+        r.o.phone_words({{"Siguiente", "Cambiar", "Suena: B"}}); r.run(0.2); CHECK(r.p.third() == "Suena: B" && r.p.writes == w + 1);
+        for (const char* k : {"WALLPAPER", "RINGTONE", "PLUGIN_SCANNER", "PLUGIN_CLONER"}) r.p.press(k);
+        r.p.press("RINGTONE"); CHECK(r.p.stock_actions == 1);
+        r.tick(); CHECK((r.s.native.pressed == std::array<int, 3>{1, 2, 1})); r.tick(); CHECK((r.s.native.pressed == std::array<int, 3>{}));
+        // El menú completo encima no la suelta; el juego reconstruye la pantalla: se vuelve a poner la fila.
+        r.o.phone_claim(true); r.run(0.5); CHECK(r.p.overlay == r.p.tile && r.s.native.up); r.o.phone_claim(false); r.run(0.2); CHECK(r.s.native.up);
+        r.p.build(); r.run(0.3); CHECK(r.p.third() == "Suena: B");
+        // Mover el foco, guardar el móvil, apagarlo o descargar el complemento: todo vuelve a su sitio.
+        r.p.focus_stock(); r.tick(); CHECK(r.p.clean() && !r.s.native.up); r.p.build(); CHECK(r.p.line[0] == "Fondo");
+        r.enter(); CHECK(r.s.native.up); r.p.open = r.p.screen = false; r.tick(); CHECK(r.p.clean());
+        r.open(); r.enter(); CHECK(r.s.native.up); in_tick = true; r.o.phone_native(false); in_tick = false; CHECK(r.p.clean() && !r.p.tile);
+        r.run(4); CHECK(r.p.tile && !r.p.clone_of && !r.s.native.rows); // el icono de siempre
+        r.o.phone_native(true); r.run(4); CHECK(r.p.clone_of && r.s.native.rows == 3 && !r.s.native.refused);
+        r.p.screen = false; r.enter(); CHECK(r.s.native.up);
+        r.p.field = 0; r.p.screen = false; r.o.phone_let_go(); CHECK(r.p.clean() && !r.p.tile); // fuera del fotograma, como al cerrar
+    }
+    { // el juego deja de contestar con la pantalla puesta: se devuelve igual
+        Rig r; r.start(); r.open(); r.enter(); CHECK(r.s.native.up);
+        r.q.fail_status = VISE_ERR_UNAVAILABLE; r.p.open = false; r.tick(); CHECK(r.p.clean());
+    }
+    { // el juego no confirma la tercera fila: dos, y ninguna escritura en vivo
+        Rig r; r.p.title.erase(FakePhone::kPlugin); r.start(); r.open(); r.enter();
+        CHECK(r.s.native.rows == 2 && r.s.native.up && !r.s.native.live && r.p.watches.empty() && !r.p.writes && r.p.line[1] == "Cambiar");
+        r.p.focus_stock(); r.tick(); CHECK(r.p.clean());
+    }
+    { // el texto existe, pero la fila no aparece: avisa y la próxima vez usa dos
+        Rig r; r.p.bind = false; r.start(); r.open(); r.enter(); CHECK(r.s.native.rows == 3 && !r.s.native.live);
+        r.run(4); CHECK(r.q.log.find("no respondio") != std::string::npos && r.s.native.rows == 3);
+        r.p.focus_stock(); r.tick(); CHECK(r.p.clean()); r.p.focus_clone(); r.run(0.2); CHECK(r.s.native.rows == 2 && r.s.native.up);
+    }
+    { // sin el texto documentado, sin lector de pulsaciones, con Ajustes ocupada o con un VISE anterior: icono normal y nada tocado
+        for (int k = 0; k < 5; ++k) {
+            Rig r(k == 4 ? std::function<bool(vise_gameui_api_v1&)>([](vise_gameui_api_v1& t) { native_ui(t); t.size = uint32_t(offsetof(vise_gameui_api_v1, phone_select_watch)); return true; }) : native_ui);
+            if (k == 0) r.p.title.erase(FakePhone::kWall);
+            if (k == 1) r.p.title.erase(FakePhone::kTone);
+            if (k == 2) r.p.select_status = VISE_ERR_NOT_SUPPORTED;
+            if (k == 3) r.p.clone_status = VISE_ERR_ALREADY_REGISTERED;
+            r.start(); r.run(4);
+            CHECK(r.p.tile && !r.p.clone_of && !r.s.native.rows && r.s.native.refused && r.p.clean() && r.q.log.find("Movil nativo no disponible") != std::string::npos);
+            r.open(); r.p.focus_clone(); r.tick(); r.p.launch = r.p.tile; r.run(0.4); CHECK(r.s.app_launch && r.p.clean());
+        }
+    }
+    { // todavía no está listo: lo reintenta y acaba poniéndolo
+        Rig r; r.p.text_status = VISE_ERR_UNAVAILABLE; r.start(); CHECK(!r.p.tile && !r.s.native.refused);
+        r.p.text_status = VISE_OK; r.run(4); CHECK(r.p.clone_of && r.s.native.rows == 3);
+        // y si falla al prepararla, se abre el menú completo y no queda nada a medias
+        r.open(); r.p.text_status = VISE_ERR_OUT_OF_MEMORY; r.p.focus_clone(); r.run(0.2); CHECK(!r.s.native.up && r.p.clean());
+        r.p.press_tile(); r.run(0.4); CHECK(r.s.app_launch && r.p.clean() && r.p.line[0] == "Fondo");
+        r.p.text_status = VISE_OK; r.run(40); CHECK(r.s.native.up);
+    }
+    { // el icono no llega a la pantalla: solo cuenta después de guardar y sacar el móvil
+        Rig r; r.p.lands = false; r.p.open = true; r.start(); r.run(30); CHECK(r.p.clone_of && !r.s.native.refused);
+        ++r.p.fills; r.run(30); CHECK(!r.p.clone_of && r.p.tile && r.s.native.refused);
+    }
+    { // las filas no se dejan forzar: sin tercera fila
+        Rig r; r.start(); r.p.rows_status = VISE_ERR_NOT_SUPPORTED; r.open(); r.p.focus_clone(); r.run(3); CHECK(r.s.native.up && r.s.native.rows == 2);
+        r.p.focus_stock(); r.tick(); CHECK(r.p.clean());
+    }
+    fp = nullptr;
+}
+
 int main() {
+    test_native_phone();
     FakeWorld w;
     std::string b;
     using C = ViseAdapter::Compat;

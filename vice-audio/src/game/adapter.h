@@ -1,5 +1,7 @@
 #pragma once
 #include "core/acoustics.h"
+#include <array>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -7,6 +9,16 @@ namespace va {
 
 enum class Wheel { Unavailable, Tuned, NotTuned };
 enum class Tile { None, Asked, Shown, Refused }; // icono de Vice Music en el móvil: pedido, visto en su pantalla o rechazado
+// Reproductor en una pantalla del propio móvil (experimental, apagado de fábrica).
+struct PhoneScreen {
+    int rows = 0;       // 0: no se puede o no se ha pedido; 2: dos filas fijas; 3: además, una que cambia
+    bool up = false;    // el foco está en nuestro icono: la pantalla es nuestra
+    bool live = false;  // la tercera fila enseña nuestro texto
+    bool refused = false; // pedida, y VISE o el juego no la admiten
+    std::array<int, 3> pressed{}; // pulsaciones de cada fila desde la última consulta
+};
+struct PhoneWords { std::array<std::string, 3> row; };
+
 enum class Block { None, Loading, Switch, Cutscene };
 
 // Lo que hace falta saber ahora: el resto no se le pregunta al juego.
@@ -48,6 +60,7 @@ struct GameState {
     bool phone_open = false;
     Tile tile = Tile::None;
     float phone_rect[4] = {};    // de 0 a 1
+    PhoneScreen native;
     bool app_launch = false;     // acaba de pulsar el icono de Vice Music
     // Datos del vehículo emisor pedido a poll():
     bool source_ok = false; // existe, no está destruido ni hundido
@@ -75,6 +88,8 @@ public:
     virtual const std::vector<uint32_t>& stations() const { static const std::vector<uint32_t> none; return none; }
     virtual void hold_gesture_controls() {} // ruedas y móvil, mientras dura la combinación del mando
     virtual void phone_icon(bool) {}  // poner o quitar el icono de Vice Music
+    virtual void phone_native(bool) {} // que el icono abra la pantalla del propio móvil; false lo devuelve todo ya
+    virtual void phone_words(const PhoneWords&) {}
     virtual void phone_claim(bool) {} // la pantalla del móvil la ocupa Vice Music
 };
 
