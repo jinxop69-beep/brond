@@ -1,5 +1,6 @@
 #include "plugin/vise_adapter.h"
 #include "core/text.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <vector>
@@ -22,20 +23,25 @@ constexpr uint32_t joaat(std::string_view s) {
     h ^= h >> 11;
     return h + (h << 15);
 }
-// Selección de acciones del menú oficial de VISE (vise-menu, MIT): dirección, mirada y pausa siguen libres.
-constexpr uint32_t kHeld[] = {
+// Nombres de acciones del menú oficial de VISE (vise-menu, MIT). Se dividen por lo que las pulsa.
+constexpr uint32_t kMenu[] = { // cruceta y menús: siempre
     joaat("INPUT_GAME_MENU_UP"), joaat("INPUT_GAME_MENU_DOWN"), joaat("INPUT_GAME_MENU_LEFT"), joaat("INPUT_GAME_MENU_RIGHT"),
     joaat("INPUT_GAME_MENU_ACCEPT"), joaat("INPUT_GAME_MENU_CANCEL"), joaat("INPUT_GAME_MENU_TAB_LEFT"), joaat("INPUT_GAME_MENU_TAB_RIGHT"),
     joaat("INPUT_FRONTEND_UP"), joaat("INPUT_FRONTEND_DOWN"),
     joaat("INPUT_FRONTEND_LEFT"), joaat("INPUT_FRONTEND_RIGHT"), joaat("INPUT_FRONTEND_ACCEPT"), joaat("INPUT_FRONTEND_CANCEL"),
-    joaat("INPUT_PHONE"), joaat("INPUT_CELLPHONE_CANCEL"), joaat("INPUT_JUMP"), joaat("INPUT_SPRINT"), joaat("INPUT_RELOAD"),
-    joaat("INPUT_OPEN_WHEEL_MENU"), joaat("INPUT_CONTEXT"), joaat("INPUT_VEH_HORN"), joaat("INPUT_VEH_HANDBRAKE")};
+    joaat("INPUT_PHONE"), joaat("INPUT_CELLPHONE_CANCEL"), joaat("INPUT_OPEN_WHEEL_MENU"), joaat("INPUT_CHARACTER_WHEEL"),
+    joaat("INPUT_VEH_NEXT_RADIO"), joaat("INPUT_VEH_PREV_RADIO")};
+constexpr uint32_t kPad[] = { // A, B, X, Y, LB y RB: solo si se navega con el mando
+    joaat("INPUT_JUMP"), joaat("INPUT_SPRINT"), joaat("INPUT_RELOAD"), joaat("INPUT_CONTEXT"), joaat("INPUT_ENTER"), joaat("INPUT_COVER"),
+    joaat("INPUT_DUCK"), joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_MELEE_ATTACK_LIGHT"), joaat("INPUT_MELEE_ATTACK_HEAVY"),
+    joaat("INPUT_VEH_EXIT"), joaat("INPUT_VEH_OPEN_VEHICLE_MENU"), joaat("INPUT_VEH_HANDBRAKE")};
 // Además, mientras se escribe con el teclado: las teclas de andar, conducir y pelear también son letras.
 constexpr uint32_t kTyping[] = {
     joaat("INPUT_MOVE_LR"), joaat("INPUT_MOVE_UD"), joaat("INPUT_MOVE_UP_ONLY"), joaat("INPUT_MOVE_DOWN_ONLY"), joaat("INPUT_MOVE_LEFT_ONLY"),
     joaat("INPUT_MOVE_RIGHT_ONLY"), joaat("INPUT_VEH_ACCELERATE"), joaat("INPUT_VEH_BRAKE"), joaat("INPUT_VEH_MOVE_LR"), joaat("INPUT_VEH_MOVE_UD"),
     joaat("INPUT_VEH_EXIT"), joaat("INPUT_VEH_OPEN_VEHICLE_MENU"), joaat("INPUT_ENTER"), joaat("INPUT_COVER"), joaat("INPUT_DUCK"),
     joaat("INPUT_LOOK_BEHIND"), joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_CHARACTER_WHEEL"), joaat("INPUT_MELEE_ATTACK_LIGHT"), joaat("INPUT_MELEE_ATTACK_HEAVY")};
+constexpr uint32_t kGesture[] = {joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_CHARACTER_WHEEL"), joaat("INPUT_OPEN_WHEEL_MENU"), joaat("INPUT_PHONE")};
 } // namespace
 
 bool ViseAdapter::host_usable(const vise_host_api_v1* h) {
@@ -93,6 +99,8 @@ template <class R, class... A> R ViseAdapter::call(uint64_t hash, A... a) {
     else if constexpr (std::is_same_v<R, float>) return c.return_f32();
     else if constexpr (std::is_same_v<R, int32_t>) return c.return_i32();
     else if constexpr (std::is_same_v<R, uint32_t>) return uint32_t(c.return_u64());
+    else if constexpr (std::is_same_v<R, uint64_t>) return c.return_u64();
+    else static_assert(std::is_void_v<R>, "tipo de retorno sin leer");
 }
 
 template <class R, class... A> R ViseAdapter::maybe(int slot, R def, uint64_t hash, A... a) {
@@ -130,7 +138,7 @@ std::vector<uint8_t> music_icon() {
 constexpr uint32_t kMusicToken = joaat("vice_audio_music");
 } // namespace
 
-void ViseAdapter::poll_phone() {
+void ViseAdapter::poll_phone(double now) {
     slow_.phone_ui = false;
     if (!has(&vise_gameui_api_v1::phone_is_open) || !has(&vise_gameui_api_v1::phone_screen_rect)) return;
     int32_t open = 0;
@@ -144,19 +152,34 @@ void ViseAdapter::poll_phone() {
         if (ok) std::copy(q, q + 4, slow_.phone_rect);
     }
 
-    // Experimental y apagado de fábrica: poner el icono es lo único que hace escribir a VISE en el guion del móvil.
-    if (want_icon_ && !app_id_ && !icon_failed_) {
+    // Poner el icono es lo único que hace escribir a VISE en el guion del móvil.
+    if (!want_icon_) {
+        if (app_id_ && has(&vise_gameui_api_v1::phone_app_remove)) ui_.phone_app_remove(ui_.ctx, app_id_);
+        app_id_ = 0;
+        icon_tries_ = icon_looks_ = 0;
+        next_icon_ = 0;
+        tile_ = Tile::None;
+    } else if (!app_id_ && icon_tries_ < 5 && now >= next_icon_) { // VISE puede no estar listo todavía
+        next_icon_ = now + 3;
+        ++icon_tries_;
         uint64_t key = 0;
         const auto px = music_icon();
         if (has(&vise_gameui_api_v1::picture_rgba) && has(&vise_gameui_api_v1::phone_app_add) && has(&vise_gameui_api_v1::phone_app_poll)
             && ui_.picture_rgba(ui_.ctx, "vice_audio_music", 128, 128, px.data(), px.size(), &key) == VISE_OK && key)
             ui_.phone_app_add(ui_.ctx, "vice_audio_music", "Vice Music", key, &app_id_); // con el móvil cerrado queda en espera y da el número igual
-        icon_failed_ = app_id_ == 0;
-        log(icon_failed_ ? VISE_LOG_WARN : VISE_LOG_INFO, icon_failed_ ? "El movil no acepto el icono; abre Vice Music con el atajo del menu" : "Icono de Vice Music pedido (experimental)");
-    } else if (!want_icon_) {
-        icon_failed_ = false;
-        if (app_id_ && has(&vise_gameui_api_v1::phone_app_remove)) { ui_.phone_app_remove(ui_.ctx, app_id_); app_id_ = 0; }
+        tile_ = app_id_ ? Tile::Asked : icon_tries_ < 5 ? Tile::None : Tile::Refused;
+        if (app_id_) log(VISE_LOG_INFO, "Icono de Vice Music pedido");
+        else if (tile_ == Tile::Refused) log(VISE_LOG_WARN, "El movil no acepto el icono; abre Vice Music con el atajo del menu");
+    } else if (app_id_ && tile_ == Tile::Asked && open && now >= next_icon_ && icon_looks_ < 10 && has(&vise_gameui_api_v1::phone_home_apps)) {
+        next_icon_ = now + 1; // ¿ha llegado a la pantalla? Solo lee, y deja de mirar al verlo
+        if (ui_.phone_home_apps(ui_.ctx, &home_) == VISE_OK) {
+            for (uint32_t i = 0; i < std::min(home_.count, uint32_t(VISE_GAMEUI_PHONE_HOME_MAX)); ++i)
+                if (home_.apps[i].id == app_id_) tile_ = Tile::Shown;
+            if (tile_ == Tile::Shown) log(VISE_LOG_INFO, "Icono visible en el movil");
+            else if (++icon_looks_ == 10) log(VISE_LOG_WARN, "El icono no aparece en la pagina abierta del movil; mira en las siguientes");
+        }
     }
+    slow_.tile = tile_;
     if (app_id_) {
         uint32_t opened = 0;
         slow_.app_launch = ui_.phone_app_poll(ui_.ctx, app_id_, &opened) == VISE_OK && opened == app_id_;
@@ -210,15 +233,29 @@ void ViseAdapter::poll_ui(double now) {
     ui_ = t;
     ui_ready_ = true;
     if (has(&vise_gameui_api_v1::phone_is_open) == false) log(VISE_LOG_INFO, "Este VISE no informa del movil: Vice Music no estara disponible");
-    if (!want_wheel_ || !ui_.radio_station_add || !ui_.text_key) return;
-    // Experimental. VISE solo ha comprobado esta función por bytes, no dentro del juego.
-    if (ui_.text_key(ui_.ctx, station_.c_str(), &station_hash_) == VISE_OK
-        && ui_.radio_station_add(ui_.ctx, station_.c_str(), 0, &station_id_) == VISE_OK && station_id_)
+    if (!ui_.text_key) return;
+    // VISE identifica cada emisora añadida por el texto de su nombre. Con él se reconoce la nuestra aunque la ponga otro.
+    if (ui_.text_key(ui_.ctx, station_.c_str(), &station_hash_) != VISE_OK) station_hash_ = 0;
+    if (!want_wheel_ || !ui_.radio_station_add) return;
+    // Experimental y apagado: hoy VISE la pone en el hueco de una original.
+    if (station_hash_ && ui_.radio_station_add(ui_.ctx, station_.c_str(), 0, &station_id_) == VISE_OK && station_id_)
         log(VISE_LOG_INFO, "Emisora anadida a la rueda (experimental)");
     else {
         station_id_ = 0;
         log(VISE_LOG_WARN, "La rueda no acepto la emisora; se usa el atajo de teclado o mando");
     }
+}
+
+void ViseAdapter::read_stations() {
+    const int32_t count = maybe<int32_t>(23, 0, n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS);
+    if (count <= 0 || count > 255) return; // la tabla del juego tiene 256 huecos
+    std::vector<uint32_t> v;
+    for (int32_t i = 0; i < count; ++i) {
+        const uint32_t h = maybe<uint32_t>(24, 0u, n::AUDIO::GET_RADIO_STATION_NAME, i); // en esta versión devuelve un hash, no un texto
+        if (station_hash_ && h == station_hash_) own_station_ = true;
+        else if (h && h != kRadioOff && std::find(v.begin(), v.end(), h) == v.end()) v.push_back(h);
+    }
+    if (!v.empty()) stations_ = std::move(v);
 }
 
 Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
@@ -233,7 +270,7 @@ Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
         if (d == 4) continue; // el capó no afecta
         c.door[size_t(d)] = call<bool>(n::VEHICLE::_IS_VEHICLE_DOOR_BROKEN, v, d) ? 1.0f
                                                                                   : clamp01(call<float>(n::VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO, v, d));
-        if (d < 4) c.window[size_t(d)] = !call<bool>(n::VEHICLE::IS_VEHICLE_WINDOW_INTACT, v, d);
+        if (d < 4) c.window[size_t(d)] = call<bool>(n::VEHICLE::IS_VEHICLE_WINDOW_INTACT, v, d) ? 0.0f : 1.0f; // bajada o rota
     }
     if (call<bool>(n::VEHICLE::IS_VEHICLE_A_CONVERTIBLE, v, false)) {
         const int st = call<int32_t>(n::VEHICLE::GET_CONVERTIBLE_ROOF_STATE, v);
@@ -278,6 +315,20 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             const auto v = call<vise::NativeHandle>(n::PED::GET_VEHICLE_PED_IS_USING, ped, false);
             slow_.vehicle = {v.lo, v.hi};
             slow_.in_vehicle = slow_.vehicle_has_radio = v.valid();
+            if (need.car && v.valid()) {
+                if (!(model_of_ == slow_.vehicle)) {
+                    model_of_ = slow_.vehicle;
+                    model_ = maybe<uint64_t>(27, uint64_t{0}, n::ENTITY::GET_ENTITY_MODEL, v);
+                    next_stolen_ = now;
+                }
+                if (now >= next_stolen_) {
+                    next_stolen_ = now + 1;
+                    const bool st = maybe<bool>(28, false, n::VEHICLE::IS_VEHICLE_STOLEN, v);
+                    stolen_ = optional_fails_[28] ? -1 : st;
+                }
+                slow_.vehicle_model = model_;
+                slow_.stolen = stolen_;
+            }
             if (need.engine && v.valid()) slow_.engine_off = !maybe<bool>(22, true, n::VEHICLE::GET_IS_VEHICLE_ENGINE_RUNNING, v);
         } else {
             slow_.underwater = maybe<bool>(10, false, n::PED::IS_PED_SWIMMING_UNDER_WATER, ped);
@@ -288,13 +339,18 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             uint32_t h = maybe<uint32_t>(2, 0u, n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
             if (!h && slow_.game_radio_on && !slow_.in_vehicle) h = maybe<uint32_t>(16, 0u, n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION, ped); // a pie, la primera puede callar
             slow_.station = slow_.game_radio_on && h != kRadioOff ? h : 0;
-            if (station_id_ && slow_.in_vehicle) slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
+            if (station_hash_ && h == station_hash_) own_station_ = true;
+            if ((station_id_ || own_station_) && slow_.in_vehicle) slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
         }
         if (need.foot && !slow_.in_vehicle) slow_.activity = maybe<bool>(11, false, n::PED::IS_PED_USING_ANY_SCENARIO, ped, false);
         // Conversaciones del guion y combate, solo si los ajustes hacen algo con ellos.
         if (need.talk) slow_.talking = maybe<bool>(17, false, n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING, false);
         if (need.combat) slow_.combat = maybe<bool>(18, false, n::PED::IS_PED_IN_COMBAT, ped, vise::NativeHandle{}) || maybe<bool>(19, false, n::PED::IS_PED_IN_MELEE_COMBAT, ped);
-        poll_phone();
+        poll_phone(now);
+        if (need.stations && now >= next_list_) {
+            read_stations();
+            next_list_ = now + (stations_.empty() ? 2 : 30);
+        }
         if (need.call && calls_known_ && has(&vise_gameui_api_v1::phone_call_state)) { // la pantalla de llamada del móvil existe
             vise_gameui_phone_call_info_t c{};
             c.size = sizeof c;
@@ -307,6 +363,7 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             if (ui_.mission_flag_get(ui_.ctx, &on) == VISE_OK) { slow_.mission = on != 0; mission_fails_ = 0; }
             else ++mission_fails_;
         }
+        if (need.score && slow_.mission == 1) slow_.score = maybe<bool>(26, false, n::AUDIO::AUDIO_IS_MUSIC_PLAYING);
         slow_.ready = !failed_;
     }
     s = slow_;
@@ -317,6 +374,8 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             next_cabin_ = now + 0.25;
             cabin_of_ = s.vehicle;
             cabin_ = read_cabin({s.vehicle.lo, s.vehicle.hi});
+            failed_ = false;
+            cabin_.speed = std::max(0.0f, maybe<float>(25, 0.0f, n::ENTITY::GET_ENTITY_SPEED, vise::NativeHandle{s.vehicle.lo, s.vehicle.hi}));
             failed_ = whole_ = false; // al bajar se vuelve a mirar entero
         }
         s.cabin = cabin_;
@@ -376,10 +435,16 @@ bool ViseAdapter::notice(std::string_view title, std::string_view body) {
     return false;
 }
 
-void ViseAdapter::hold_menu_controls(bool all) {
-    if (all) for (uint32_t c : kTyping) call<void>(n::PAD::DISABLE_CONTROL_ACTION, int32_t{0}, c, true);
-    for (int32_t group : {0, 2})
-        for (uint32_t c : kHeld) call<void>(n::PAD::DISABLE_CONTROL_ACTION, group, c, true);
+void ViseAdapter::hold_gesture_controls() {
+    for (uint32_t c : kGesture) call<void>(n::PAD::DISABLE_CONTROL_ACTION, int32_t{0}, c, true);
+}
+
+void ViseAdapter::hold_menu_controls(bool pad, bool typing) {
+    // Vale para este fotograma: al dejar de llamar, el juego lo recupera todo solo.
+    const auto hold = [&](int32_t group, const auto& list) { for (uint32_t c : list) call<void>(n::PAD::DISABLE_CONTROL_ACTION, group, c, true); };
+    for (int32_t group : {0, 2}) hold(group, kMenu);
+    if (pad || typing) hold(0, kPad);
+    if (typing) hold(0, kTyping);
 }
 
 } // namespace va

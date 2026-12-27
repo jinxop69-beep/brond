@@ -81,7 +81,7 @@ struct Latch {
 // y de Spotify los que lo notan por la falta de latido.
 enum class Context { Loading, Switching, Cutscene, Mission, Vehicle, Ears, Activity, Swimming, OnFoot, Paused };
 // Por dónde se oye la emisora.
-enum class Route { Silent, Cabin, Ears, World };
+enum class Route { Silent, Cabin, Ears, World, Phone };
 
 class ContextMachine {
 public:
@@ -163,10 +163,12 @@ inline Mix mix_of(Context c, const Config& cfg, bool ears, const MomentTracker& 
         apply(cfg.rule(k));
     };
     switch (c) {
-    case Context::Vehicle: x.route = Route::Cabin; break;
+    case Context::Vehicle: x.route = cfg.output == Output::Phone ? Route::Phone : Route::Cabin; break;
     case Context::Ears: case Context::Activity: x.route = Route::Ears; break;
     case Context::Swimming: case Context::OnFoot:
         if (ears) x.route = Route::Ears;
+        else if (cfg.output == Output::Phone) x.route = c == Context::Swimming ? Route::Silent : Route::Phone;
+        else if (cfg.output == Output::Car) x.route = cfg.exit_mode == ExitMode::Pause ? Route::Silent : Route::World;
         else x.route = cfg.exit_mode == ExitMode::Follow ? Route::Ears : cfg.exit_mode == ExitMode::World ? Route::World : Route::Silent;
         break;
     case Context::Loading: through(Moment::Loading); break;

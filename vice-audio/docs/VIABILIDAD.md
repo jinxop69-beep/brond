@@ -1,12 +1,12 @@
 # Viabilidad técnica
 
-Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su documentación" significa que no se ha comprobado en el juego.
+Revisado el 27 de diciembre de 2026 leyendo código y documentación. "Según su documentación" significa que no se ha comprobado en el juego.
 
 ## Proyectos analizados
 
 | Proyecto | Arquitectura | Licencia | Uso en Vice Audio |
 |---|---|---|---|
-| [VISE](https://github.com/letilav0/VISE) 1.0.1 (`7dfdc11`) | Cargador y SDK con ABI C estable y nativas por hash | MIT | **SDK elegido.** Se incluyen sus cabeceras |
+| [VISE](https://github.com/letilav0/VISE) 1.1.0 | Cargador y SDK con ABI C estable y nativas por hash | MIT | **SDK elegido.** Se incluyen sus cabeceras |
 | [ViceHook](https://github.com/0x000NULL/vicehook) | Script hook y cargador `.asi`. Su reproducción de audio va por Windows, no por el mezclador del juego | MIT | Alternativa futura mediante otro adaptador. Sin código copiado |
 | [AuxVI](https://github.com/MenfaMAN/auxvi) | Complemento en Rust que lleva Spotify al mezclador de radio | AGPL-3.0 | Solo referencia. Su enfoque con Spotify queda fuera de los requisitos |
 | [Custom Radio (VODKA)](https://github.com/JaredWogan/GTA-6-Custom-Radio-Station-VODKA) | Complemento de VISE con hooks MinHook en la rueda y el audio | Sin licencia general; GPL-3.0 en una parte | Solo referencia |
@@ -24,15 +24,15 @@ Revisado el 26 de diciembre de 2026 leyendo código y documentación. "Según su
 
 ## Versiones comprobadas
 
-| Proyecto | Revisado para 0.6.1 | Efecto en Vice Audio |
+| Proyecto | Revisado para 0.6.2 | Efecto en Vice Audio |
 |---|---|---|
 | LMB 0.9.1 (`8e9044a`) | Motor nativo, con `larp.exe` en la carpeta principal | VISE debe estar a su lado. Ver [INFORME-MOONSHOT.md](INFORME-MOONSHOT.md). Las versiones anteriores siguen valiendo |
-| VISE (`2515050`, posterior a 1.0.1) | Reconoce Moonshot y recupera el móvil en él; sin publicar | Ninguno en el código. La cabecera del SDK es la misma |
+| VISE 1.1.0 (27 de diciembre) | Recupera el móvil con LMB 0.9.1 (#535) | Hace falta para el icono. Las funciones que usamos no cambian |
 | ViceHook 0.35.0 (`875d571`) | Más nativas documentadas | Ninguno |
 
 "Ninguno" es una conclusión del código, no de una prueba con LMB.
 
-Las 44 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
+Las 50 nativas que usa el mod existen en la tabla de VISE para 1.0.2.1 con el mismo nombre y hash (`tools/check_natives.py`).
 
 ## Límites de VISE al descargar
 
@@ -53,6 +53,17 @@ El método elegido es leer el vestuario en el inventario, como hace el menú ofi
 
 TheBigRadVIo y kunaiss no miran la prenda: usan si el personaje va a pie, la radio sintonizada y teclas manuales.
 
+## Vehículos: qué se ha investigado
+
+| Función | Resultado |
+|---|---|
+| `GET_ENTITY_MODEL` | **Usada.** La documentación de VISE la da por comprobada en ejecución |
+| `IS_VEHICLE_STOLEN` | **Usada con cautela.** Firma deducida del código. Si falla, el vehículo cuenta como desconocido |
+| `AUDIO_IS_MUSIC_PLAYING` | **Usada solo en misiones.** Firma corroborada; no se documenta cuándo se activa exactamente |
+| `_GET_PERSCHAR_VEHICLE` | Descartada: firma deducida y sin documentar qué devuelve |
+| Matrícula | Descartada: la función de lectura no existe en 1.0.2.1 |
+| `IS_ENTITY_A_MISSION_ENTITY` | Descartada: no distingue un coche del guion de otro creado por un mod |
+
 ## Situaciones: qué se ha investigado
 
 | Función | Resultado |
@@ -71,7 +82,7 @@ Una conversación que dure más de 4 minutos, o una llamada de más de 10, deja 
 |---|---|
 | Saber si el móvil está abierto y dónde está su pantalla | Usada. Se consulta sin escribir nada |
 | Reservar la pantalla mientras Vice Music está abierta | Usada |
-| Icono en el móvil | Opcional y apagado. La documentación de VISE lo marca como riesgo de cierre y dice que no se ha ejecutado en el juego |
+| Icono en el móvil | Usado, y se puede quitar. Con LMB 0.9.1 necesita VISE 1.1.0 |
 | Páginas a pantalla completa y dibujo con su interfaz | Descartado: lo primero está sin probar y lo segundo activa el overlay |
 
 ## Spotify: qué vía oficial usar
@@ -114,9 +125,10 @@ El código de LMB permite combinar DLSS con el generador XeSS; que Ray Reconstru
 
 | Requisito | Resultado |
 |---|---|
-| Rueda de emisoras | Una emisora original, elegida por el jugador, sirve de interruptor. Solo se lee cuál está sintonizada |
-| Emisora con nombre propio en la rueda | No sin coste. La función de VISE sustituye una original hasta reiniciar; el método de ViceRadio escribe en la memoria del juego. Descartados por defecto |
-| Auriculares originales | Leídos del vestuario, con modo manual de reserva |
+| Rueda de emisoras | Una emisora original, elegida por el jugador, sirve de interruptor. Solo se leen la lista y cuál está sintonizada |
+| Emisora con nombre propio en la rueda | No sin coste. La función de VISE sustituye una original hasta reiniciar; el método de ViceRadio escribe en la memoria del juego. Qué le falta a VISE, en `INFORME-0.6.2.md` |
+| Auriculares originales | Leídos del vestuario, con la salida "Auriculares" de reserva |
+| Auriculares visibles y animación | Ver `INFORME-0.6.2.md` |
 | Aplicación en el móvil | Vice Music, en ventana propia sobre su pantalla; el icono es opcional |
 | Detectar misiones | `mission_flag_get` de VISE y la nativa de radio controlada por guion |
 | Motor apagado | `GET_IS_VEHICLE_ENGINE_RUNNING`; misma firma en VISE y ViceHook |

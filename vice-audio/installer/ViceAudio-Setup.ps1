@@ -17,7 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
-$Version = '0.6.1'
+$Version = '0.6.2'
 
 function Fallo([string]$m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
@@ -134,7 +134,14 @@ function Buscar-Bin {
         }
     }
     $hallados = @($hallados | Sort-Object -Unique)
-    if ($hallados.Count -eq 1) { Write-Host "Encontrado: $($hallados[0])"; return $hallados[0] }
+    if ($hallados.Count -eq 1) {
+        Write-Host "Encontrado: $($hallados[0])"
+        foreach ($d in @($sin | Sort-Object -Unique)) { Write-Host "Sin VISE: $d" }
+        if ($SinPreguntas -or $Accion -eq 'Comprobar' -or (Read-Host 'Usar la carpeta encontrada? (S para usarla, N para elegir otra)') -notmatch '^[nN]') { return $hallados[0] }
+        $script:Bin = Pedir-Carpeta
+        if (-not $script:Bin) { Fallo 'Sin carpeta.' }
+        return (Buscar-Bin)
+    }
     if ($hallados.Count -gt 1) {
         Write-Host 'Hay varias instalaciones:'
         for ($i = 0; $i -lt $hallados.Count; $i++) { Write-Host "  $($i + 1)) $($hallados[$i])" }
@@ -271,7 +278,7 @@ function Informe-Carga {
     $log = Join-Path $destino 'vise.log'
     if ($moonshot -and $destino -ne $raiz) {
         Write-Host "[!]  LMB arranca desde $raiz, pero VISE esta en $destino."
-        Write-Host '     LMB 0.9.1 no la carga desde ahi, y sin VISE no hay Vice Music (LMB #1051, sin publicar el 26-12-2026).'
+        Write-Host '     LMB 0.9.1 no la carga desde ahi, y sin VISE no hay Vice Music (LMB #1051, sin publicar el 27-12-2026).'
         Write-Host "     Solucion: instala VISE con su Install-VISE.cmd en $raiz, junto a larp.exe, y repite Instalar.cmd."
     } elseif ($moonshot) {
         Write-Host '[ok] LMB Moonshot, con VISE junto a larp.exe'
@@ -290,7 +297,10 @@ function Informe-Carga {
     if ($t.Contains('[Vice Audio] Listo')) { Write-Host "[ok] vise.log ($cuando): VISE cargo Vice Audio" }
     elseif ($t.Contains('[Vice Audio]')) { Write-Host "[!]  vise.log ($cuando): Vice Audio se cargo pero no llego a activarse; busca [Vice Audio] en ese archivo" }
     else { Write-Host "[?]  vise.log ($cuando) no menciona Vice Audio: no has abierto el juego desde que la instalaste, o VISE no la cargo" }
-    if ($t -match 'game ui phone: unavailable') { Write-Host '[?]  VISE no puede usar el movil con este LMB (VISE #535): Vice Music se abre con F6, en su propio panel' }
+    if ($t -match 'game ui phone: unavailable') { Write-Host '[!]  Esta VISE no puede usar el movil con este LMB, asi que no hay icono. Con LMB 0.9.1 actualiza a VISE 1.1.0 o posterior; mientras, Vice Music se abre con F6' }
+    elseif ($t.Contains('[Vice Audio] Icono visible en el movil')) { Write-Host '[ok] Icono de Vice Music visto en el movil' }
+    elseif ($t.Contains('[Vice Audio] El icono no aparece') -or $t.Contains('[Vice Audio] El movil no acepto')) { Write-Host '[!]  VISE no ha puesto el icono de Vice Music en el movil; busca "game ui phone" en vise.log' }
+    elseif ($t.Contains('[Vice Audio] Icono de Vice Music pedido')) { Write-Host '[ ]  Icono de Vice Music pedido: abre el movil dentro del juego para que aparezca' }
 }
 
 function Informe {

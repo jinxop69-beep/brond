@@ -80,6 +80,10 @@ struct Input {
     bool search = false, library = false; // abren Vice Music en esa sección
     Nav nav = Nav::None;
     char typed = 0; // letra, cifra o espacio del teclado; '\b' borra. Solo mientras hay un campo de texto
+    bool quick = false;   // combinación del menú mantenida: encender o apagar sin abrir nada
+    bool keyboard = false; // lo último que se ha usado es el teclado: los botones del mando quedan libres
+    bool releasing = false; // menú ya cerrado, con un botón del mando aún pulsado
+    bool gesture = false; // la combinación sigue pulsada: el juego no debe hacerle caso
 };
 
 } // namespace va

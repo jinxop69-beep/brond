@@ -1,10 +1,12 @@
 #pragma once
 #include "core/acoustics.h"
 #include <string_view>
+#include <vector>
 
 namespace va {
 
 enum class Wheel { Unavailable, Tuned, NotTuned };
+enum class Tile { None, Asked, Shown, Refused }; // icono de Vice Music en el móvil: pedido, visto en su pantalla o rechazado
 enum class Block { None, Loading, Switch, Cutscene };
 
 // Lo que hace falta saber ahora: el resto no se le pregunta al juego.
@@ -13,6 +15,9 @@ struct Demand {
     bool foot = false;   // radio del juego y actividad fuera del coche
     bool ears = false;   // vestuario
     bool cabin = false;  // carrocería del coche en el que va
+    bool car = false;      // qué vehículo es: modelo y si es robado
+    bool score = false;    // música de la misión
+    bool stations = false; // lista de emisoras del juego
     bool talk = false, call = false, combat = false, engine = false; // situaciones que cambian algo con los ajustes actuales
 };
 
@@ -22,6 +27,9 @@ struct GameState {
     Block why = Block::None;
     bool in_vehicle = false; // en un vehículo con radio: una bicicleta cuenta como ir a pie
     Handle vehicle;       // vehículo ocupado
+    uint64_t vehicle_model = 0;  // 0 desconocido
+    int stolen = -1;             // -1 desconocido
+    bool score = false;          // en una misión suena música del guion
     bool vehicle_has_radio = true;
     bool game_radio_on = false;  // la del coche o, a pie, la que se oye por los auriculares
     Wheel wheel = Wheel::Unavailable;
@@ -38,6 +46,7 @@ struct GameState {
     bool ears = false;           // lo decide App con EarsTracker
     bool phone_ui = true;        // VISE sabe usar el móvil del personaje en esta versión de LMB
     bool phone_open = false;
+    Tile tile = Tile::None;
     float phone_rect[4] = {};    // de 0 a 1
     bool app_launch = false;     // acaba de pulsar el icono de Vice Music
     // Datos del vehículo emisor pedido a poll():
@@ -58,9 +67,13 @@ public:
     virtual void set_game_radio(bool on) = 0;
     // true si el juego aceptó el aviso nativo.
     virtual bool notice(std::string_view title, std::string_view body) = 0;
-    // Bloquea durante este fotograma los controles que usa el menú; con all, también los de andar y conducir:
-    // se está escribiendo con el teclado.
-    virtual void hold_menu_controls(bool all) = 0;
+    // Retiene durante este fotograma lo que usa el menú y nada más: andar, conducir, la cámara, apuntar y disparar
+    // siguen. pad: también las acciones de los botones del mando con los que se navega. typing: las teclas de
+    // andar y conducir son letras.
+    virtual void hold_menu_controls(bool pad, bool typing) = 0;
+    // Emisoras originales de la rueda, en el orden del juego. Vacía si no se ha pedido o no se puede leer.
+    virtual const std::vector<uint32_t>& stations() const { static const std::vector<uint32_t> none; return none; }
+    virtual void hold_gesture_controls() {} // ruedas y móvil, mientras dura la combinación del mando
     virtual void phone_icon(bool) {}  // poner o quitar el icono de Vice Music
     virtual void phone_claim(bool) {} // la pantalla del móvil la ocupa Vice Music
 };

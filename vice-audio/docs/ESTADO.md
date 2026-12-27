@@ -1,6 +1,8 @@
-# Estado de las funciones en 0.6.1
+# Estado de las funciones en 0.6.2
 
-**Comprobadas dentro de GTA VI: ninguna.** No he tenido acceso al juego. Tampoco a la aplicación de Spotify ni a un mando físico.
+**Comprobado dentro de GTA VI, por un usuario, con la 0.6.0 y LMB 0.9.1:** VISE carga el mod, Vice Music se abre, detecta Spotify y la música se oye al bajar del coche. La misma prueba encontró los fallos que corrige la 0.6.2.
+
+**Todo lo demás, incluido lo nuevo de la 0.6.2, está sin comprobar en el juego.** No he tenido acceso a él, a la aplicación de Spotify ni a un mando físico. El detalle de lo nuevo está en `INFORME-0.6.2.md`.
 
 | Grupo | Qué significa |
 |---|---|
@@ -48,18 +50,25 @@
 | Decidir cuándo devolver la radio original | Pruebas y `.asi` con el juego simulado |
 | Nunca dos músicas a la vez | Pruebas con el juego simulado |
 | Encontrar LMB independiente, instalar, actualizar, volver atrás y desinstalar | Instalador en Windows PowerShell 5.1 |
-| Las 44 nativas existen con el mismo hash en la tabla de VISE | `tools/check_natives.py` |
+| Las 50 nativas existen con el mismo hash en la tabla de VISE | `tools/check_natives.py` |
 
 ## Implementadas, pendientes de probar en el juego
 
 | Función | Qué falta comprobar |
 |---|---|
-| Detectar los auriculares de Jason y Lucía | Que el vestuario tenga la forma que documenta VISE. Si no se puede leer, el indicio de la radio a pie no sabe cuándo se los quita: usa el modo manual |
+| Detectar los auriculares de Jason y Lucía | Que el vestuario tenga la forma que documenta VISE. Si no se puede leer, el indicio de la radio a pie no sabe cuándo se los quita: elige la salida "Auriculares" |
 | Apagar y devolver la radio original, en coche y a pie | Efecto real de las nativas |
 | Puertas, ventanillas y techo | Orden de los índices y sentido de los ángulos |
 | Música apagada tras una pared | Que el juego distinga el interior del personaje y el del coche |
 | Natación, cargas, cinemáticas y cambio de personaje | Respuesta de las nativas |
 | Silencio o bajada en misiones | Las señales de misión de VISE |
+| Icono en el móvil | Encendido. Con LMB 0.9.1 necesita VISE 1.1.0, cuya corrección he leído pero no ejecutado |
+| Salida, y el paso entre coche y auriculares | Que suene como en las pruebas |
+| Andar y conducir con Vice Music abierta | Que ninguna acción más comparta botón con el menú |
+| Aislamiento del coche y velocidad | Que las cantidades suenen bien |
+| Memoria por vehículo y personaje | Que el modelo no cambie al reiniciar y que el juego marque bien los robados |
+| Callar con la música de las misiones | Cuándo da el juego esa música por activa |
+| Radio de los auriculares | Que el juego informe de la radio a pie en cuanto se enciende |
 | Vice Music sobre el móvil | Que la posición que da VISE coincida con la pantalla que ves |
 | Emisora de la rueda como interruptor | Que el juego informe de la emisora sintonizada |
 | Que el juego ignore las teclas mientras escribes | Solo se frenan las acciones conocidas |
@@ -77,7 +86,6 @@
 | Reaccionar a llamadas | VISE dice si existe la pantalla de llamada; no garantiza que haya una en curso |
 | Reaccionar a combates | Sin comprobar cuánto tarda en apagarse |
 | Reaccionar al motor apagado | Sin comprobar con motores averiados o al arrancar |
-| Icono en el móvil | No disponible con VISE 1.0.1 y LMB 0.9.1. VISE no lo ha ejecutado en el juego; puede cerrarlo |
 | Atajos del mando sin abrir nada | Pueden chocar con acciones del juego |
 | `wheel_station` | Sustituye una emisora hasta reiniciar. No recomendada |
 
@@ -93,9 +101,11 @@ Con ellas apagadas no se hace ninguna consulta al juego para detectarlas.
 | Obstáculos sueltos entre el coche y tú | La nativa existe, pero no está documentado qué significan dos de sus argumentos |
 | Vice Music dibujada en el cristal del móvil | VISE no lo ofrece; su alternativa activa el overlay |
 | Distinguir el gimnasio o una tienda | No hay identificadores verificados. La música sigue sonando en ambos |
-| Emisora propia con nombre e icono en la rueda | Exige sustituir una original o escribir en la memoria del juego |
+| Emisora propia con nombre e icono en la rueda | VISE no permite añadirla, solo sustituir una original. Qué le falta, en `INFORME-0.6.2.md` |
+| Identificar el coche personal con certeza | VISE no tiene una función comprobada; ver `INFORME-0.6.2.md` |
+| Animación de ponerse los auriculares | No hay ninguna documentada |
 | Seguir el volumen de radio del juego | Sin función documentada |
-| Ponerle o quitarle los auriculares al personaje | Escribiría en su inventario y podría llegar a la partida guardada |
+| Ponerle los auriculares al personaje desde el mod | Por el vestuario podría llegar a la partida guardada. Como objeto en la cabeza es posible, pero falta medir la posición en el juego |
 | Detectar sesiones en línea | Sin función documentada |
 
 ## Limitación conocida

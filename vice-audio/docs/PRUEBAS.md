@@ -5,31 +5,46 @@
 | Dónde | Qué demuestra |
 |---|---|
 | Automáticas | El código funciona frente a un anfitrión VISE **simulado** |
-| Dentro de GTA VI | **Ninguna realizada todavía** |
+| Dentro de GTA VI | Una prueba breve de un usuario con la 0.6.0: se abre, detecta Spotify y suena al bajar del coche. **Nada de lo nuevo de la 0.6.2** |
 
 El mundo simulado responde como dice la documentación de VISE. Si una función se comporta de otra forma en el juego, estas pruebas no lo detectan.
 
 ## Automáticas
 
-Ejecutadas el 26 de diciembre de 2026 sobre 0.6.1, salvo donde se indica.
+Ejecutadas el 27 de diciembre de 2026 sobre 0.6.2, salvo donde se indica.
 
 | Prueba | Linux | Wine 9 | Windows (GitHub Actions, MSVC) |
 |---|---|---|---|
-| Núcleo: unas 4450 comprobaciones | Pasa | Pasa | Pasa |
+| Núcleo: unas 4900 comprobaciones | Pasa | Pasa | Pasa |
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
-| Adaptador de VISE simulado, 11 348 comprobaciones | Pasa | Pasa | Pasa |
+| Adaptador de VISE simulado, 11 567 comprobaciones | Pasa | Pasa | Pasa |
 | Interfaz dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
 | `.asi` cargado tres veces seguidas, unas 80 comprobaciones | – | Pasa | Pasa |
 | **Controles multimedia reales de Windows**, 24 comprobaciones | – | No disponibles | Pasa |
 | **Mezclador de volumen real de Windows**, 20 comprobaciones | – | Sin tarjeta de sonido | Pasa, con un cable de audio virtual |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
 | Instalador, con carpetas de antes y de Moonshot, unas 60 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
-| Actualizar de 0.6.0 a 0.6.1, volver y regresar, con los paquetes | PowerShell 7 | – | – |
-| Nativas contra la tabla de VISE | 44 de 44 | – | – |
+| Actualizar de 0.6.1 a 0.6.2, volver y regresar, con los paquetes | PowerShell 7 | – | – |
+| Nativas contra la tabla de VISE | 50 de 50 | – | – |
 | Sumas de las dependencias | Pasa | – | – |
 | Dos compilaciones en carpetas distintas dan el mismo archivo | – | – | Pasa |
 
 El número de comprobaciones varía un poco: algunas se repiten según el tiempo que tarden los hilos.
+
+### Pruebas nuevas de 0.6.2
+
+| Función | Cómo se prueba |
+|---|---|
+| Volver al coche | La radio del juego se enciende a los 0,5, 3, 6 y 12 s de subir. Con el código anterior fallaba |
+| Pausas | Spotify obedece con 0,1 a 1,5 s de retraso y se vuelve en cualquier momento. Con el código anterior fallaban 24 casos |
+| Pausa del jugador | Se mantiene al alejarse, volver y subir |
+| Salida | Las cuatro, con música local y Spotify: guardar el móvil, andar, subir y bajar sin cambiar de canción ni dar órdenes a Spotify |
+| Controles | Qué acciones se retienen con mando, con teclado y al escribir; cerrada, ninguna |
+| Aislamiento del coche | Cada abertura, la velocidad, y abrir todo de golpe sin saltos de volumen |
+| Memoria por vehículo | Coche propio, ajeno y robado, los dos personajes, pausa, misión, reinicio y ajustes dañados. Además, 1.500 acciones al azar con Spotify simulado: nunca a la vez con la radio original ni con la música de una misión |
+| Rueda | Lista de emisoras, y una llamada como la nuestra añadida por otro mod |
+| Icono | Rechazo, reintento y comprobación de que aparece |
+| Mando | Toque y mantener |
 
 ### Pruebas nuevas de 0.6.1
 
@@ -165,11 +180,14 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 0 | Con LMB 0.9: VISE junto a `larp.exe`, abre y cierra el juego, y ejecuta `Comprobar.cmd` | `VISE cargo Vice Audio`. Si no, para aquí y envía `vise.log` |
 | 1 | Arranca | En el registro de VISE: `[Vice Audio] Listo` |
 | 2 | Sube a un coche y pulsa F3 | Calla la radio original y suena tu música |
-| 3 | F6 y recorre las cinco secciones, con teclado y con mando (`LARP_TRAINER=1`) | Vice Music responde y el juego no |
+| 2b | Sube a un coche ajeno y después vuelve al primero | En el ajeno suena su radio y Spotify calla. En el primero vuelve Vice Music |
+| 2c | Reinicia el juego y sube a tu coche | Vuelve Vice Music |
+| 2d | Una misión con música propia | Vice Music calla y vuelve. Si calla sin que haya música, anótalo |
+| 3 | F6 y recorre las cinco secciones andando y conduciendo, con teclado y con mando | Te mueves con normalidad; los botones del menú no hacen nada en el juego. Si alguno sí, anota cuál |
 | 4 | Déjala abierta sin tocarla | Se oculta a los 12 segundos |
-| 5 | Busca una canción escribiendo con el teclado; crea una playlist, añade y quita una canción | El personaje no se mueve al escribir; aparece el `.m3u8` en `music` |
+| 5 | En Buscar, pulsa Intro y escribe con el teclado; crea una playlist, añade y quita una canción | El personaje no se mueve al escribir; aparece el `.m3u8` en `music` |
 | 6 | Sintoniza una emisora original | Vice Audio se apaga |
-| 7 | Asigna una emisora de la rueda, cambia a otra y vuelve | Se enciende sola; las demás suenan normales |
+| 7 | En Ajustes, elige una emisora de la rueda; sintonízala, cambia a otra y vuelve | Se enciende sola; las demás suenan normales |
 | 8 | Quita la asignación y sintonízala | Suena la emisora original |
 | 9 | Baja del coche, rodéalo y aléjate | Dirección correcta; se apaga hacia los 45 m |
 | 10 | Abre solo la puerta del conductor y rodea el coche | Más clara desde ese lado |
@@ -178,7 +196,7 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 13 | Una misión con radio propia; luego "Misiones: Calla siempre" | Calla y vuelve al terminar |
 | 13b | Mira el volumen de Spotify en el mezclador de Windows y apúntalo. Pon Spotify como fuente y baja del coche | Sigue sonando desde el coche y baja al alejarte |
 | 13c | Rodea el coche con Spotify sonando | Se oye por el lado correcto |
-| 13d | Aléjate hasta no oírla y vuelve | Se pausa y se reanuda sin golpe |
+| 13d | Aléjate hasta no oírla, vuelve, sube y espera 20 segundos | Se pausa y se reanuda sola, en el mismo punto |
 | 13e | Apaga Vice Audio y mira el mezclador | El volumen que apuntaste |
 | 13f | Con Spotify bajo, cierra el juego desde el Administrador de tareas; ejecuta `Restaurar.cmd` | El volumen que apuntaste. Hazlo con una partida de prueba |
 | 13g | Añade un acceso y ábrelo; busca algo en Spotify | Se abre la aplicación en ese sitio. Si no, anota de qué tipo era |
@@ -198,15 +216,17 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 26 | Nada unos segundos y sal | Calla y vuelve |
 | 27 | Cambia entre Jason y Lucía, con y sin auriculares | Suena solo con quien los lleve |
 | 28 | A pie, elige en la rueda la emisora asignada y después otra | Se enciende Vice Audio; con la otra, se apaga |
-| 29 | Si el paso 23 falla: Auriculares, "Puestos" | La música te acompaña |
+| 29 | Salida: Auriculares, sin llevarlos; guarda el móvil y camina. Después, Vehículo y Altavoz del teléfono | Te acompaña; se queda en el coche; suena floja |
 | 30 | Con el móvil en la mano, F6 o LB + cruceta abajo | Vice Music cubre la pantalla del móvil y el juego no reacciona a la cruceta |
 | 31 | Prueba cada sección, la carátula y B | Todo responde; B vuelve atrás y, al final, al móvil |
-| 32 | Solo si aceptas el riesgo y con partida copiada: "Icono en el móvil" | Aparece Vice Music en el móvil |
+| 32 | Con VISE 1.1.0, saca el móvil | Aparece el icono de Vice Music y la abre |
+| 32b | A pie y con auriculares, enciende la radio del juego; hazlo otra vez | Suena Vice Music; después, la original |
+| 32c | Mantén LB + cruceta abajo medio segundo | Enciende o apaga, sin abrir el menú ni la rueda de personajes |
 | 33 | 30 minutos de juego | Sin cortes ni caídas de FPS |
 | 33b | Pon Conversaciones, Llamadas y Combates en "Baja" | Baja solo cuando toca y vuelve después. Si no, déjalo en "Sigue" |
 | 33c | Con ventanillas abiertas, dentro del coche; después, entra en un edificio con el coche sonando fuera | Menos graves; después, más apagada |
 | 33d | Sal del juego y vuelve a entrar | Misma canción, más o menos en el mismo segundo |
-| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.6.1 |
+| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.6.2 |
 | 35 | `Restaurar.cmd` y después `Desinstalar.cmd` | `vise.ini` y `plugins` como antes; todas las emisoras suenan |
 
 Si algo falla, envía el registro de VISE, `vice-audio.ini` y el número del paso.

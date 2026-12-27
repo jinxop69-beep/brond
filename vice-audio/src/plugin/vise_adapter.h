@@ -24,7 +24,9 @@ public:
     GameState poll(double now, const Handle& source, const Demand& need) override;
     void set_game_radio(bool on) override;
     bool notice(std::string_view title, std::string_view body) override;
-    void hold_menu_controls(bool all) override;
+    void hold_menu_controls(bool pad, bool typing) override;
+    void hold_gesture_controls() override;
+    const std::vector<uint32_t>& stations() const override { return stations_; }
     void phone_icon(bool on) override { want_icon_ = on; }
     void phone_claim(bool on) override;
 
@@ -33,7 +35,8 @@ private:
     // Consulta prescindible: si falla devuelve def, no invalida el estado y al tercer fallo no se repite.
     template <class R, class... A> R maybe(int slot, R def, uint64_t hash, A... a);
     void poll_ui(double now);
-    void poll_phone();
+    void poll_phone(double now);
+    void read_stations();
     int read_worn(vise::NativeHandle ped, uint32_t character, double now);
     template <class F> bool has(F vise_gameui_api_v1::*f) const;
     Cabin read_cabin(vise::NativeHandle v);
@@ -45,15 +48,25 @@ private:
     bool ui_ready_ = false, want_notices_, want_wheel_;
     std::string station_;
     uint32_t station_id_ = 0, station_hash_ = 0;
+    Handle model_of_;
+    uint64_t model_ = 0;
+    int stolen_ = -1;
+    double next_stolen_ = 0;
     double next_ui_try_ = 0, next_cabin_ = 0, next_slow_ = 0, next_walls_ = 0;
     bool walls_ = false, room_ = false, whole_ = false; // whole_: también posición, morro y estado del coche
     bool failed_ = false; // hubo un error en la consulta actual
     int fails_ = 0;        // consultas fallidas seguidas
     double retry_at_ = 0;
-    int optional_fails_[24] = {};
+    int optional_fails_[29] = {};
     bool calls_known_ = true;
     Wardrobe wardrobe_;
-    bool want_icon_ = false, icon_failed_ = false, claimed_ = false;
+    bool want_icon_ = false, claimed_ = false;
+    int icon_tries_ = 0, icon_looks_ = 0;
+    double next_icon_ = 0, next_list_ = 0;
+    Tile tile_ = Tile::None;
+    vise_gameui_phone_home_v1 home_{};
+    std::vector<uint32_t> stations_;
+    bool own_station_ = false; // la rueda ya tiene una emisora con nuestro nombre, la haya puesto quien la haya puesto
     uint32_t app_id_ = 0, claim_token_ = 0;
     double busy_since_ = -1;
     int mission_fails_ = 0;

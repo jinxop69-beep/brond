@@ -1,6 +1,6 @@
 # Informe de rendimiento de 0.6.0
 
-La 0.6.1 no cambia nada del hilo del juego: solo el hilo del volumen de Spotify, que lee Windows una vez más cada vez que devuelve tu volumen. No se ha vuelto a medir.
+La 0.6.2 añade poco al hilo del juego: la lista de emisoras, que solo se lee con Ajustes o Vice Music abiertos, y, en el coche, el estado del motor, el modelo al subir y si es robado, una vez por segundo. En el anfitrión simulado, el peor caso medio sigue en 7,8 nativas por fotograma y 0,22 µs de coste propio. Con Vice Music abierta se añaden entre 40 y 80 llamadas por fotograma para retener los controles del menú. No se ha medido en el juego.
 
 **No hay medidas dentro de GTA VI.** Lo de abajo se ha medido fuera del juego: indica el coste propio del mod, no los FPS de tu equipo. Para medirlos, sigue la tabla de `PRUEBAS.md`.
 

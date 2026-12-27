@@ -1,5 +1,30 @@
 # Cambios
 
+## 0.6.2 (27 de diciembre de 2026) – Tras la primera prueba en el juego
+
+Lo nuevo no se ha probado dentro del juego. Requiere VISE 1.1.0 para el icono del móvil. Detalle en `INFORME-0.6.2.md`.
+
+### Corregido
+
+- **La música vuelve sola al subir al coche.** La radio que el juego enciende tarde ya no apaga Vice Audio, y una pausa por distancia que llega tarde ya no se toma por tuya.
+- **"Emisora en la rueda" se puede cambiar:** recorre las emisoras del juego.
+- **El icono del móvil** viene encendido y se reintenta si el juego no lo acepta a la primera.
+- **Se puede andar y conducir con Vice Music abierta.** Solo se retienen los botones del menú, y Buscar no toma las letras hasta que pulsas Intro.
+
+### Cambia
+
+- **Vice Music ya no suena en todos los coches.** Cada vehículo recuerda, por personaje, lo último que oíste en él; los demás conservan su radio original. Enciéndela una vez en el tuyo. Para lo de antes: Ajustes → "Al subir" → "Siempre Vice Music".
+- Calla mientras suena la música de una misión.
+
+### Nuevo
+
+- **Salida:** automática, auriculares, vehículo o altavoz del teléfono. Sustituye a la fila "Auriculares" y convierte tu ajuste.
+- **Aislamiento del coche:** al bajar ventanillas, abrir puertas o la capota, la música cede sitio a la calle, poco a poco y más con la velocidad. También con Spotify, solo en volumen. El sonido del juego no se toca.
+- LB + cruceta abajo: un toque abre el menú; mantener enciende, apaga o reanuda.
+- Encender la radio a pie, con auriculares, pone Vice Music.
+- En Sonando se lee por qué está en pausa.
+- El instalador deja elegir otra carpeta aunque solo encuentre una.
+
 ## 0.6.1 (26 de diciembre de 2026) – Estabilidad
 
 Sin funciones nuevas. Sin probar dentro del juego ni con la aplicación real de Spotify. Detalle en `INFORME-CORRECCIONES-0.6.1.md`.

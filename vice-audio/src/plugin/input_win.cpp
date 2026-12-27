@@ -86,6 +86,7 @@ Input InputReader::poll(double now, bool open, bool text) {
     if (HWND f = GetForegroundWindow()) GetWindowThreadProcessId(f, &pid);
     if (pid != GetCurrentProcessId()) {
         lmb_hold(false);
+        menu_pad_.cancel();
         pad_prev_ = 0xFFFFFFFF; // al volver, lo ya pulsado no cuenta como flanco
         std::fill(std::begin(down_), std::end(down_), true);
         held_ = Nav::None;
@@ -104,10 +105,23 @@ Input InputReader::poll(double now, bool open, bool text) {
     in.search = hot(c_.key_search);
     in.library = hot(c_.key_library);
     const uint32_t p = pad(), edge = p & ~pad_prev_;
+    if (p) keyboard_ = false;
+    else for (int vk : {int('W'), int('A'), int('S'), int('D'), VK_SHIFT, VK_SPACE, VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_BACK, VK_PRIOR, VK_NEXT})
+        if (GetAsyncKeyState(vk) & 0x8000) keyboard_ = true;
+    in.keyboard = keyboard_;
     pad_prev_ = p;
     const uint32_t chords[] = {c_.pad_menu, c_.pad_next, c_.pad_prev, c_.pad_toggle, c_.pad_play, c_.pad_volume_up, c_.pad_volume_down, c_.pad_ears};
-    switch (pad_chord(p, edge, chords, c_.pad_shortcuts && !open ? 8 : 1)) {
-    case 0: in.menu = true; break;
+    const int chord = pad_chord(p, edge, chords, c_.pad_shortcuts && !open ? 8 : 1);
+    const bool quick = c_.pad_quick && !open, held = c_.pad_menu && (p & c_.pad_menu) == c_.pad_menu;
+    if (!quick || chord > 0) menu_pad_.cancel();
+    else {
+        const auto r = menu_pad_.step(chord == 0, held, now);
+        in.menu |= r == TapHold::Tap;
+        in.quick = r == TapHold::Hold;
+        in.gesture = held;
+    }
+    switch (chord) {
+    case 0: in.menu |= !quick; break;
     case 1: in.next = true; break;
     case 2: in.prev = true; break;
     case 3: in.toggle = true; break;
@@ -122,6 +136,7 @@ Input InputReader::poll(double now, bool open, bool text) {
     if (open) waiting_release_ = true;
     else if (!p) waiting_release_ = false;
     lmb_hold(open || waiting_release_);
+    in.releasing = !open && waiting_release_;
     static constexpr struct { int vk; uint32_t pad; Nav nav; } map[] = {
         {VK_UP, kUp, Nav::Up}, {VK_DOWN, kDown, Nav::Down}, {VK_LEFT, kLeft, Nav::Left},
         {VK_RIGHT, kRight, Nav::Right}, {VK_RETURN, kA, Nav::Accept}, {VK_BACK, kB, Nav::Back},

@@ -2,11 +2,12 @@
 
 Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` para [VISE](https://github.com/letilav0/VISE), pensado para el port LMB (Larp More Better).
 
-> **Estado: prototipo 0.6.1, sin probar dentro del juego.** Todo lo automatizable está probado; nada se ha ejecutado con GTA VI. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
+> **Estado: prototipo 0.6.2.** La 0.6.0 se ha abierto dentro del juego, en una prueba breve de un usuario; lo nuevo de la 0.6.2 todavía no. Qué está comprobado y qué no: [docs/PRUEBAS.md](docs/PRUEBAS.md).
 
 - **Vice Music**: aplicación con búsqueda, biblioteca, playlists, favoritos, historial y cola, sobre el móvil del personaje o en la esquina de la pantalla.
 - **Música local** (MP3, FLAC, WAV, OGG) con orden aleatorio, repetición y fundidos.
-- **Auriculares**: detecta los de Jason y Lucía, y la canción sigue del coche a la calle.
+- **Salida a elegir**: automática, auriculares, vehículo o altavoz del teléfono. La canción sigue del coche a la calle.
+- **Memoria por vehículo y personaje**: tu coche recupera Vice Music; los ajenos conservan su radio.
 - **Según la situación**: en conversaciones, misiones, combates o cargas, la música sigue, baja o calla.
 - **Audio espacial**: el sonido sale del coche, con distancia, dirección, puertas, ventanillas y techo.
 - **Spotify**, desde su aplicación oficial: control, volumen, distancia y dirección con el mezclador de Windows. Su audio no se captura ni se procesa.
@@ -19,6 +20,7 @@ Emisora personalizada para el modo historia de GTA VI. Es un complemento `.asi` 
 |---|---|
 | [docs/GUIA.md](docs/GUIA.md) | Instalar, usar, configurar, desinstalar |
 | [docs/ESTADO.md](docs/ESTADO.md) | Funciones verificadas, experimentales y pendientes |
+| [docs/INFORME-0.6.2.md](docs/INFORME-0.6.2.md) | Qué cambia en la 0.6.2, qué permite VISE y qué le falta |
 | [docs/INFORME-CORRECCIONES-0.6.1.md](docs/INFORME-CORRECCIONES-0.6.1.md) | Qué corrige la 0.6.1 y cómo se ha comprobado |
 | [docs/INFORME-MOONSHOT.md](docs/INFORME-MOONSHOT.md) | LMB 0.9: qué cambia, dónde poner VISE y estado de la corrección #1051 |
 | [docs/API.md](docs/API.md) | Cómo usar Vice Music desde otro mod |

@@ -42,7 +42,7 @@ Por eso no he cambiado la integración contando con ella. El instalador funciona
 |---|---|---|
 | Elegir la carpeta principal con Moonshot | En su rama principal, sin publicar. La 1.0.1 no lo hace sola | El instalador lo explica |
 | Móvil no disponible (#535) | Corregido en su rama principal (`3e0f6ac`), sin publicar | "Icono en el móvil" pone "No disponible" y no hace nada. F6 abre Vice Music en su propio panel |
-| ABI y nativas | La cabecera es idéntica y las 44 nativas coinciden | Sin cambios |
+| ABI y nativas | La cabecera es idéntica y las 47 nativas coinciden | Sin cambios |
 
 No recomiendo compilar versiones de desarrollo de VISE. Espera a la siguiente publicada.
 

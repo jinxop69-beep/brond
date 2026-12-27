@@ -152,7 +152,19 @@ Config Config::parse(std::string_view ini) {
         else if (key == "spatial.room_echo") b(c.room_echo);
         else if (key == "radio.playlist") c.playlist = val;
         else if (key == "radio.missions") c.missions = lv == "always" ? MissionMode::Always : lv == "never" ? MissionMode::Never : lv == "duck" ? MissionMode::Duck : MissionMode::Auto;
-        else if (key == "radio.headphones") c.ears = lv == "on" ? EarsMode::On : lv == "off" ? EarsMode::Off : EarsMode::Auto;
+        else if (key == "radio.headphones") c.output = lv == "on" ? Output::Ears : lv == "off" ? Output::Car : Output::Auto; // hasta 0.6.1
+        else if (key == "radio.vehicles") c.per_car = lv != "always";
+        else if (section == "vehicles") {
+            CarNote n;
+            unsigned who = 0; unsigned long long model = 0; int end = 0;
+            const std::string name = key.substr(9);
+            if (std::sscanf(name.c_str(), "0x%8x-0x%16llx%n", &who, &model, &end) == 2 && size_t(end) == name.size() && who && model) {
+                n.who = who; n.model = model;
+                n.choice = lv == "original" ? CarChoice::Original : lv == "local" ? CarChoice::Local : lv == "spotify" ? CarChoice::Spotify : CarChoice::None;
+                if (n.choice != CarChoice::None && c.cars.size() < kCarNotes) c.cars.push_back(n);
+            }
+        }
+        else if (key == "radio.output") c.output = lv == "headphones" ? Output::Ears : lv == "vehicle" ? Output::Car : lv == "phone" ? Output::Phone : Output::Auto;
         else if (key == "radio.swim_pause") { bool mute = true; b(mute); c.rule(Moment::Swim) = mute ? Rule::Mute : Rule::Keep; } // 0.3.0
         else if (section == "situations") {
             for (int i = 0; i < kMoments; ++i) if (key.compare(11, std::string::npos, kMomentKeys[i]) == 0)
@@ -164,6 +176,7 @@ Config Config::parse(std::string_view ini) {
             if (lv.size() > 2 && lv[0] == '0' && lv[1] == 'x') std::from_chars(lv.data() + 2, lv.data() + lv.size(), v, 16);
             c.wheel_carrier = v;
         }
+        else if (key == "radio.headphones_radio") b(c.phones_radio);
         else if (key == "radio.wheel_station") b(c.wheel_station);
         else if (key == "spatial.enabled") b(c.spatial);
         else if (key == "spatial.doors_windows") b(c.use_doors_windows);
@@ -179,7 +192,7 @@ Config Config::parse(std::string_view ini) {
         else if (key == "ui.scale") f(c.ui_scale);
         else if (key == "ui.opacity") f(c.ui_opacity);
         else if (key == "ui.animations") b(c.ui_animations);
-        else if (key == "ui.phone_app") b(c.phone_app);
+        else if (key == "ui.phone_icon") b(c.phone_app);
         else if (key == "ui.auto_hide") f(c.ui_auto_hide);
         else if (key == "interop.share") b(c.interop_share);
         else if (key == "interop.control") b(c.interop_control);
@@ -202,6 +215,7 @@ Config Config::parse(std::string_view ini) {
         else if (key == "input.pad_volume_down") pad(c.pad_volume_down);
         else if (key == "input.pad_headphones") pad(c.pad_ears);
         else if (key == "input.gamepad") b(c.pad_enabled);
+        else if (key == "input.gamepad_quick") b(c.pad_quick);
         else if (key == "input.gamepad_shortcuts") b(c.pad_shortcuts);
     }
     c.clamp();
@@ -225,9 +239,11 @@ std::string Config::serialize() const {
       << "\n; lista elegida; vacio = toda la musica\nplaylist = " << playlist
       << "\n; auto: calla en cinematicas y cuando el guion controla la radio | always: toda la mision | duck: la baja | never\nmissions = "
       << (missions == MissionMode::Always ? "always" : missions == MissionMode::Never ? "never" : missions == MissionMode::Duck ? "duck" : "auto")
-      << "\n; auriculares del personaje. auto: los detecta | on: puestos | off: quitados\nheadphones = "
-      << (ears == EarsMode::On ? "on" : ears == EarsMode::Off ? "off" : "auto")
+      << "\n; por donde suena. auto: el coche, o a pie los auriculares del personaje | headphones | vehicle | phone: su altavoz\noutput = "
+      << (output == Output::Ears ? "headphones" : output == Output::Car ? "vehicle" : output == Output::Phone ? "phone" : "auto")
+      << "\n; remember: cada vehiculo recuerda lo ultimo que oiste y los demas conservan su radio | always: Vice Audio en todos\nvehicles = " << (per_car ? "remember" : "always")
       << "\n; emisora original que enciende Vice Audio al sintonizarla (se elige en el menu). No la modifica\nwheel_carrier = " << carrier
+      << "\n; al encender la radio del juego a pie, con auriculares, suena Vice Audio\nheadphones_radio = " << b(phones_radio)
       << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
       << "\n\n[situations]\n; keep: sigue | duck: la baja | mute: calla\n";
     for (int i = 0; i < kMoments; ++i) o << kMomentKeys[i] << " = " << kRuleNames[int(rules[size_t(i)])] << "\n";
@@ -239,7 +255,7 @@ std::string Config::serialize() const {
       << "\n; Spotify situado en el mundo con el volumen por aplicacion de Windows; false = no se toca su volumen\nspotify = " << b(spotify_world)
       << "\n\n[ui]\n; ventana externa: no intercepta DirectX\nwindow = " << b(ui_window) << "\nnative_notices = " << b(native_notices)
       << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
-      << "\n; EXPERIMENTAL: icono de Vice Music en el movil del personaje\nphone_app = " << b(phone_app)
+      << "\n; icono de Vice Music en el movil del personaje. Con LMB 0.9.1 necesita VISE 1.1.0 o posterior\nphone_icon = " << b(phone_app)
       << "\n; segundos sin uso antes de cerrar el menu; 0 = nunca\nauto_hide = " << ui_auto_hide
       << "\n\n[interop]\n; otros mods del juego: share, pueden ver que suena | control, tambien pausarla, bajarla o mostrar su propia interfaz\nshare = " << b(interop_share)
       << "\ncontrol = " << b(interop_control)
@@ -249,10 +265,17 @@ std::string Config::serialize() const {
       << "\nvolume_up = " << key_name(key_volume_up) << "\nvolume_down = " << key_name(key_volume_down)
       << "\n; abren Vice Music en Buscar y en Biblioteca\nsearch = " << key_name(key_search) << "\nlibrary = " << key_name(key_library)
       << "\n\ngamepad = " << b(pad_enabled) << "\n; combinaciones de al menos dos: LB, RB, Up, Down, Left, Right, A, B, X, Y, none\npad_menu = " << pad_name(pad_menu)
+      << "\n; mantener esa combinacion medio segundo enciende o apaga la emisora sin abrir el menu\ngamepad_quick = " << b(pad_quick)
       << "\n; las siguientes solo funcionan con gamepad_shortcuts = true\ngamepad_shortcuts = " << b(pad_shortcuts)
       << "\npad_next = " << pad_name(pad_next) << "\npad_prev = " << pad_name(pad_prev) << "\npad_toggle = " << pad_name(pad_toggle)
       << "\npad_play = " << pad_name(pad_play) << "\npad_volume_up = " << pad_name(pad_volume_up) << "\npad_volume_down = " << pad_name(pad_volume_down)
       << "\npad_headphones = " << pad_name(pad_ears) << "\n";
+    if (!cars.empty()) o << "\n; lo ultimo que oiste en cada vehiculo: personaje-modelo. Se puede borrar entero\n[vehicles]\n";
+    for (auto& n : cars) {
+        char key[48];
+        std::snprintf(key, sizeof key, "0x%08x-0x%016llx", unsigned(n.who), static_cast<unsigned long long>(n.model));
+        o << key << " = " << (n.choice == CarChoice::Original ? "original" : n.choice == CarChoice::Local ? "local" : "spotify") << "\n";
+    }
     return o.str();
 }
 

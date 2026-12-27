@@ -9,7 +9,7 @@
 namespace va {
 
 enum class Setting {
-    Station, SourceRow, Volume, Shuffle, RepeatRow, Crossfade, Exit, Spatial, CabinSound, Ears, Missions, DuckLevel, Wheel, PhoneIcon, AutoHide, Rescan, SpotifySound, RoomEcho,
+    Station, SourceRow, Volume, Shuffle, RepeatRow, Crossfade, Exit, Spatial, CabinSound, OutputRow, Missions, DuckLevel, Wheel, PhoneIcon, AutoHide, Rescan, SpotifySound, RoomEcho, PhonesRadio, Cars,
     First, Last = First + kMoments - 1 // una por Moment, en su orden
 };
 
@@ -49,6 +49,7 @@ public:
     void close() override;
     bool input(const Input& in, double now) override;
     void render(View& v, double now) override;
+    void start_typing(double now) { typed_at_ = now; } // desde aquí las letras del teclado son texto, no controles
     bool typing(double now) const override { return wants_text() && now - typed_at_ < 8; }
     bool wants_text() const override;
     enum Tab { Home, Search, Library, Player, Settings, kTabs };

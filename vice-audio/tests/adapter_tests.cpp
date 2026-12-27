@@ -18,6 +18,8 @@ static float phone_y = 0.445f;
 static int phone_bad = 0, apps = 0;
 static int32_t calling = 0;
 static uint32_t launched = 0, claim = 0;
+static int add_refusals = 0, home_reads = 0;
+static bool landed = false;
 static bool in_tick = false;
 static bool gameui(vise_gameui_api_v1& t) {
     t = {};
@@ -33,8 +35,12 @@ static bool gameui(vise_gameui_api_v1& t) {
         if (!in_tick || w != 128 || h != 128 || n != 128 * 128 * 4 || p[3] != 255) ++phone_bad;
         *k = 77; return VISE_OK;
     };
-    t.phone_app_add = [](void*, const char*, const char*, uint64_t k, uint32_t* id) { if (!in_tick || k != 77) ++phone_bad; ++apps; *id = 501; return phone_open ? VISE_OK : VISE_ERR_UNAVAILABLE; };
+    t.phone_app_add = [](void*, const char*, const char*, uint64_t k, uint32_t* id) { if (!in_tick || k != 77) ++phone_bad; if (add_refusals) { --add_refusals; *id = 0; return VISE_ERR_UNAVAILABLE; } ++apps; *id = 501; return phone_open ? VISE_OK : VISE_ERR_UNAVAILABLE; };
     t.phone_app_remove = [](void*, uint32_t id) { if (!in_tick || id != 501) ++phone_bad; --apps; return VISE_OK; };
+    t.phone_home_apps = [](void*, vise_gameui_phone_home_v1* h) {
+        if (!in_tick) ++phone_bad;
+        ++home_reads; *h = {}; h->count = 2; h->apps[0].id = 3; h->apps[1].id = landed ? 501 : 4; return VISE_OK;
+    };
     t.phone_call_state = [](void*, vise_gameui_phone_call_info_t* i) { if (i->size != sizeof *i) ++phone_bad; i->screen_registered = uint32_t(calling); return VISE_OK; };
     t.phone_app_poll = [](void*, uint32_t, uint32_t* o) { *o = std::exchange(launched, 0u); return VISE_OK; };
     t.phone_overlay_set = [](void*, uint32_t token, int32_t on, const char*) { if (!token) ++phone_bad; claim = on ? token : 0; return VISE_OK; };
@@ -69,10 +75,21 @@ int main() {
     CHECK(s.cabin.door[0] == 0.5f && !s.cabin.window[0] && s.source_forward.y == 1 && !s.cabin.open_body && s.cabin.roof == 0);
     w.dead = true; CHECK(!a.poll(t += 0.2, {200, 7}, kAll).source_ok); w.dead = false;
     w.exists = false; CHECK(!a.poll(t += 0.2, {200, 7}, kAll).source_ok); w.exists = true;
-    a.hold_menu_controls(false);
-    const int held = w.disabled;
-    CHECK(held > 20);
-    a.hold_menu_controls(true); CHECK(w.disabled > held * 2 + 10); // escribiendo, también los de andar y conducir
+    { // qué se retiene, por su nombre
+        const auto j = [](std::string_view s) { uint32_t h = 0; for (char ch : s) { h += uint8_t(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); };
+        const auto held = [&](std::string_view s) { return w.locked.count(j(s)) != 0; };
+        const auto free_to_move = [&] {
+            for (auto s : {"INPUT_MOVE_LR", "INPUT_MOVE_UD", "INPUT_LOOK_LR", "INPUT_LOOK_UD", "INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_VEH_MOVE_LR", "INPUT_VEH_MOVE_UD",
+                           "INPUT_AIM", "INPUT_ATTACK", "INPUT_VEH_AIM", "INPUT_VEH_ATTACK", "INPUT_VEH_HORN", "INPUT_NEXT_CAMERA", "INPUT_FRONTEND_PAUSE"}) if (held(s)) { std::printf("  retenido: %s\n", s); return false; }
+            return true;
+        };
+        w.locked.clear(); a.hold_menu_controls(false, false);
+        CHECK(free_to_move() && held("INPUT_FRONTEND_ACCEPT") && held("INPUT_PHONE") && !held("INPUT_SPRINT") && !held("INPUT_JUMP") && !held("INPUT_VEH_HANDBRAKE") && !held("INPUT_VEH_EXIT"));
+        w.locked.clear(); a.hold_menu_controls(true, false);
+        CHECK(free_to_move() && held("INPUT_SPRINT") && held("INPUT_VEH_EXIT") && held("INPUT_ENTER") && held("INPUT_SELECT_WEAPON"));
+        w.locked.clear(); a.hold_menu_controls(false, true); CHECK(held("INPUT_MOVE_UD") && held("INPUT_VEH_ACCELERATE") && !held("INPUT_LOOK_LR"));
+        w.locked.clear(); a.hold_gesture_controls(); CHECK(free_to_move() && w.locked.size() == 4);
+    }
     CHECK(a.notice("Vice Audio", std::string(600, 'x')) && notices == 1);
     notice_result = VISE_ERR_NOT_SUPPORTED;
     CHECK(!a.notice("a", "b") && !a.notice("a", "b") && notices == 2); // no insiste
@@ -179,6 +196,58 @@ int main() {
         phone_open = 0;
     }
 
+    // Icono: insiste si VISE no está listo, comprueba que se ve y no mira más de la cuenta.
+    {
+        FakeWorld q;
+        double u = 1;
+        auto poll = [&](ViseAdapter& o) { in_tick = true; auto z = o.poll(u += 0.2, {}, kFoot); in_tick = false; return z; };
+        apps = 0; phone_open = 0; add_refusals = 2;
+        ViseAdapter o(&q.api, gameui, {});
+        o.phone_icon(true);
+        CHECK(poll(o).tile == Tile::None && apps == 0);
+        for (int i = 0; i < 40; ++i) poll(o);
+        CHECK(apps == 1 && poll(o).tile == Tile::Asked && home_reads == 0); // con el móvil cerrado no lee la pantalla
+        phone_open = 1; for (int i = 0; i < 20; ++i) poll(o);
+        CHECK(poll(o).tile == Tile::Asked && home_reads > 0);
+        landed = true; for (int i = 0; i < 6; ++i) poll(o);
+        CHECK(poll(o).tile == Tile::Shown && q.log.find("Icono visible") != std::string::npos);
+        const int seen = home_reads; for (int i = 0; i < 50; ++i) poll(o); CHECK(home_reads == seen && apps == 1);
+        o.phone_icon(false); CHECK(poll(o).tile == Tile::None && apps == 0);
+        landed = false; o.phone_icon(true); for (int i = 0; i < 200; ++i) poll(o);
+        CHECK(home_reads == seen + 10 && poll(o).tile == Tile::Asked && apps == 1);
+        o.phone_icon(false); poll(o); add_refusals = 99; o.phone_icon(true);
+        for (int i = 0; i < 200; ++i) poll(o);
+        CHECK(add_refusals == 94 && poll(o).tile == Tile::Refused && apps == 0); // cinco intentos y lo deja
+        add_refusals = 0; o.phone_icon(false); poll(o); o.phone_icon(true); CHECK(poll(o).tile == Tile::Asked); // apagar y encender reintenta
+        o.phone_icon(false); poll(o); CHECK(phone_bad == 0);
+        phone_open = 0; apps = 0;
+    }
+
+    // Lista de emisoras del juego, y una propia que ponga otro (una VISE futura): se reconoce por su nombre.
+    {
+        FakeWorld q;
+        namespace n = vise::natives;
+        double u = 1;
+        Demand d = kFoot;
+        ViseAdapter o(&q.api, gameui, {});
+        o.poll(u += 0.2, {}, d); CHECK(o.stations().empty() && !q.calls[n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS]);
+        d.stations = true;
+        auto z = o.poll(u += 0.2, {}, d);
+        CHECK((o.stations() == std::vector<uint32_t>{0xA1, 0xA2, 0x8AA15692}) && z.wheel == Wheel::Unavailable);
+        for (int i = 0; i < 100; ++i) o.poll(u += 0.2, {}, d);
+        CHECK(q.calls[n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS] == 1);
+        q.wheel = {0xA1, 0x077E9145, 0, 0xA1, 1234, 0xA3}; // apagada, vacía, repetida y la propia
+        for (int i = 0; i < 60; ++i) z = o.poll(u += 0.2, {}, d);
+        CHECK((o.stations() == std::vector<uint32_t>{0xA1, 0xA3}) && z.wheel == Wheel::NotTuned);
+        q.station = 1234; CHECK(o.poll(u += 0.2, {}, d).wheel == Wheel::Tuned);
+        q.wheel.clear(); for (int i = 0; i < 200; ++i) o.poll(u += 0.2, {}, d);
+        CHECK(o.stations().size() == 2 && q.bad == 0); // si deja de contestar, vale la última
+        FakeWorld w4; w4.no_optional = true;
+        ViseAdapter p(&w4.api, gameui, {});
+        for (int i = 0; i < 200; ++i) CHECK(p.poll(u += 0.2, {}, d).ready);
+        CHECK(p.stations().empty() && w4.calls[n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS] == 3);
+    }
+
     // Conversaciones, combate, llamadas e interiores: solo se preguntan si sirven para algo.
     {
         FakeWorld q;
@@ -195,7 +264,11 @@ int main() {
         q.melee = false; CHECK(!o.poll(u += 0.2, {}, d).combat);
         // Dentro del coche, las ventanillas; a pie, las paredes.
         d = {true, true, false}; d.cabin = true; q.door_fl = 1;
-        z = o.poll(u += 0.3, {}, d); CHECK(z.in_vehicle && z.cabin.door[0] == 1);
+        z = o.poll(u += 0.3, {}, d); CHECK(z.in_vehicle && z.cabin.door[0] == 1 && z.cabin.window[1] == 0 && z.cabin.speed == 0);
+        q.window_down = 1; q.speed = 20; z = o.poll(u += 0.3, {}, d); CHECK(z.cabin.window[1] == 1 && z.cabin.window[0] == 0 && z.cabin.speed == 20); q.window_down = -1; q.speed = 0;
+        CHECK(!q.calls[n::ENTITY::GET_ENTITY_MODEL] && z.stolen == -1 && !z.score); // sin pedirlo, no se pregunta
+        d.car = d.score = true; z = o.poll(u += 0.2, {}, d); CHECK(z.vehicle_model == 77 && z.stolen == 0);
+        q.stolen = q.score = true; z = o.poll(u += 1.2, {}, d); CHECK(z.stolen == 1 && z.score == (z.mission == 1)); q.stolen = q.score = false; d.car = d.score = false;
         q.calls.clear(); for (int i = 0; i < 100; ++i) o.poll(u += 0.01, {}, d);
         CHECK(q.calls[n::VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO] <= 30); // 4 veces por segundo
         q.in_vehicle = false; q.car[0] = 9;

@@ -17,7 +17,7 @@ struct Game final : GameAdapter {
     GameState poll(double, const Handle&, const Demand&) override { return s; }
     void set_game_radio(bool on) override { s.game_radio_on = on; }
     bool notice(std::string_view, std::string_view) override { return false; }
-    void hold_menu_controls(bool) override {}
+    void hold_menu_controls(bool, bool) override {}
 };
 struct Volume final : LevelControl {
     void set(const LevelGoal&, bool) override {}

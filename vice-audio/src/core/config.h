@@ -28,9 +28,12 @@ struct Config {
     bool spotify_world = true;
     std::string playlist; // vacío: toda la música. Nombre de lista, "artista:..." o "album:..."
     MissionMode missions = MissionMode::Auto;
-    EarsMode ears = EarsMode::Auto;
+    Output output = Output::Auto;
+    bool per_car = true;        // cada vehículo recuerda lo suyo y los demás conservan su radio; false: Vice Audio en todos
+    std::vector<CarNote> cars;  // [vehicles], por personaje y modelo
     // Emisora original que enciende Vice Audio al sintonizarla en la rueda. 0 = ninguna. No la modifica.
     uint32_t wheel_carrier = 0;
+    bool phones_radio = true; // encender a pie la radio del juego, la de los auriculares, pone Vice Audio
     // Experimental: VISE sustituye un hueco de la rueda hasta reiniciar el juego.
     bool wheel_station = false;
 
@@ -59,7 +62,7 @@ struct Config {
     float ui_opacity = 0.86f;
     bool ui_animations = true;
     // Experimental: icono de Vice Music en el móvil. VISE escribe en la memoria del guion del móvil para ponerlo.
-    bool phone_app = false;
+    bool phone_app = true;
     float ui_auto_hide = 12; // segundos sin tocar nada; 0 = no se cierra solo
 
     // [interop] otros mods, dentro del propio juego
@@ -75,6 +78,7 @@ struct Config {
     int key_play = 0, key_volume_up = 0, key_volume_down = 0, key_search = 0, key_library = 0;
     bool pad_enabled = true;
     uint32_t pad_menu = Pad::LB | Pad::Down;
+    bool pad_quick = true;      // mantener pad_menu enciende o apaga la emisora
     bool pad_shortcuts = false; // los siguientes; 0 = sin asignar
     uint32_t pad_next = Pad::LB | Pad::Right, pad_prev = Pad::LB | Pad::Left, pad_toggle = Pad::LB | Pad::Up;
     uint32_t pad_play = 0, pad_volume_up = 0, pad_volume_down = 0, pad_ears = 0;
@@ -94,6 +98,22 @@ std::string key_name(int vk);
 int64_t parse_pad(std::string_view s); // "LB+Right"; -1 si no se entiende
 std::string pad_name(uint32_t buttons);
 // El atajo que se acaba de completar, por su posición en la lista, o -1. Gana el que use más botones.
+// Toque o pulsación mantenida de una misma combinación.
+struct TapHold {
+    enum Result { None, Tap, Hold };
+    static constexpr double kHold = 0.5;
+    double since = -1;
+    bool done = true;
+    Result step(bool start, bool held, double now) {
+        if (start) { since = now; done = false; }
+        if (done) return None;
+        if (!held) { done = true; return Tap; }
+        if (now - since < kHold) return None;
+        done = true;
+        return Hold;
+    }
+    void cancel() { done = true; }
+};
 int pad_chord(uint32_t held, uint32_t pressed, const uint32_t* chords, int count);
 
 } // namespace va

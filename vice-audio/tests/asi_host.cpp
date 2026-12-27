@@ -113,6 +113,7 @@ int wmain(int argc, wchar_t** argv) {
             CHECK(GetWindowRect(o, &panel) && panel.right <= 1920 && panel.bottom <= 1080 && panel.bottom - panel.top > (panel.right - panel.left) * 3 / 2); // con forma de móvil
             tap(VK_NEXT); // Buscar: se escribe con el teclado
             run(250);
+            tap(VK_RETURN); run(120); // Intro empieza a escribir
             const int before = w.disabled;
             for (int k : {int('A'), int('Z'), VK_BACK, VK_BACK}) { tap(k); run(60); }
             CHECK(w.disabled > before);

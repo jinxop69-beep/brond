@@ -5,6 +5,11 @@
 
 namespace va {
 
+static Icon output_icon(Output o) {
+    static constexpr Icon i[] = {Icon::Speaker, Icon::Headphones, Icon::Car, Icon::Phone};
+    return i[int(o)];
+}
+
 static uint32_t tint_of(std::string_view s) { // el mismo nombre, siempre el mismo color
     uint32_t h = 2166136261u;
     for (char c : s) h = (h ^ uint8_t(c)) * 16777619u;
@@ -56,6 +61,7 @@ void MusicApp::push(Page p) {
     if (p.kind == Kind::Name) { name_ = p.what == "renombrar" ? h_.engine().library()->title_of(p.key) : ""; key_ = 10; }
     if (p.kind == Kind::Name && p.what == "acceso") for (auto& l : h_.links()) if (l.uri() == p.key) name_ = l.name;
     keys_ = p.kind == Kind::Name;
+    if (keys_) typed_at_ = now_;
     auto& s = stacks_[size_t(tab_)];
     if (s.size() < 24) s.push_back(std::move(p)); // de artista a álbum y vuelta se puede navegar sin fin
     else s.back() = std::move(p);
@@ -281,17 +287,20 @@ MusicApp::Content MusicApp::content(const Page& p) {
         setting(Setting::Station, Icon::Car);
         setting(Setting::SourceRow, Icon::Note);
         setting(Setting::Volume, Icon::Speaker);
+        setting(Setting::OutputRow, output_icon(h_.config().output));
         setting(Setting::Shuffle, Icon::Shuffle);
         setting(Setting::RepeatRow, h_.config().repeat == Repeat::One ? Icon::RepeatOne : Icon::Repeat);
         setting(Setting::Crossfade, Icon::Queue);
         v.push_back(title("En el coche"));
+        setting(Setting::Cars, Icon::Car);
         setting(Setting::Exit, Icon::Car);
         setting(Setting::Spatial, Icon::Speaker);
         if (sp) setting(Setting::SpotifySound, Icon::Speaker);
-        else { setting(Setting::CabinSound, Icon::Car); setting(Setting::RoomEcho, Icon::Home); }
+        else setting(Setting::RoomEcho, Icon::Home);
+        setting(Setting::CabinSound, Icon::Car);
         setting(Setting::Wheel, Icon::Refresh);
         v.push_back(title("En la vida diaria"));
-        setting(Setting::Ears, Icon::Headphones);
+        setting(Setting::PhonesRadio, Icon::Headphones);
         v.push_back(go(Icon::Shield, "Según la situación", {Kind::Rules, {}, {}, {}, 0}));
         v.back().help = "Conversaciones, misiones, combates, natación, cargas...";
         v.push_back(title("Aplicación"));
@@ -544,6 +553,7 @@ bool MusicApp::in_player(Nav n) {
         case Icon::Plus: if (known) push({Kind::PickList, {}, song, {}, 0}); break;
         case Icon::Queue: push({Kind::Queue, {}, {}, {}, 0}); break;
         case Icon::List: push({Kind::Tracks, es.list, {}, {}, 0}); break;
+        case Icon::Speaker: case Icon::Headphones: case Icon::Car: case Icon::Phone: h_.change(Setting::OutputRow, 0); break;
         default: break;
         }
     }
@@ -630,6 +640,7 @@ bool MusicApp::input(const Input& in, double now) {
             if (page().kind == Kind::Name) finish_name(); else { key_ = kKeyDone; in_keys(Nav::Accept); }
             return true;
         }
+        if (in.nav == Nav::Accept && in.keyboard) { start_typing(now); return true; } // sin pedirlo, WASD siguen siendo andar
         return in_keys(in.nav);
     }
     if (in.nav == Nav::Play) { h_.toggle_play(); return true; }
@@ -653,6 +664,7 @@ void MusicApp::transport(View& v) const {
         add(v.transport, sounding ? Icon::Pause : Icon::Play);
         if (m.available && m.can_next) add(v.transport, Icon::Next);
         if (m.available && m.can_repeat) add(v.transport, m.repeat == Repeat::One ? Icon::RepeatOne : Icon::Repeat, m.repeat != Repeat::Off);
+        add(v.actions, output_icon(c.output), c.output != Output::Auto);
         v.volume = h_.volume();
         return;
     }
@@ -673,6 +685,7 @@ void MusicApp::transport(View& v) const {
         add(v.actions, Icon::Queue);
         add(v.actions, Icon::List);
     }
+    add(v.actions, output_icon(c.output), c.output != Output::Auto);
     v.volume = h_.volume();
 }
 
@@ -746,13 +759,14 @@ void MusicApp::render(View& v, double now) {
         if (v.focus == 0) v.hint = "Izquierda y derecha: 10 segundos";
         else if (v.focus == 3) v.hint = sp ? "Volumen de Spotify en el juego" : "Volumen";
         else if (!b.empty()) for (auto& [i, t] : what) if (i == b[size_t(v.column)].icon) v.hint = t;
+        if (v.focus == 2 && v.column + 1 == int(b.size())) v.hint = "Salida: " + h_.row(Setting::OutputRow).value;
         return;
     }
     if (wants_text()) {
         v.layout = View::Layout::Keys;
         v.text = text();
         v.key = keys_ ? key_ : -1;
-        v.hint = p.kind == Kind::Name || keys_ ? "X: borrar. Y: espacio" : "";
+        v.hint = p.kind == Kind::Name || keys_ ? "Intro: escribir. X: borrar. Y: espacio" : "";
     }
     const Content c = content(p);
     v.total = c.size;

@@ -25,7 +25,7 @@ void MediaPilot::set_goal(MediaGoal g, double now) {
     }
     if (goal_ == MediaGoal::Play) {
         // Acababa de dejar de sonar y aún no se había decidido por qué: se respeta como pausa del usuario.
-        if (sounding_ && silent_since_ >= 0 && now >= glitch_until_) { user_paused_ = quiet_ = true; outside_pause_at_ = now; }
+        if (sounding_ && silent_since_ >= 0 && now >= glitch_until_ && !ours(now)) { user_paused_ = quiet_ = true; outside_pause_at_ = now; }
         sounding_ = false;
     }
     silent_since_ = -1;
@@ -35,7 +35,7 @@ void MediaPilot::set_goal(MediaGoal g, double now) {
 
 void MediaPilot::user_play(bool on, double) {
     user_paused_ = !on;
-    outside_pause_at_ = -100;
+    outside_pause_at_ = own_pause_at_ = -100;
     sounding_ = false;
     quiet_ = false;
     silent_since_ = -1;
@@ -75,6 +75,12 @@ MediaPilot::Order MediaPilot::step(const MediaStatus& seen, double now) {
             fresh();
             return Order::None;
         }
+        if (sounding_ && ours(now)) { // es la pausa que pedimos nosotros, que llega tarde: hay que reanudar
+            own_pause_at_ = -100;
+            sounding_ = false;
+            silent_since_ = -1;
+            fresh();
+        }
         if (sounding_ && now < glitch_until_) return Order::None;
         if (sounding_) { // se ha callado sin que nadie se lo pidiera desde aquí
             if (silent_since_ < 0) silent_since_ = now;
@@ -93,6 +99,7 @@ MediaPilot::Order MediaPilot::step(const MediaStatus& seen, double now) {
     }
 
     if (!seen.playing) {
+        own_pause_at_ = -100; // cumplida
         if (silent_since_ < 0) silent_since_ = now;
         if (now - silent_since_ >= 1) {
             quiet_ = true;
@@ -108,6 +115,7 @@ MediaPilot::Order MediaPilot::step(const MediaStatus& seen, double now) {
     }
     if (!engaged_) return Order::None; // música del usuario anterior a la emisora
     const Order o = order(Order::Pause, now);
+    if (o == Order::Pause) own_pause_at_ = now;
     if (tries_ >= 4 && now >= next_try_ && goal_ == MediaGoal::Off) engaged_ = false; // no obedece: se abandona
     return o;
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "audio/engine.h"
+#include "core/car_memory.h"
 #include "core/context.h"
 #include "core/interop.h"
 #include "core/radio_guard.h"
@@ -44,8 +45,10 @@ public:
     View view() const;                      // cualquier hilo
     const Config& config() const override { return cfg_; }
     Config& config_for_tests() { return cfg_; }
+    std::string pause_reason() const; // vacío si nada la calla
+    bool sounding_for_tests() const { return sounding(); }
     bool menu_open() const { return panel_; } // la interfaz retiene los controles
-    bool typing() const { return panel_ && music_.wants_text(); } // las letras del teclado son texto
+    bool typing() const { return panel_ && music_.typing(now_); } // las letras del teclado son texto
     MusicApp& music_for_tests() { return music_; }
     Context context() const; // cualquier hilo
     bool wants_overlay() const { return window() && (panel_ || now_ < toast_until_); } // hilo de script
@@ -118,6 +121,7 @@ private:
     MomentTracker moments_;
     Mix mix_;
     Route steady_ = Route::Silent; // antes de la carga o la cinemática en curso
+    CabinSmoother cabin_;
     Cabin ride_;                   // carrocería del coche en el que va
     double level_at_ = -100;
     std::atomic<Context> shown_ctx_{Context::Loading};
@@ -157,6 +161,28 @@ private:
     uint32_t track_serial_ = 0;
     std::string told_track_;
     bool phone_ui_ = true;
+    Tile tile_ = Tile::None;
+    // Radio del juego a pie: se busca que el jugador la encienda, no que ya estuviera encendida.
+    struct { bool off = false; double off_since = -1, on_at = -1; uint32_t station = 0; } foot_;
+    void watch_headphones(const GameState& s, double now);
+    // Lo oye el personaje a pie, no el coche: la radio original de sus auriculares no puede sonar a la vez.
+    bool by_ear(const GameState& s) const { return s.ears || cfg_.output == Output::Phone; }
+    void announce_active();
+    // Memoria por vehículo. car_yield_: encendida, pero en este vehículo suena su radio original.
+    CarMemory cars_;
+    Handle seat_;
+    uint32_t seat_who_ = 0;
+    uint64_t seat_model_ = 0;
+    double seated_at_ = 0;
+    bool car_yield_ = false, car_ours_ = true, car_guess_ = false, car_told_ = false, seat_own_ = false;
+    Latch score_;
+    void choose_car(const GameState& s, double now);
+    void yield_car(bool y);
+    void note_car(CarChoice c);
+    bool on_here() const { return cfg_.active && !car_yield_; }
+    bool greeted_ = true; double greet_at_ = -100; bool engine_was_off_ = false;
+    std::vector<uint32_t> carriers() const;
+    std::string carrier_name() const;
     std::vector<Link> links_;
     struct Clip { std::mutex mu; std::optional<std::string> text; bool failed = false; };
     std::shared_ptr<Clip> clip_ = std::make_shared<Clip>();

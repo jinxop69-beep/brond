@@ -22,19 +22,38 @@ float cabin_openness(const Cabin& c, float tx, float ty) {
     for (size_t i = 0; i < 4; ++i) {
         const float f = facing(kSide[i], tx, ty);
         sealed *= 1 - door_leak(c, i) * f;
-        if (c.window[i]) sealed *= 1 - 0.28f * f;
+        sealed *= 1 - 0.28f * clamp01(c.window[i]) * f;
     }
     sealed *= 1 - 0.30f * clamp01(c.door[5]) * facing(kBoot, tx, ty); // el maletero deja pasar menos; el capó, nada
     sealed *= 1 - 0.90f * clamp01(c.roof);
     return clamp01(1 - sealed);
 }
 
+const Cabin& CabinSmoother::step(const Cabin& to, const Handle& car, double now) {
+    const double dt = now - at_;
+    if (at_ < 0 || !(car == car_) || to.open_body != c_.open_body || dt > 1 || dt < 0) c_ = to; // otro coche o sin noticias: tal cual
+    else {
+        const float k = 1 - std::exp(-float(dt) / kTau);
+        const auto go = [&](float& v, float t) { v += (t - v) * k; if (std::fabs(t - v) < 0.002f) v = t; };
+        for (size_t i = 0; i < c_.door.size(); ++i) go(c_.door[i], to.door[i]);
+        for (size_t i = 0; i < c_.window.size(); ++i) go(c_.window[i], to.window[i]);
+        go(c_.roof, to.roof);
+        go(c_.speed, to.speed);
+    }
+    car_ = car;
+    at_ = now;
+    return c_;
+}
+
+float wind(const Cabin& c) { return std::isfinite(c.speed) ? clamp01((c.speed - 8) / 27) * cabin_openness(c) : 0; }
+
 AcousticTarget interior(const Config& cfg, const Cabin& cabin) {
     AcousticTarget t = headphones();
     if (!cfg.spatial || !cfg.cabin_sound) return t;
     const float open = cabin_openness(cabin);
-    t.gain = 1 - 0.12f * open;
-    t.bass = 1 - 0.45f * open; // unos 5 dB menos de graves con todo abierto
+    const float air = wind(cabin);
+    t.gain = 1 - 0.25f * open - 0.15f * air;  // hasta 2,5 dB menos parado y 4,5 dB menos deprisa
+    t.bass = 1 - 0.45f * open - 0.2f * air;   // unos 5 dB menos de graves con todo abierto; 9 deprisa
     t.smooth = 0.12f;
     return t;
 }
@@ -63,7 +82,7 @@ AcousticTarget exterior(const Config& cfg, const Cabin& cabin, const Listener& l
     if (body && oriented && !cabin.open_body) { // el sonido parece salir de la abertura, no del centro
         float sx = 0, sy = 0, sum = 0.25f;
         auto add = [&](const Opening& o, float leak) { sx += o.x * leak; sy += o.y * leak; sum += leak; };
-        for (size_t i = 0; i < 4; ++i) add(kSide[i], door_leak(cabin, i) + (cabin.window[i] ? 0.28f : 0));
+        for (size_t i = 0; i < 4; ++i) add(kSide[i], door_leak(cabin, i) + 0.28f * clamp01(cabin.window[i]));
         add(kBoot, 0.30f * clamp01(cabin.door[5]));
         sx /= sum; sy /= sum;
         d.x += sx * fy + sy * fx;

@@ -1,5 +1,7 @@
 # Informe de sonido espacial de 0.5.0
 
+> Desde la 0.6.2, dentro del coche también influyen la velocidad y, con Spotify, las aberturas. Ver `INFORME-0.6.2.md`. Un usuario ha oído Spotify al bajar del coche dentro del juego con la 0.6.0.
+
 **Spotify ya suena situado en el mundo**, dentro de lo que permite un control de volumen. La música local conserva todos sus efectos y gana eco en los garajes. Nada de esto se ha oído todavía dentro de GTA VI.
 
 ## Cómo se consigue con Spotify

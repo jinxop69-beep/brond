@@ -18,13 +18,14 @@ private:
     void lmb_hold(bool open);
     const Config c_;
     const bool pad_on_;
-    bool typing_ = false;
+    bool typing_ = false, keyboard_ = false;
     bool down_[256] = {};
     uint32_t pad_prev_ = 0;
     double next_pad_scan_ = 0, now_ = 0;
     int pad_index_ = -1;
     Nav held_ = Nav::None;
     double repeat_at_ = 0;
+    TapHold menu_pad_;
     void* xinput_ = nullptr;
     void* get_state_ = nullptr;
     bool holding_ = false, waiting_release_ = false;

@@ -79,6 +79,9 @@ private:
     bool sounding_ = false;    // sonaba con el objetivo Play
     bool quiet_ = true;        // silencio confirmado: si vuelve a sonar, ha sido el usuario
     bool session_ = false;
+    bool ours(double now) const { return now - own_pause_at_ < kLate; }
+    static constexpr double kLate = 4; // Spotify puede tardar en cumplir una pausa y en decirlo
+    double own_pause_at_ = -100;       // última pausa pedida que aún no se ha visto cumplida
     double silent_since_ = -1, outside_pause_at_ = -100, glitch_until_ = -100;
     int tries_ = 0;
     double next_try_ = -1;

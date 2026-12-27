@@ -36,7 +36,10 @@ struct FakeWorld {
         std::memcpy(reinterpret_cast<void*>(uintptr_t(out)), b, sizeof b);
     }
     bool in_vehicle = true, radio_on = true, exists = true, dead = false, natives = true;
-    float car[3] = {0, 0, 0}, cam[3] = {0, 0, 1}, yaw = 0, door_fl = 0;
+    float car[3] = {0, 0, 0}, cam[3] = {0, 0, 1}, yaw = 0, door_fl = 0, speed = 0;
+    uint64_t model = 77;
+    bool stolen = false, score = false;
+    int window_down = -1; // índice de la ventanilla bajada
     float forward[3] = {0, 1, 0};
     uint32_t station = 0x8AA15692;
     bool scripted = false, no_optional = false, switching = false, loading = false;
@@ -44,7 +47,9 @@ struct FakeWorld {
     bool engine = true, under = false;
     bool talking = false, combat = false, melee = false;
     int32_t ped_room = 0, car_room = 0;
+    std::vector<uint32_t> wheel{0xA1, 0xA2, 0x8AA15692};
     int stray = 0;
+    std::map<uint32_t, int> locked;
     int disabled = 0, radio_off_calls = 0, bad = 0, fail_status = 0;
     std::string build = "1.0.2.1", log;
     std::map<uint64_t, int> calls;
@@ -96,10 +101,13 @@ struct FakeWorld {
             || h == n::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED || h == n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION
             || h == n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING || h == n::PED::IS_PED_IN_COMBAT || h == n::PED::IS_PED_IN_MELEE_COMBAT
             || h == n::INTERIOR::GET_INTERIOR_FROM_ENTITY || h == n::INTERIOR::IS_VALID_INTERIOR
+            || h == n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS || h == n::AUDIO::GET_RADIO_STATION_NAME
             || h == n::ENTITY::GET_ENTITY_SUBMERGED_LEVEL || h == n::ANIMSCENE::_IS_CUTSCENE_PLAYING || h == n::CAMERA::IS_SCREEN_FADED_OUT)) return VISE_ERR_NOT_FOUND;
         switch (h) {
         case n::ENTITY::GET_ENTITY_FORWARD_VECTOR: want(2); vec(forward); break;
         case n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH: want(0); ret(radio_on && station_known ? station : 0); break;
+        case n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS: want(0); ret(uint32_t(wheel.size())); break;
+        case n::AUDIO::GET_RADIO_STATION_NAME: want(1); if (x->args[0] >= wheel.size()) { ++bad; ret(0x077E9145); } else ret(wheel[x->args[0]]); break;
         case n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE: want(0); ret(scripted); break;
         case n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING: want(1); if (x->args[0]) ++bad; ret(talking); break;
         case n::PED::IS_PED_IN_COMBAT: want(4); if (x->args[2] || x->args[3]) ++bad; ret(combat); break;
@@ -129,8 +137,12 @@ struct FakeWorld {
         case n::VEHICLE::_DOES_VEHICLE_HAVE_DOOR: want(3); ret(1); break;
         case n::VEHICLE::_IS_VEHICLE_DOOR_BROKEN: want(3); ret(0); break;
         case n::VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO: want(3); ret(f(x->args[2] == 0 ? door_fl : 0)); break;
-        case n::VEHICLE::IS_VEHICLE_WINDOW_INTACT: want(3); ret(1); break;
-        case n::PAD::DISABLE_CONTROL_ACTION: want(3); ++disabled; x->return_count = 0; break;
+        case n::VEHICLE::IS_VEHICLE_WINDOW_INTACT: want(3); ret(int(x->args[2]) == window_down ? 0 : 1); break;
+        case n::ENTITY::GET_ENTITY_MODEL: want(2); ret(model); break;
+        case n::VEHICLE::IS_VEHICLE_STOLEN: want(2); ret(stolen); break;
+        case n::AUDIO::AUDIO_IS_MUSIC_PLAYING: want(0); ret(score); break;
+        case n::ENTITY::GET_ENTITY_SPEED: want(2); ret(f(speed)); break;
+        case n::PAD::DISABLE_CONTROL_ACTION: want(3); ++disabled; ++locked[uint32_t(x->args[1])]; x->return_count = 0; break;
         case n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION: want(2); ret(station); break;
         case n::PLAYER::_GET_PLAYER_CHARACTER_HASH: want(1); ret(character); break;
         case n::PED::IS_PED_SWIMMING: want(2); ret(swimming); break;

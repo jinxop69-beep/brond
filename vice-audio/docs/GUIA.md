@@ -1,12 +1,13 @@
 # Guía de uso
 
-Vice Audio 0.6.1 es un prototipo que **todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
+Vice Audio 0.6.2 es un prototipo. **Lo nuevo de esta versión todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
 
 ## Requisitos
 
 - Windows 11 y LMB funcionando.
 - VISE instalado en LMB (deben estar `vise_core.dll` y `xinput1_4.dll` junto a `larp.exe`). El instalador no lo descarga.
 - **Con LMB 0.9 (Moonshot)**, `larp.exe` está en la carpeta principal de LMB, y VISE también debe estar ahí, no en `bin`. El lanzador de LMB 0.9.1 la pone en `bin` y así no se carga. Instálala con su `Install-VISE.cmd` en la carpeta principal. Detalles en `INFORME-MOONSHOT.md`.
+- **VISE 1.1.0 o posterior** para tener el icono en el móvil con LMB 0.9.1. Con la 1.0.1 funciona todo lo demás.
 - Versión 1.0.2.1 del juego. Con otra, el mod no se activa y lo anota en el registro de VISE.
 
 ## Instalar
@@ -31,19 +32,21 @@ El instalador comprueba la suma SHA-256 de cada archivo antes de copiar. Si algo
 
 | Acción | Teclado | Mando |
 |---|---|---|
-| Abrir o cerrar Vice Music | F6 | LB + cruceta abajo |
-| Encender o apagar la emisora | F3 | Desde Inicio o Ajustes |
+| Abrir o cerrar Vice Music | F6 | LB + cruceta abajo, un toque |
+| Encender o apagar la emisora | F3 | Mantener LB + cruceta abajo medio segundo. Si la habías pausado, la reanuda |
 | Moverse y cambiar valores | Flechas | Cruceta |
 | Cambiar de sección | Re Pág y Av Pág | LB y RB |
 | Aceptar | Intro | A |
 | Volver | Retroceso | B |
 | Opciones de la canción o la lista | Insert | X |
 | Reproducir o pausar | Fin | Y |
-| Ponerse o quitarse los auriculares, volumen, reproducir, abrir Buscar o Biblioteca | Sin tecla; se asignan en la sección `[input]` | Ver debajo |
+| Cambiar la salida entre auriculares y vehículo, volumen, reproducir, abrir Buscar o Biblioteca | Sin tecla; se asignan en la sección `[input]` | Ver debajo |
 
 Con `gamepad_shortcuts = true`, LB + derecha o izquierda cambia de canción y LB + arriba enciende o apaga la emisora, sin abrir nada. Está desactivado porque el juego usa esos botones para otras cosas. Todas las combinaciones se cambian en `[input]`, por ejemplo `pad_play = RB+Down`; deben tener al menos dos botones.
 
 Al encender Vice Audio se apaga la radio del juego, y al apagarla vuelve si estaba sonando. Si la apagaste en otro sitio, vuelve al regresar a él: al coche o a los auriculares. Si luego sintonizas una emisora original, Vice Audio se apaga y te deja la tuya.
+
+**Con Vice Music abierta puedes andar, conducir, mover la cámara, apuntar y disparar.** Con el mando, los botones del menú (cruceta, A, B, X, Y, LB y RB) no llegan al juego: no podrás correr ni usar el freno de mano hasta cerrarla. Con el teclado también quedan libres esas acciones.
 
 ## Vice Music
 
@@ -60,13 +63,13 @@ Pulsa F6 o LB + cruceta abajo.
 | Sonando | Carátula, progreso, orden aleatorio, repetir, favorito, cola y volumen |
 | Ajustes | Coche, auriculares, situaciones y aplicación |
 
-**Escribir.** Con el mando, usa el teclado en pantalla: X borra e Y pone un espacio. También puedes escribir con el teclado del ordenador.
+**Escribir.** Con el mando, usa el teclado en pantalla: X borra e Y pone un espacio. Para usar el teclado del ordenador, pulsa Intro y escribe; tras 8 segundos sin escribir, las letras vuelven a mover al personaje.
 
 **Avanzar o retroceder.** En Sonando, sube a la barra de progreso y pulsa derecha o izquierda: 10 segundos cada vez.
 
 **Carátulas.** La incluida en tus MP3 y FLAC, o `cover.jpg` o `folder.jpg` de la carpeta. Con Spotify, la que la aplicación entrega a Windows.
 
-**Icono en el móvil (experimental).** En Ajustes puedes añadir un icono que abre Vice Music. Está apagado porque obliga a VISE a escribir en la memoria del móvil del juego, algo que sus autores no han probado y que podría cerrarlo. El atajo hace lo mismo sin ese riesgo. Con VISE 1.0.1 y LMB 0.9.1 pondrá "No disponible": VISE no puede usar el móvil en esa combinación.
+**Icono en el móvil.** Vice Music aparece entre las aplicaciones del personaje. Necesita VISE 1.1.0 o posterior con LMB 0.9.1; con otra pondrá "No disponible" y se abre con F6. Si te da problemas, quítalo en Ajustes. `Comprobar.cmd` dice si se llegó a ver.
 
 ## Playlists, favoritos y cola
 
@@ -85,9 +88,28 @@ Vice Audio recuerda la canción, el segundo, la cola y la fuente. El historial g
 
 ## En el coche
 
-La música continúa al cambiar de vehículo. Fuera, el sonido sale del coche: se aleja contigo, cambia de lado y se oye más claro por la puerta o la ventanilla abierta. Dentro, abrir ventanillas o llevar un descapotable abierto quita algo de graves. Si estás en el mismo garaje que el coche, la música resuena. Con Spotify funcionan la distancia, el lado y el volumen; el tono y el eco son solo de la música local.
+**Cada coche recuerda lo suyo.** La primera vez que subes a un vehículo suena su radio original. Enciende Vice Music con F3, o manteniendo LB + cruceta abajo, y volverá sola cada vez que ese personaje suba a él. Si en otro coche pones una emisora original, ese se queda con ella. Los coches de desconocidos conservan su radio, y la música de los auriculares calla mientras vas en ellos.
+
+Tras reiniciar el juego solo se reconoce el modelo del coche, y nunca si es robado. Para que Vice Music suene en todos: Ajustes → "Al subir" → "Siempre Vice Music".
+
+Fuera, el sonido sale del coche: se aleja contigo, cambia de lado y se oye más claro por la puerta o la ventanilla abierta. Dentro, al bajar ventanillas o abrir la capota la música baja poco a poco y pierde graves para que oigas la calle, y más si vas deprisa; con el coche cerrado suena entera. Se quita en "Aislamiento del coche". Si estás en el mismo garaje que el coche, la música resuena. Con Spotify funcionan la distancia, el lado y el volumen; el tono y el eco son solo de la música local.
 
 "Al salir" decide qué pasa si bajas sin auriculares: sigue en el coche, se pausa o te acompaña.
+
+**Volver al coche.** Si se pausó porque te alejaste, vuelve sola al subir, en el mismo punto. Si la pausaste tú, no. En Sonando se lee el motivo. Al subir, el juego enciende su radio por su cuenta y Vice Audio la apaga; si la enciendes tú después, Vice Audio te deja la original.
+
+## Salida
+
+El móvil es solo el mando: abrir Vice Music en él no hace que suene por su altavoz. Elige por dónde se oye en Ajustes → Salida, o con el último botón de Sonando.
+
+| Salida | Qué hace |
+|---|---|
+| Automática | En un vehículo, sus altavoces. A pie, los auriculares si los lleva; si no, sigue en el coche |
+| Auriculares | A pie la oyes siempre, aunque no los lleve puestos, con el móvil guardado. En un vehículo pasa a sus altavoces, si ese vehículo tiene Vice Music |
+| Vehículo | Solo por el coche, aunque lleve auriculares |
+| Altavoz del teléfono | Floja y sin graves; en el bolsillo, más aún. Con Spotify solo cambia el volumen |
+
+Cambiar de salida no reinicia la canción.
 
 ## Auriculares
 
@@ -101,9 +123,11 @@ Vice Audio reconoce los **Clef Earbuds** y **Clef Headphones** que Jason y Lucí
 | Cambias de personaje | Sigue solo si el otro también los lleva |
 | Bajas sin ellos | Se aplica "Al salir" |
 
-La fila "Auriculares" de Ajustes tiene tres valores: **Auto**, **Puestos** y **Quitados**. Si Auto no acierta, elige tú; al hacerlo, el mod deja de mirar el vestuario.
+Esto es con la salida en Automática. Si no los detecta, elige la salida "Auriculares".
 
-Para encender la emisora a pie sirve lo mismo que en el coche: F3, Vice Music o la emisora de la rueda que hayas asignado.
+**Para verlos puestos**, cómpralos y póntelos en el juego. El mod no se los pone: el juego podría guardarlo en tu partida.
+
+**Encenderla a pie.** Con auriculares, enciende la radio como siempre y sonará Vice Music. Enciéndela otra vez para oír la original. Se quita en "Radio a pie". También sirven F3 y mantener LB + cruceta abajo.
 
 ## Según la situación
 
@@ -126,17 +150,18 @@ En Ajustes → Según la situación eliges qué hace la música en cada caso: **
 
 Vice Audio usa una emisora original como interruptor, sin modificarla:
 
-1. Sintoniza en la rueda la emisora que quieras usar.
-2. En Ajustes, fila "Emisora en la rueda", pulsa derecha.
-3. Desde entonces, al sintonizarla suena Vice Audio. Las demás emisoras funcionan como siempre.
+1. En Ajustes, fila "Emisora en la rueda", pulsa derecha o izquierda hasta la que quieras.
+2. Desde entonces, al sintonizarla suena Vice Audio. Las demás emisoras funcionan como siempre.
 
-En la rueda se siguen viendo el nombre y el icono originales. Mientras esté elegida no oirás esa emisora; para recuperarla, pulsa izquierda en la misma fila o desinstala el mod.
+Solo se ve su número, por ejemplo "3 de 20", porque VISE no permite leer el nombre. La forma fácil: sintonízala en la rueda y pulsa derecha en esa fila.
+
+En la rueda se siguen viendo el nombre y el icono originales. Mientras esté elegida no oirás esa emisora; para recuperarla, vuelve a "Ninguna". VISE aún no permite añadir una emisora propia; ver `INFORME-0.6.2.md`.
 
 ## Ray Reconstruction y XeSS Frame Generation 2x
 
 1. En LMB elige XeSS como generador de fotogramas y 2x. Necesita `libxess_fg.dll` y `libxell.dll` en `bin\xess`.
 2. En `vise.ini`, sección `[vise]`: `frame_gen_compat = safe`. El instalador te ofrece ponerlo. Impide que VISE enganche DirectX 12.
-3. Para que la cruceta no mueva también el juego con Vice Music abierta, activa `LARP_TRAINER=1` en la configuración de LMB.
+3. Opcional: si con Vice Music abierta la cruceta también mueve el juego, activa `LARP_TRAINER=1` en la configuración de LMB. Retiene la cruceta, A, B, LB y RB; nunca las palancas ni los gatillos.
 
 Otro mod que obligue a VISE a activar su overlay puede desactivar Frame Generation aunque Vice Audio no lo haga. Si notas menos fluidez con Vice Music abierta, pon `window = false`: quedan los atajos de teclado y los avisos nativos.
 
@@ -179,18 +204,22 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 | `missions` | `auto`, `always`, `duck` o `never` |
 | Sección `[situations]` | `keep` sigue, `duck` baja, `mute` calla |
 | `duck_level` | Volumen bajo, de 0.05 a 0.9 |
-| `cabin_sound` | Acústica dentro del coche |
+| `cabin_sound` | Aislamiento del coche al abrir ventanillas, puertas o capota |
 | `spotify_volume` | Volumen de Spotify en el juego, de 0.05 a 1 |
 | `spotify` en `[spatial]` | `false`: no tocar el volumen de Spotify en Windows |
 | `room_echo` | Eco en garajes |
 | `gamepad_shortcuts` | Activa las combinaciones `pad_next`, `pad_prev`, `pad_toggle`, `pad_play`, `pad_volume_up`, `pad_volume_down` y `pad_headphones` |
 | `pad_menu` | Combinación que abre Vice Music; funciona siempre |
+| `gamepad_quick` | Mantener esa combinación enciende, apaga o reanuda |
 | `wheel_carrier` | Emisora que enciende Vice Audio; `none` para ninguna |
 | `auto_hide` | Segundos hasta ocultar Vice Music fuera del móvil; 0 para no ocultarla |
 | `on_exit` | Sin auriculares. `world`: sigue sonando en el coche. `pause`: se detiene. `follow`: te acompaña |
-| `headphones` en `[radio]` | `auto`, `on` o `off` |
-| `headphones` en `[input]` | Tecla para ponerlos o quitarlos a mano |
-| `phone_app` | Icono en el móvil. Experimental |
+| `output` | Salida: `auto`, `headphones`, `vehicle` o `phone` |
+| `vehicles` | `remember`: cada vehículo recuerda lo suyo. `always`: Vice Music en todos |
+| Sección `[vehicles]` | Lo recordado, por personaje y modelo. Bórrala para olvidarlo |
+| `headphones_radio` | Encender la radio a pie pone Vice Music |
+| `headphones` en `[input]` | Tecla para cambiar entre auriculares y vehículo |
+| `phone_icon` | Icono en el móvil |
 | `music_dir` | Otra carpeta de música |
 | `volume` | Volumen propio, de 0 a 1 |
 | `max_distance` | Metros a los que deja de oírse el coche |
@@ -205,7 +234,8 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 - **El volumen de radio del juego no se sigue.** No he encontrado una función documentada para leerlo; Vice Audio tiene su propio volumen.
 - No se puede añadir una emisora con nombre e icono propios sin sustituir una original o escribir en la memoria del juego.
 - **El gimnasio no se distingue de otras actividades.** El juego dice que el personaje está en una, no en cuál. La música sigue en todas.
-- Los auriculares añadidos por otros mods no se reconocen; usa el modo manual.
+- **No sabe cuál es tu coche personal.** Tras reiniciar, un coche legal del mismo modelo se confunde con él.
+- Los auriculares añadidos por otros mods no se reconocen; elige la salida "Auriculares".
 - Vice Music se dibuja encima del móvil: si lo giras o la cámara lo mueve, no lo acompaña.
 - Vice Music no abre desde el menú de pausa del juego: mientras está en pausa, el juego no llama a los mods.
 - No sabe si estás en un túnel: no hay una función verificada para ello.

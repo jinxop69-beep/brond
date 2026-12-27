@@ -43,7 +43,7 @@ extern "C" {
 #define VICE_MUSIC_HEADPHONES 0x010u   /* el personaje lleva auriculares */
 #define VICE_MUSIC_UI_OPEN 0x020u
 #define VICE_MUSIC_UI_HOSTED 0x040u    /* otro mod muestra la interfaz (host_ui) */
-#define VICE_MUSIC_YIELDING 0x080u     /* una mision controla la radio */
+#define VICE_MUSIC_YIELDING 0x080u     /* espera: una mision, o la radio original de este vehiculo */
 #define VICE_MUSIC_BLOCKED 0x100u      /* otro mod de radio impide encenderla */
 #define VICE_MUSIC_GAME_STOPPED 0x200u /* el juego no avanza: menu de pausa o carga. El resto es lo ultimo que se supo */
 #define VICE_MUSIC_QUIETED 0x400u      /* algun mod ha pedido bajarla (quiet) */

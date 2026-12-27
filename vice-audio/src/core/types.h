@@ -38,8 +38,16 @@ enum class Source { Local, Spotify };
 enum class ExitMode { World, Pause, Follow };
 // Cuándo callar en misiones: Auto = cinemáticas y radio controlada por el guion; Always = toda la misión.
 enum class MissionMode { Auto, Always, Never, Duck };
-// Auriculares del personaje: detectados, puestos o quitados a mano.
+// Por dónde suena, se abra Vice Music desde donde se abra. Auto: en el coche, el coche; a pie, los auriculares si los
+// lleva. Ears: a pie siempre con auriculares, los lleve o no (virtuales); al subir a un vehículo pasa a sus altavoces.
+enum class Output { Auto, Ears, Car, Phone };
+// Auriculares del personaje: detectados, dados por puestos o por quitados.
 enum class EarsMode { Auto, On, Off };
+constexpr EarsMode ears_mode(Output o) { return o == Output::Auto ? EarsMode::Auto : o == Output::Ears ? EarsMode::On : EarsMode::Off; }
+// Lo último que el jugador eligió oír en un vehículo.
+enum class CarChoice { None, Original, Local, Spotify };
+struct CarNote { uint32_t who = 0; uint64_t model = 0; CarChoice choice = CarChoice::None; };
+constexpr size_t kCarNotes = 40;
 enum class Repeat { List, One, Off };
 // Qué hace la música en cada situación. Duck la baja; con Spotify, mediante el mezclador de Windows.
 enum class Rule { Keep, Duck, Mute };
