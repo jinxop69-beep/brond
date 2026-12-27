@@ -32,6 +32,10 @@ App::App(std::filesystem::path data_dir, GameAdapter& game, std::unique_ptr<Medi
     engine_.set_repeat(cfg_.repeat);
     engine_.set_crossfade_ms(cfg_.crossfade_ms);
     apply_idle_rule();
+    if (cfg_.duck_new) { // una sola vez: queda anotado en el archivo
+        changed();
+        notices_.push("Ahora baja en llamadas y conversaciones\nSe cambia en Ajustes, Según la situación");
+    }
     std::error_code ec;
     if (cfg_.music_dir.empty()) std::filesystem::create_directories(music_dir(), ec);
     engine_.set_library(music_dir(), cfg_.playlist, dir_);
@@ -328,6 +332,7 @@ void App::change(Setting id, int dir) {
         cfg_.ui_auto_hide = cycle(t, cfg_.ui_auto_hide, step);
         break;
     }
+    case Setting::Popups: cfg_.ui_popups = !cfg_.ui_popups; break;
     case Setting::Rescan: if (dir == 0) engine_.set_library(music_dir(), cfg_.playlist); return;
     default: return;
     }
@@ -405,6 +410,7 @@ Row App::row(Setting id) const {
     case Setting::Wheel: return make("Emisora en la rueda", carrier_name());
     case Setting::PhoneIcon: return phone_ui_ ? make("Icono en el móvil", on(cfg_.phone_app)) : make("Icono en el móvil", "No disponible", false);
     case Setting::AutoHide: return make("Ocultar solo", cfg_.ui_auto_hide > 0 ? std::to_string(int(cfg_.ui_auto_hide)) + " s" : "No");
+    case Setting::Popups: return make("Avisos flotantes", on(cfg_.ui_popups));
     case Setting::Rescan: return make("Volver a buscar", es_.scanning ? "Buscando..." : "", false);
     default: return {};
     }
@@ -417,8 +423,8 @@ std::string App::help(Setting id) const {
         if (sp && !mixer_on() && cfg_.rule(m) == Rule::Duck) return "Activa \"Spotify en el mundo\" para que pueda bajar";
         switch (m) {
         case Moment::Swim: return "Cuando lleva los auriculares";
-        case Moment::Talk: return "Experimental: conversaciones del guion";
-        case Moment::Call: return "Experimental: con la pantalla de llamada del móvil";
+        case Moment::Talk: return "Conversaciones del guion. Al terminar vuelve a su volumen";
+        case Moment::Call: return "Desde que suena el teléfono hasta que cuelga";
         case Moment::Combat: return "Experimental: vuelve cuatro segundos después";
         case Moment::Engine: return "Experimental: dentro del coche, con el motor parado";
         case Moment::Menu: return "Como mucho durante diez minutos";
@@ -454,6 +460,7 @@ std::string App::help(Setting id) const {
     case Setting::Wheel: return cfg_.wheel_carrier ? cfg_.wheel_carrier == last_station_ ? "La última que has oído. Al sintonizarla suena Vice Audio" : "Al sintonizarla suena Vice Audio. Aceptar: quitar"
         : last_station_ || !game_.stations().empty() ? "Elige una original como interruptor; las demás siguen igual" : "Sintoniza una emisora en la rueda del juego y vuelve";
     case Setting::AutoHide: return "Solo el panel; sobre el móvil no se oculta";
+    case Setting::Popups: return cfg_.ui_popups ? "Con G-SYNC o VRR, ponlo en No si al salir un aviso notas un tirón" : "La ventana solo aparece cuando abres este menú";
     case Setting::Rescan: return "Busca canciones y listas nuevas en tu carpeta";
     default: return "";
     }
@@ -1024,7 +1031,7 @@ void App::tell_others(const GameState& s) { // diez veces por segundo
 }
 
 void App::publish(double now) {
-    const bool panel = panel_ && window(), toast = !panel_ && window() && now < toast_until_;
+    const bool panel = panel_ && window(), toast = !panel_ && cfg_.ui_popups && window() && now < toast_until_;
     if (!panel && !toast) { // reposo: sin copias de texto en cada fotograma
         std::lock_guard l(view_mu_);
         view_.open = view_.toast = false;

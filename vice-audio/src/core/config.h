@@ -38,8 +38,9 @@ struct Config {
     bool wheel_station = false;
 
     // [situations], en el orden de Moment
-    std::array<Rule, kMoments> rules{Rule::Mute, Rule::Keep, Rule::Keep, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute, Rule::Keep};
+    std::array<Rule, kMoments> rules{Rule::Mute, Rule::Duck, Rule::Duck, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute, Rule::Keep};
     float duck_level = 0.3f;
+    bool duck_new = false; // al leer: el archivo es anterior a 0.6.3 y se le ha puesto "Baja" en conversaciones y llamadas
     Rule rule(Moment m) const { return rules[size_t(m)]; }
     Rule& rule(Moment m) { return rules[size_t(m)]; }
 
@@ -61,6 +62,7 @@ struct Config {
     float ui_scale = 1.0f;
     float ui_opacity = 0.86f;
     bool ui_animations = true;
+    bool ui_popups = true; // avisos en la ventana propia cuando el juego no los enseña; false: la ventana solo sale al abrir el menú
     // Experimental: icono de Vice Music en el móvil. VISE escribe en la memoria del guion del móvil para ponerlo.
     bool phone_app = true;
     float ui_auto_hide = 12; // segundos sin tocar nada; 0 = no se cierra solo

@@ -28,8 +28,8 @@ struct LevelGoal {
     float smooth = 0.08f; // constante de tiempo en segundos
     bool operator==(const LevelGoal&) const = default;
 };
-// Lo mismo que oye el jugador con música local, sin lo que el mezclador no sabe hacer: apagar agudos. Lo que
-// saldría amortiguado se compensa con algo menos de volumen.
+// Lo mismo que oye el jugador con música local, sin lo que el mezclador no sabe hacer: apagar agudos o graves, el
+// eco y mezclar en mono. Lo que el filtro quitaría de sonoridad se baja de volumen.
 LevelGoal level_of(const AcousticTarget& t);
 Levels apply(const Levels& user, float gain, float pan);
 

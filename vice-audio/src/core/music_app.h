@@ -9,7 +9,7 @@
 namespace va {
 
 enum class Setting {
-    Station, SourceRow, Volume, Shuffle, RepeatRow, Crossfade, Exit, Spatial, CabinSound, OutputRow, Missions, DuckLevel, Wheel, PhoneIcon, AutoHide, Rescan, SpotifySound, RoomEcho, PhonesRadio, Cars,
+    Station, SourceRow, Volume, Shuffle, RepeatRow, Crossfade, Exit, Spatial, CabinSound, OutputRow, Missions, DuckLevel, Wheel, PhoneIcon, AutoHide, Rescan, SpotifySound, RoomEcho, PhonesRadio, Cars, Popups,
     First, Last = First + kMoments - 1 // una por Moment, en su orden
 };
 

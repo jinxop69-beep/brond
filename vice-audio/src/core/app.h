@@ -51,7 +51,7 @@ public:
     bool typing() const { return panel_ && music_.typing(now_); } // las letras del teclado son texto
     MusicApp& music_for_tests() { return music_; }
     Context context() const; // cualquier hilo
-    bool wants_overlay() const { return window() && (panel_ || now_ < toast_until_); } // hilo de script
+    bool wants_overlay() const { return window() && (panel_ || (cfg_.ui_popups && now_ < toast_until_)); } // hilo de script
     Engine& engine() override { return engine_; }
 
 private:

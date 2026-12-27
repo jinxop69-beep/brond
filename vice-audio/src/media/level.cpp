@@ -29,9 +29,19 @@ std::string read_note(const fs::path& p) {
 } // namespace
 
 LevelGoal level_of(const AcousticTarget& t) {
-    // De 400 a 9000 Hz en octavas: cerrado del todo se queda en algo más de la mitad.
-    const float bright = clamp01(std::log(std::max(t.cutoff_hz, 1.0f) / 400) / std::log(9000.0f / 400));
-    return {clamp01(t.gain) * (0.55f + 0.45f * bright), std::isfinite(t.pan) ? std::clamp(t.pan, -1.0f, 1.0f) : 0, std::max(t.smooth, 0.08f)};
+    // A Spotify no se le puede poner el filtro de la música local, así que se baja lo que ese filtro le quitaría de
+    // sonoridad: calculado para el mismo filtro con la ponderación K (BS.1770) y un espectro musical típico.
+    static constexpr struct { float hz, gain; } kMuffled[] = {{100, 0.31f}, {170, 0.42f}, {250, 0.49f}, {400, 0.57f}, {650, 0.64f}, {1000, 0.71f}, {2500, 0.87f}, {4000, 0.93f}, {9000, 0.98f}, {18000, 1}};
+    const float hz = std::isfinite(t.cutoff_hz) ? std::max(t.cutoff_hz, 1.0f) : 20000;
+    float k = kMuffled[0].gain;
+    for (size_t i = 1; i < std::size(kMuffled); ++i) {
+        const auto& a = kMuffled[i - 1]; const auto& b = kMuffled[i];
+        if (hz >= a.hz) k = a.gain + (b.gain - a.gain) * clamp01(std::log(hz / a.hz) / std::log(b.hz / a.hz));
+    }
+    k *= 1 - 0.09f * (1 - clamp01(t.bass)); // los graves que perdería, también en sonoridad
+    // La música local se mezcla en mono antes de situarla. Aquí solo hay balance: lo que esté grabado en un único canal
+    // desaparecería con él, y por eso no se lleva hasta el extremo.
+    return {clamp01(t.gain) * k, std::isfinite(t.pan) ? std::clamp(t.pan, -1.0f, 1.0f) * 0.8f : 0, std::max(t.smooth, 0.08f)};
 }
 
 Levels apply(const Levels& user, float gain, float pan) {

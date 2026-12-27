@@ -32,6 +32,8 @@ struct AcousticTarget {
 // 0 cabina estanca, 1 completamente abierta. toward: del coche al oyente, en ejes del coche
 // (x derecha, y delante); {0,0} si no se conoce. Una puerta abierta se oye más desde su lado.
 float cabin_openness(const Cabin& c, float toward_x = 0, float toward_y = 0);
+// Lo mismo oído desde dentro, en los asientos delanteros: lo de delante cuenta entero, lo de atrás menos.
+float cabin_openness_inside(const Cabin& c);
 // El juego dice "abierta" o "cerrada" de un fotograma a otro; aquí se pasa de una a otra poco a poco.
 class CabinSmoother {
 public:

@@ -16,7 +16,9 @@ static int32_t phone_open = 0;
 static vise_status_t phone_status = VISE_OK;
 static float phone_y = 0.445f;
 static int phone_bad = 0, apps = 0;
-static int32_t calling = 0;
+static int32_t calling = 0, on_call = 0;
+static vise_status_t call_status = VISE_OK;
+static int call_asks = 0;
 static uint32_t launched = 0, claim = 0;
 static int add_refusals = 0, home_reads = 0;
 static bool landed = false;
@@ -41,7 +43,7 @@ static bool gameui(vise_gameui_api_v1& t) {
         if (!in_tick) ++phone_bad;
         ++home_reads; *h = {}; h->count = 2; h->apps[0].id = 3; h->apps[1].id = landed ? 501 : 4; return VISE_OK;
     };
-    t.phone_call_state = [](void*, vise_gameui_phone_call_info_t* i) { if (i->size != sizeof *i) ++phone_bad; i->screen_registered = uint32_t(calling); return VISE_OK; };
+    t.phone_call_state = [](void*, vise_gameui_phone_call_info_t* i) { ++call_asks; if (i->size != sizeof *i) ++phone_bad; if (call_status != VISE_OK) { i->screen_registered = i->is_on_call = 1; return call_status; } i->screen_registered = uint32_t(calling); i->is_on_call = on_call; return VISE_OK; };
     t.phone_app_poll = [](void*, uint32_t, uint32_t* o) { *o = std::exchange(launched, 0u); return VISE_OK; };
     t.phone_overlay_set = [](void*, uint32_t token, int32_t on, const char*) { if (!token) ++phone_bad; claim = on ? token : 0; return VISE_OK; };
     t.text_key = [](void*, const char*, uint32_t* h) { *h = 1234; return VISE_OK; };
@@ -92,7 +94,7 @@ int main() {
     }
     CHECK(a.notice("Vice Audio", std::string(600, 'x')) && notices == 1);
     notice_result = VISE_ERR_NOT_SUPPORTED;
-    CHECK(!a.notice("a", "b") && !a.notice("a", "b") && notices == 2); // no insiste
+    CHECK(!a.notice("a", "b") && !a.notice("a", "b") && notices == 2); // no insiste enseguida
     CHECK(w.bad == 0);
 
     // Sin las consultas prescindibles el mod sigue funcionando y deja de insistir.
@@ -103,7 +105,7 @@ int main() {
         double u = 1;
         for (int i = 0; i < 100; ++i) CHECK(o.poll(u += 0.1, {}, kFoot).ready);
         CHECK(o.poll(u += 0.1, {}, kFoot).mission == -1);
-        CHECK(q.calls[vise::natives::AUDIO::_GET_PLAYER_RADIO_STATION_HASH] == 3 && q.bad == 0);
+        CHECK(q.calls[vise::natives::AUDIO::_GET_PLAYER_RADIO_STATION_HASH] <= 4 && q.bad == 0);
         q.in_vehicle = false;
         CHECK(o.poll(u += 0.2, {200, 7}, kAll).source_ok);
         mission_status = VISE_OK;
@@ -170,7 +172,7 @@ int main() {
         FakeWorld w2; w2.no_optional = true; w2.in_vehicle = false; w2.dress();
         ViseAdapter p(&w2.api, gameui, {});
         for (int i = 0; i < 2000; ++i) CHECK(p.poll(u += 0.05, {}, look).worn == -1);
-        CHECK(w2.calls[vise::natives::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED] == 3 && w2.bad == 0);
+        CHECK(w2.calls[vise::natives::INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_PED] <= 9 && w2.bad == 0);
     }
 
     // Móvil: sin icono, VISE no escribe nada; con icono, todo ocurre dentro del fotograma.
@@ -217,7 +219,8 @@ int main() {
         CHECK(home_reads == seen + 10 && poll(o).tile == Tile::Asked && apps == 1);
         o.phone_icon(false); poll(o); add_refusals = 99; o.phone_icon(true);
         for (int i = 0; i < 200; ++i) poll(o);
-        CHECK(add_refusals == 94 && poll(o).tile == Tile::Refused && apps == 0); // cinco intentos y lo deja
+        CHECK(add_refusals == 94 && poll(o).tile == Tile::Refused && apps == 0); // cinco intentos y deja de insistir
+        add_refusals = 0; for (int i = 0; i < 200; ++i) poll(o); CHECK(poll(o).tile != Tile::Refused && apps == 1); o.phone_icon(false); poll(o); add_refusals = 0;
         add_refusals = 0; o.phone_icon(false); poll(o); o.phone_icon(true); CHECK(poll(o).tile == Tile::Asked); // apagar y encender reintenta
         o.phone_icon(false); poll(o); CHECK(phone_bad == 0);
         phone_open = 0; apps = 0;
@@ -245,7 +248,7 @@ int main() {
         FakeWorld w4; w4.no_optional = true;
         ViseAdapter p(&w4.api, gameui, {});
         for (int i = 0; i < 200; ++i) CHECK(p.poll(u += 0.2, {}, d).ready);
-        CHECK(p.stations().empty() && w4.calls[n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS] == 3);
+        CHECK(p.stations().empty() && w4.calls[n::AUDIO::GET_NUM_UNLOCKED_RADIO_STATIONS] <= 8);
     }
 
     // Conversaciones, combate, llamadas e interiores: solo se preguntan si sirven para algo.
@@ -281,7 +284,49 @@ int main() {
         ViseAdapter p(&w3.api, gameui, {});
         d.talk = d.combat = d.call = true;
         for (int i = 0; i < 200; ++i) { z = p.poll(u += 0.6, {200, 7}, d); CHECK(z.ready && !z.talking && !z.combat && !z.walls); }
-        CHECK(w3.calls[n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING] == 3 && w3.calls[n::PED::IS_PED_IN_COMBAT] == 3 && w3.calls[n::INTERIOR::GET_INTERIOR_FROM_ENTITY] == 3);
+        CHECK(w3.calls[n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING] <= 10 && w3.calls[n::PED::IS_PED_IN_COMBAT] <= 10 && w3.calls[n::INTERIOR::GET_INTERIOR_FROM_ENTITY] <= 10);
+    }
+
+    // 0.6.3: un error pasajero de phone_call_state no apaga la detección de llamadas para el resto de la partida.
+    {
+        FakeWorld q;
+        ViseAdapter o(&q.api, gameui, {});
+        double u = 1;
+        Demand d = kFoot; d.call = true;
+        const auto poll = [&] { return o.poll(u += 0.1, {}, d); };
+        const auto wait = [&](double s) { GameState z; for (double e = u + s; u < e;) z = poll(); return z; };
+        calling = 0; CHECK(!poll().calling);
+        call_status = VISE_ERR_UNAVAILABLE; CHECK(!poll().calling); // un solo error; lo que haya escrito VISE no cuenta
+        call_status = VISE_OK; calling = 1; CHECK(poll().calling); // y a la siguiente ya se entera
+        call_status = VISE_ERR_INTERNAL; CHECK(poll().calling); // en plena llamada, un parpadeo no la da por terminada
+        call_status = VISE_OK; CHECK(poll().calling);
+        call_status = VISE_ERR_INTERNAL; CHECK(!wait(5).calling); // sin noticias, no se queda baja para siempre
+        call_asks = 0; wait(300); CHECK(call_asks > 5 && call_asks < 60); // insiste, pero poco
+        call_status = VISE_OK; CHECK(wait(11).calling); // un fallo largo también se recupera
+        calling = 0; CHECK(!poll().calling);
+        for (int i = 0; i < 50; ++i) { call_status = VISE_ERR_UNAVAILABLE; wait(3); call_status = VISE_OK; calling = 1; CHECK(wait(11).calling); calling = 0; CHECK(!wait(0.2).calling); }
+        // La pantalla de llamada que se queda registrada sin conectar deja de contar; si conecta, cuenta entera.
+        calling = 1; CHECK(wait(30).calling && !wait(60).calling);
+        on_call = 1; CHECK(poll().calling && wait(300).calling); on_call = calling = 0; CHECK(!poll().calling);
+        calling = 1; CHECK(poll().calling); calling = 0; poll();
+        CHECK(q.bad == 0 && phone_bad == 0);
+    }
+
+    // Lo mismo con las demás consultas: descansan tras varios fallos y vuelven.
+    {
+        FakeWorld q;
+        namespace n = vise::natives;
+        ViseAdapter o(&q.api, gameui, {});
+        double u = 1;
+        Demand d = kFoot; d.talk = d.combat = true;
+        const auto wait = [&](double s) { GameState z; for (double e = u + s; u < e;) { z = o.poll(u += 0.1, {}, d); CHECK(z.ready); } return z; };
+        q.talking = q.combat = true; q.no_optional = true; mission = 1; mission_status = VISE_ERR_UNAVAILABLE;
+        auto z = wait(120);
+        CHECK(!z.talking && !z.combat && z.mission == -1 && q.calls[n::AUDIO::_IS_ANY_SCRIPTED_CONVERSATION_PLAYING] <= 8);
+        q.no_optional = false; mission_status = VISE_OK;
+        z = wait(61); CHECK(z.talking && z.combat && z.mission == 1 && z.station == 0x8AA15692);
+        notice_result = VISE_ERR_UNAVAILABLE; CHECK(!o.notice("a", "b")); notice_result = VISE_OK;
+        CHECK(!o.notice("a", "b")); wait(31); CHECK(o.notice("a", "b")); // la ventana propia mientras tanto
     }
 
     // Llamadas nativas por segundo a 120 fps, fuera del coche.

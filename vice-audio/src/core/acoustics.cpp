@@ -29,6 +29,19 @@ float cabin_openness(const Cabin& c, float tx, float ty) {
     return clamp01(1 - sealed);
 }
 
+float cabin_openness_inside(const Cabin& c) {
+    if (c.open_body) return 1;
+    float sealed = 1;
+    for (size_t i = 0; i < 4; ++i) {
+        const float near = i < 2 ? 1.0f : 0.65f;
+        sealed *= 1 - door_leak(c, i) * near;
+        sealed *= 1 - 0.28f * clamp01(c.window[i]) * near;
+    }
+    sealed *= 1 - 0.12f * clamp01(c.door[5]); // detrás de los asientos
+    sealed *= 1 - 0.90f * clamp01(c.roof);
+    return clamp01(1 - sealed);
+}
+
 const Cabin& CabinSmoother::step(const Cabin& to, const Handle& car, double now) {
     const double dt = now - at_;
     if (at_ < 0 || !(car == car_) || to.open_body != c_.open_body || dt > 1 || dt < 0) c_ = to; // otro coche o sin noticias: tal cual
@@ -45,12 +58,12 @@ const Cabin& CabinSmoother::step(const Cabin& to, const Handle& car, double now)
     return c_;
 }
 
-float wind(const Cabin& c) { return std::isfinite(c.speed) ? clamp01((c.speed - 8) / 27) * cabin_openness(c) : 0; }
+float wind(const Cabin& c) { return std::isfinite(c.speed) ? clamp01((c.speed - 8) / 27) * cabin_openness_inside(c) : 0; }
 
 AcousticTarget interior(const Config& cfg, const Cabin& cabin) {
     AcousticTarget t = headphones();
     if (!cfg.spatial || !cfg.cabin_sound) return t;
-    const float open = cabin_openness(cabin);
+    const float open = cabin_openness_inside(cabin);
     const float air = wind(cabin);
     t.gain = 1 - 0.25f * open - 0.15f * air;  // hasta 2,5 dB menos parado y 4,5 dB menos deprisa
     t.bass = 1 - 0.45f * open - 0.2f * air;   // unos 5 dB menos de graves con todo abierto; 9 deprisa

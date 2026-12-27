@@ -996,6 +996,7 @@ static void test_occlusion() {
     Cabin closed, one, all, roof, bike;
     one.window[0] = 1; all.window = {1, 1, 1, 1}; roof.roof = 1; bike.open_body = true;
     CHECK(in(closed).gain == 1 && in(closed).bass == 1 && in(one).gain < 1 && in(all).gain < in(one).gain && in(roof).gain < in(all).gain && in(bike).gain <= in(roof).gain);
+    { Cabin back; back.window[2] = 1; CHECK(in(back).gain < 1 && in(back).gain > in(one).gain); Cabin boot, door; boot.door[5] = 1; door.door[0] = 1; CHECK(in(boot).gain < 1 && in(door).gain < in(boot).gain && cabin_openness_inside(back) < cabin_openness_inside(one)); } // delante se nota más que atrás
     // La velocidad solo importa con algo abierto, y no antes de unos 30 km/h.
     for (Cabin c : {closed, one, all, roof, bike}) {
         const auto still = in(c); c.speed = 7; CHECK(in(c).gain == still.gain);
@@ -1582,6 +1583,12 @@ static void test_config_030() {
     Config c;
     CHECK(Config::load(f, c) && c.output == Output::Auto && c.rule(Moment::Swim) == Rule::Mute && c.phone_app);
     CHECK(Config::parse("[radio]\nswim_pause = no\n").rule(Moment::Swim) == Rule::Keep); // ajuste de 0.3.0
+    // 0.6.3: conversaciones y llamadas pasan a "baja" una vez, salvo que el jugador hubiera tocado alguna.
+    const auto rules = [](const char* s) { const Config x = Config::parse(std::string("[situations]\n") + s); return std::string{char('0' + int(x.rule(Moment::Talk))), char('0' + int(x.rule(Moment::Call))), x.duck_new ? 'n' : '-'}; };
+    CHECK(rules("conversations = keep\ncalls = keep\n") == "11n");
+    CHECK(rules("conversations = duck\ncalls = keep\n") == "10-" && rules("conversations = mute\ncalls = mute\n") == "22-" && rules("conversations = keep\ncalls = mute\n") == "02-");
+    CHECK(rules("") == "11-" && rules("defaults = 2\nconversations = keep\ncalls = keep\n") == "00-" && rules("conversations = keep\ncalls = keep\ndefaults = 2\n") == "00-");
+    { Config x; x.rule(Moment::Talk) = x.rule(Moment::Call) = Rule::Keep; x.ui_popups = false; const Config y = Config::parse(x.serialize()); CHECK(y.rule(Moment::Talk) == Rule::Keep && y.rule(Moment::Call) == Rule::Keep && !y.duck_new && !y.ui_popups); } // elegido en 0.6.3: se queda
 }
 
 static void test_ears() {
@@ -1815,7 +1822,7 @@ static void test_app_music() {
     CHECK(r.app->view().album == "Disco" && r.app->view().sub.find("Spotify conectado") != std::string::npos);
     r.tab(4); r.pick("Fuente");
     r.select("Salida"); r.key(Nav::Right); CHECK(r.app->config().output == Output::Ears);
-    r.pick("Según la situación"); r.select("Conversaciones"); r.key(Nav::Right); CHECK(r.app->config().rule(Moment::Talk) == Rule::Duck);
+    r.pick("Según la situación"); r.select("Conversaciones"); CHECK(r.row().value == "Baja"); r.key(Nav::Right); CHECK(r.app->config().rule(Moment::Talk) == Rule::Mute);
     r.key(Nav::Back); CHECK(r.app->view().heading == "Ajustes");
     r.key(Nav::Back); CHECK(!r.app->view().open && !r.game.claimed && !r.app->menu_open());
     CHECK(wait_for([&] { return !r.app->engine().status().cover; }));
@@ -2030,8 +2037,7 @@ static void test_app_moments() {
     r.game.s.worn = 1; r.run(0.5, Rig::toggle()); r.run(2);
     const float full = level();
     auto& c = r.app->config_for_tests();
-    CHECK(full > 0.7f && !r.game.need.talk && !r.game.need.call && !r.game.need.combat && r.game.need.cabin); // lo experimental, apagado y sin consultas
-    c.rule(Moment::Talk) = Rule::Duck; r.run(0.1); CHECK(r.game.need.talk);
+    CHECK(full > 0.7f && r.game.need.talk && r.game.need.call && !r.game.need.combat && r.game.need.cabin); // de fábrica: conversaciones y llamadas sí, combate no
     r.game.s.talking = true; r.run(0.5);
     CHECK(std::fabs(level() / full - 0.3f) < 0.03f && e.playing());
     r.game.s.talking = false; r.run(0.5); CHECK(level() < full * 0.4f); // entre dos frases no sube
@@ -2040,7 +2046,16 @@ static void test_app_moments() {
     r.game.s.talking = false;
     c.rule(Moment::Combat) = Rule::Mute; r.game.s.combat = true; r.run(5); CHECK(!e.playing() && r.app->config().active);
     r.game.s.combat = false; r.run(2); CHECK(!e.playing()); r.run(4); CHECK(e.playing());
-    c.rule(Moment::Call) = Rule::Duck; r.game.s.calling = true; r.run(2); CHECK(level() < full * 0.4f); r.game.s.calling = false; r.run(3);
+    { // de fábrica, la llamada la baja y al colgar vuelve sola, sin perder el volumen del usuario
+        const float vol = c.volume;
+        r.game.s.calling = true; r.run(2); CHECK(level() < full * 0.4f && e.playing());
+        r.game.s.talking = true; r.run(1); c.rule(Moment::Talk) = Rule::Duck; r.run(1); CHECK(std::fabs(level() / full - 0.3f) < 0.03f); // las dos a la vez no la bajan el doble
+        r.game.s.calling = false; r.run(3); CHECK(level() < full * 0.4f); // sigue la conversación
+        r.game.s.talking = false; r.run(3); CHECK(level() > full * 0.95f && c.volume == vol && e.playing());
+        r.game.s.calling = true; r.run(1); { Input i; i.play = true; r.run(0.1, i); } r.game.s.calling = false; r.run(3); CHECK(!e.playing()); // pausada durante la llamada: sigue pausada
+        { Input i; i.play = true; r.run(1, i); } CHECK(e.playing());
+        c.rule(Moment::Call) = Rule::Keep; r.game.s.calling = true; r.run(2); CHECK(!r.game.need.call && level() > full * 0.95f); r.game.s.calling = false; c.rule(Moment::Talk) = Rule::Keep; r.run(2);
+    }
     c.rule(Moment::Swim) = Rule::Duck; r.game.s.swimming = true; r.run(3); CHECK(e.playing() && level() < full * 0.4f); r.game.s.swimming = false; r.run(3);
     // Carga y cambio de personaje, si el jugador quiere que siga.
     c.rule(Moment::Loading) = Rule::Keep; r.game.s.ready = false; r.run(6); CHECK(e.playing() && level() > full * 0.95f);
@@ -2227,7 +2242,27 @@ static void test_level_math() {
     { const Levels l = apply(user, 9, -3); CHECK(near_(l.volume, 0.8f) && near_(l.right, 0)); } // nunca por encima de lo del usuario
     for (float p : {-1.0f, 1.0f}) { const Levels l = apply(user, 1, p); CHECK(l.left >= 0 && l.right >= 0 && std::min(l.left, l.right) == 0); }
     AcousticTarget t; t.gain = 1; t.cutoff_hz = 20000; CHECK(near_(level_of(t).gain, 1));
-    t.cutoff_hz = 400; CHECK(near_(level_of(t).gain, 0.55f)); // cerrado: no hay filtro, se compensa bajando
+    t.cutoff_hz = 400; CHECK(near_(level_of(t).gain, 0.57f)); // cerrado: no hay filtro, se compensa bajando
+    { float last = 0; bool grows = true; for (float hz = 60; hz <= 20000; hz *= 1.1f) { AcousticTarget x; x.gain = 1; x.cutoff_hz = hz; const float g = level_of(x).gain; grows &= g >= last && g <= 1; last = g; } CHECK(grows && last == 1); }
+    { AcousticTarget x; x.gain = 1; x.cutoff_hz = 170; CHECK(level_of(x).gain < 0.45f); x.cutoff_hz = NAN; CHECK(level_of(x).gain == 1); x.cutoff_hz = 20000; x.bass = 0; CHECK(level_of(x).gain < 0.95f && level_of(x).gain > 0.85f); }
+    { AcousticTarget x; x.gain = 1; x.pan = 1; const Levels l = apply({1, 1, 1}, 1, level_of(x).pan); CHECK(l.left > 0.15f && l.left < 0.35f && l.right == 1); } // el otro canal no desaparece
+    { // la misma escena, filtrada en local y bajada en Spotify: energía sin ponderar, así que solo se exige que ande cerca
+        SpatialProcessor p; const float fc = 480; p.set_target({1, fc, 0, 1, 0.01f, 1});
+        double in = 0, out = 0; uint32_t rnd = 1; float b0 = 0, b1 = 0, b2 = 0;
+        std::vector<float> x(9600);
+        for (int n = 0; n < 40; ++n) {
+            for (size_t i = 0; i < x.size(); i += 2) { // ruido rosa aproximado
+                rnd = rnd * 1664525 + 1013904223; const float w = float(int32_t(rnd)) / 2147483648.0f * 0.2f;
+                b0 = 0.99765f * b0 + w * 0.0990460f; b1 = 0.963f * b1 + w * 0.2965164f; b2 = 0.57f * b2 + w * 1.0526913f;
+                x[i] = x[i + 1] = b0 + b1 + b2 + w * 0.1848f;
+            }
+            if (n > 5) for (float v : x) in += v * v;
+            p.process(x.data(), x.size() / 2, 1);
+            if (n > 5) for (float v : x) out += v * v;
+        }
+        AcousticTarget a; a.gain = 1; a.cutoff_hz = fc; const float real = float(std::sqrt(out / in)), ours = level_of(a).gain;
+        std::printf("  480 Hz: local %.2f, Spotify %.2f\n", real, ours); CHECK(std::fabs(real - ours) < 0.2f);
+    }
     t.pan = NAN; CHECK(level_of(t).pan == 0);
 
     LevelKeeper k;
@@ -2619,7 +2654,9 @@ static void test_app_spotify_world() {
     s0 = lv->silent; { Input i; i.play = true; r.run(1, i); } CHECK(r.ms.playing && lv->silent > s0);
     // Bajar en una situación, ahora también con Spotify.
     const float full = lv->g.gain;
-    c.rule(Moment::Talk) = Rule::Duck; r.run(0.2); CHECK(r.game.need.talk);
+    { const size_t orders = r.log.size(); r.game.s.calling = true; r.run(2); CHECK(std::fabs(lv->g.gain / full - 0.3f) < 0.03f && r.ms.playing);
+      r.game.s.calling = false; r.run(3); CHECK(std::fabs(lv->g.gain - full) < 0.01f && r.log.size() == orders); } // sin pausas ni órdenes a Spotify
+    r.run(0.2); CHECK(r.game.need.talk);
     r.game.s.talking = true; r.run(1); CHECK(std::fabs(lv->g.gain / full - c.duck_level) < 0.05f && r.ms.playing); r.game.s.talking = false; r.run(3);
     // Volumen propio, con teclas.
     { Input i; i.volume = -1; r.run(0.2, i); } CHECK(std::fabs(c.spotify_volume - 0.95f) < 0.001f && lv->g.gain < full && c.volume == Config{}.volume);

@@ -1,4 +1,5 @@
 #pragma once
+#include "core/retry.h"
 #include "core/wardrobe.h"
 #include "game/adapter.h"
 #include <functional>
@@ -32,10 +33,11 @@ public:
 
 private:
     template <class R, class... A> R call(uint64_t hash, A... a);
-    // Consulta prescindible: si falla devuelve def, no invalida el estado y al tercer fallo no se repite.
+    // Consulta prescindible: si falla devuelve def, no invalida el estado y se espacia (Retry).
     template <class R, class... A> R maybe(int slot, R def, uint64_t hash, A... a);
     void poll_ui(double now);
     void poll_phone(double now);
+    bool read_call(double now);
     void read_stations();
     int read_worn(vise::NativeHandle ped, uint32_t character, double now);
     template <class F> bool has(F vise_gameui_api_v1::*f) const;
@@ -57,8 +59,10 @@ private:
     bool failed_ = false; // hubo un error en la consulta actual
     int fails_ = 0;        // consultas fallidas seguidas
     double retry_at_ = 0;
-    int optional_fails_[29] = {};
-    bool calls_known_ = true;
+    double now_ = 0;
+    Retry optional_[29], calls_, mission_, notices_;
+    bool calling_ = false, connected_ = false;
+    double call_seen_ = -1, ring_since_ = -1;
     Wardrobe wardrobe_;
     bool want_icon_ = false, claimed_ = false;
     int icon_tries_ = 0, icon_looks_ = 0;
@@ -69,7 +73,6 @@ private:
     bool own_station_ = false; // la rueda ya tiene una emisora con nuestro nombre, la haya puesto quien la haya puesto
     uint32_t app_id_ = 0, claim_token_ = 0;
     double busy_since_ = -1;
-    int mission_fails_ = 0;
     uint32_t logged_errors_ = 0;
     GameState slow_;      // últimos valores de lo que se consulta 10 veces por segundo
     Handle cabin_of_;

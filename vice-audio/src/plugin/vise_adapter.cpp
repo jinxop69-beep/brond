@@ -104,11 +104,12 @@ template <class R, class... A> R ViseAdapter::call(uint64_t hash, A... a) {
 }
 
 template <class R, class... A> R ViseAdapter::maybe(int slot, R def, uint64_t hash, A... a) {
-    if (failed_ || optional_fails_[slot] >= 3) return def;
+    Retry& t = optional_[slot];
+    if (failed_ || t.resting(now_)) return def;
     const R r = call<R>(hash, a...);
-    if (!failed_) { optional_fails_[slot] = 0; return r; }
+    if (!failed_) { t.ok(); return r; }
     failed_ = false;
-    ++optional_fails_[slot];
+    t.fail(now_);
     return def;
 }
 
@@ -159,9 +160,9 @@ void ViseAdapter::poll_phone(double now) {
         icon_tries_ = icon_looks_ = 0;
         next_icon_ = 0;
         tile_ = Tile::None;
-    } else if (!app_id_ && icon_tries_ < 5 && now >= next_icon_) { // VISE puede no estar listo todavía
-        next_icon_ = now + 3;
-        ++icon_tries_;
+    } else if (!app_id_ && now >= next_icon_) { // VISE puede no estar listo todavía
+        next_icon_ = now + (icon_tries_ < 4 ? 3 : 60); // cinco intentos seguidos; después, uno por minuto
+        icon_tries_ = std::min(icon_tries_ + 1, 6);
         uint64_t key = 0;
         const auto px = music_icon();
         if (has(&vise_gameui_api_v1::picture_rgba) && has(&vise_gameui_api_v1::phone_app_add) && has(&vise_gameui_api_v1::phone_app_poll)
@@ -169,7 +170,7 @@ void ViseAdapter::poll_phone(double now) {
             ui_.phone_app_add(ui_.ctx, "vice_audio_music", "Vice Music", key, &app_id_); // con el móvil cerrado queda en espera y da el número igual
         tile_ = app_id_ ? Tile::Asked : icon_tries_ < 5 ? Tile::None : Tile::Refused;
         if (app_id_) log(VISE_LOG_INFO, "Icono de Vice Music pedido");
-        else if (tile_ == Tile::Refused) log(VISE_LOG_WARN, "El movil no acepto el icono; abre Vice Music con el atajo del menu");
+        else if (icon_tries_ == 5) log(VISE_LOG_WARN, "El movil no acepto el icono; abre Vice Music con el atajo del menu");
     } else if (app_id_ && tile_ == Tile::Asked && open && now >= next_icon_ && icon_looks_ < 10 && has(&vise_gameui_api_v1::phone_home_apps)) {
         next_icon_ = now + 1; // ¿ha llegado a la pantalla? Solo lee, y deja de mirar al verlo
         if (ui_.phone_home_apps(ui_.ctx, &home_) == VISE_OK) {
@@ -220,7 +221,7 @@ int ViseAdapter::read_worn(vise::NativeHandle ped, uint32_t character, double no
         }
     } inv{*this, ped};
     const int worn = wardrobe_.step(inv, character, now);
-    for (int slot = 12; slot <= 15; ++slot) if (optional_fails_[slot] >= 3) return -1; // VISE no las ofrece
+    for (int slot = 12; slot <= 15; ++slot) if (optional_[slot].down()) return -1; // VISE no las ofrece, al menos ahora
     return worn;
 }
 
@@ -244,6 +245,31 @@ void ViseAdapter::poll_ui(double now) {
         station_id_ = 0;
         log(VISE_LOG_WARN, "La rueda no acepto la emisora; se usa el atajo de teclado o mando");
     }
+}
+
+// VISE registra la pantalla de llamada del móvil al sonar y marca is_on_call mientras se habla.
+bool ViseAdapter::read_call(double now) {
+    if (!has(&vise_gameui_api_v1::phone_call_state)) return false;
+    if (!calls_.resting(now)) {
+        vise_gameui_phone_call_info_t c{};
+        c.size = sizeof c;
+        if (ui_.phone_call_state(ui_.ctx, &c) == VISE_OK) {
+            if (calls_.down()) log(VISE_LOG_INFO, "Las llamadas vuelven a detectarse");
+            calls_.ok();
+            if (now - call_seen_ > 2) ring_since_ = -1; // tras un rato sin noticias se empieza de cero
+            call_seen_ = now;
+            const bool shown = c.screen_registered != 0;
+            if (!shown) { ring_since_ = -1; connected_ = false; }
+            else if (ring_since_ < 0) ring_since_ = now;
+            if (c.is_on_call) connected_ = true;
+            // Sonando, como mucho un minuto; colgada, ya no cuenta aunque la pantalla siga ahí.
+            calling_ = shown && (c.is_on_call || (!connected_ && now - ring_since_ < 60));
+        } else {
+            calls_.fail(now, 1, 10);
+            if (calls_.fails == 3) log(VISE_LOG_WARN, "VISE no responde sobre las llamadas; se seguira preguntando");
+        }
+    }
+    return calling_ && now - call_seen_ < 2; // un fallo suelto no corta la llamada, y sin noticias no se queda puesta
 }
 
 void ViseAdapter::read_stations() {
@@ -282,6 +308,7 @@ Cabin ViseAdapter::read_cabin(vise::NativeHandle v) {
 
 GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need) {
     GameState s;
+    now_ = now;
     if (now < retry_at_) return s;
     failed_ = false;
     poll_ui(now);
@@ -324,7 +351,7 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
                 if (now >= next_stolen_) {
                     next_stolen_ = now + 1;
                     const bool st = maybe<bool>(28, false, n::VEHICLE::IS_VEHICLE_STOLEN, v);
-                    stolen_ = optional_fails_[28] ? -1 : st;
+                    stolen_ = optional_[28].fails ? -1 : st;
                 }
                 slow_.vehicle_model = model_;
                 slow_.stolen = stolen_;
@@ -351,17 +378,12 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             read_stations();
             next_list_ = now + (stations_.empty() ? 2 : 30);
         }
-        if (need.call && calls_known_ && has(&vise_gameui_api_v1::phone_call_state)) { // la pantalla de llamada del móvil existe
-            vise_gameui_phone_call_info_t c{};
-            c.size = sizeof c;
-            if (ui_.phone_call_state(ui_.ctx, &c) == VISE_OK) slow_.calling = c.screen_registered != 0;
-            else calls_known_ = false;
-        }
+        slow_.calling = need.call && read_call(now);
         slow_.scripted_radio = maybe<bool>(3, false, n::AUDIO::_IS_SCRIPTED_CAR_RADIO_OVERRIDE_ACTIVE);
-        if (ui_ready_ && ui_.mission_flag_get && mission_fails_ < 3) {
+        if (ui_ready_ && ui_.mission_flag_get && !mission_.resting(now)) {
             int32_t on = 0;
-            if (ui_.mission_flag_get(ui_.ctx, &on) == VISE_OK) { slow_.mission = on != 0; mission_fails_ = 0; }
-            else ++mission_fails_;
+            if (ui_.mission_flag_get(ui_.ctx, &on) == VISE_OK) { slow_.mission = on != 0; mission_.ok(); }
+            else mission_.fail(now);
         }
         if (need.score && slow_.mission == 1) slow_.score = maybe<bool>(26, false, n::AUDIO::AUDIO_IS_MUSIC_PLAYING);
         slow_.ready = !failed_;
@@ -405,7 +427,7 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
         const int32_t me = maybe<int32_t>(20, 0, n::INTERIOR::GET_INTERIOR_FROM_ENTITY, ped);
         const bool inside = me && maybe<bool>(21, false, n::INTERIOR::IS_VALID_INTERIOR, me);
         room_ = inside && maybe<int32_t>(20, 0, n::INTERIOR::GET_INTERIOR_FROM_ENTITY, v) == me;
-        walls_ = inside && !room_ && optional_fails_[20] == 0;
+        walls_ = inside && !room_ && optional_[20].fails == 0;
     }
     s.walls = walls_;
     s.room = room_;
@@ -425,13 +447,14 @@ void ViseAdapter::set_game_radio(bool on) {
 }
 
 bool ViseAdapter::notice(std::string_view title, std::string_view body) {
-    if (!want_notices_ || !ui_ready_ || !ui_.notice_show) return false;
+    if (!want_notices_ || !ui_ready_ || !ui_.notice_show || notices_.resting(now_)) return false;
     uint32_t id = 0;
     const vise_status_t st = ui_.notice_show(ui_.ctx, VISE_GAMEUI_NOTICE_TOAST, sanitize_utf8(title, 200).c_str(),
                                              sanitize_utf8(body, 240).c_str(), 0, 4.5f, nullptr, 0, &id);
-    if (st == VISE_OK) return true;
-    want_notices_ = false; // no se insiste: a partir de ahora, la ventana propia
-    log(VISE_LOG_WARN, "Avisos nativos no disponibles; se usa la ventana de Vice Audio");
+    if (st == VISE_OK) { notices_.ok(); return true; }
+    if (!notices_.down()) log(VISE_LOG_WARN, "Avisos nativos no disponibles; de momento se usa la ventana de Vice Audio");
+    notices_.fails = std::max(notices_.fails, 2); // al primer fallo ya descansa: cada aviso perdido se vería dos veces
+    notices_.fail(now_, 30, 300);
     return false;
 }
 

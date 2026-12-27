@@ -113,6 +113,8 @@ void Config::clamp() {
 
 Config Config::parse(std::string_view ini) {
     Config c;
+    bool rules_known = false; // 0.6.3 o posterior
+    int kept = 0;
     if (ini.substr(0, 3) == "\xEF\xBB\xBF") ini.remove_prefix(3);
     std::string section;
     while (!ini.empty()) {
@@ -168,8 +170,9 @@ Config Config::parse(std::string_view ini) {
         else if (key == "radio.swim_pause") { bool mute = true; b(mute); c.rule(Moment::Swim) = mute ? Rule::Mute : Rule::Keep; } // 0.3.0
         else if (section == "situations") {
             for (int i = 0; i < kMoments; ++i) if (key.compare(11, std::string::npos, kMomentKeys[i]) == 0)
-                for (int r = 0; r < 3; ++r) if (lv == kRuleNames[r]) c.rules[size_t(i)] = Rule(r);
+                for (int r = 0; r < 3; ++r) if (lv == kRuleNames[r]) { c.rules[size_t(i)] = Rule(r); if (!r && (i == int(Moment::Talk) || i == int(Moment::Call))) ++kept; }
             if (key == "situations.duck_level") f(c.duck_level);
+            if (key == "situations.defaults") rules_known = true;
         }
         else if (key == "radio.wheel_carrier") {
             uint32_t v = 0;
@@ -192,6 +195,7 @@ Config Config::parse(std::string_view ini) {
         else if (key == "ui.scale") f(c.ui_scale);
         else if (key == "ui.opacity") f(c.ui_opacity);
         else if (key == "ui.animations") b(c.ui_animations);
+        else if (key == "ui.popups") b(c.ui_popups);
         else if (key == "ui.phone_icon") b(c.phone_app);
         else if (key == "ui.auto_hide") f(c.ui_auto_hide);
         else if (key == "interop.share") b(c.interop_share);
@@ -218,6 +222,9 @@ Config Config::parse(std::string_view ini) {
         else if (key == "input.gamepad_quick") b(c.pad_quick);
         else if (key == "input.gamepad_shortcuts") b(c.pad_shortcuts);
     }
+    // Hasta 0.6.2 las dos venían en "sigue" y el archivo lo guardaba igual que una elección. Si las dos siguen así se pasan
+    // a "baja" una sola vez; si el jugador tocó alguna, se respetan las dos.
+    if (!rules_known && kept >= 2) { c.rule(Moment::Talk) = c.rule(Moment::Call) = Rule::Duck; c.duck_new = true; }
     c.clamp();
     return c;
 }
@@ -247,7 +254,7 @@ std::string Config::serialize() const {
       << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
       << "\n\n[situations]\n; keep: sigue | duck: la baja | mute: calla\n";
     for (int i = 0; i < kMoments; ++i) o << kMomentKeys[i] << " = " << kRuleNames[int(rules[size_t(i)])] << "\n";
-    o << "; volumen mientras la baja, de 0.05 a 0.9\nduck_level = " << duck_level
+    o << "; los valores de fabrica de 0.6.3 ya estan puestos: no la quites\ndefaults = 2\n; volumen mientras la baja, de 0.05 a 0.9\nduck_level = " << duck_level
       << "\n\n[spatial]\nenabled = " << b(spatial) << "\ndoors_windows = " << b(use_doors_windows)
       << "\nmin_distance = " << min_distance << "\nmax_distance = " << max_distance << "\nclosed_gain = " << closed_gain
       << "\nopen_gain = " << open_gain << "\nclosed_cutoff_hz = " << closed_cutoff_hz << "\nopen_cutoff_hz = " << open_cutoff_hz
@@ -255,6 +262,7 @@ std::string Config::serialize() const {
       << "\n; Spotify situado en el mundo con el volumen por aplicacion de Windows; false = no se toca su volumen\nspotify = " << b(spotify_world)
       << "\n\n[ui]\n; ventana externa: no intercepta DirectX\nwindow = " << b(ui_window) << "\nnative_notices = " << b(native_notices)
       << "\nscale = " << ui_scale << "\nopacity = " << ui_opacity << "\nanimations = " << b(ui_animations)
+      << "\n; avisos flotantes cuando el juego no puede ensenarlos; false = la ventana solo sale al abrir el menu\npopups = " << b(ui_popups)
       << "\n; icono de Vice Music en el movil del personaje. Con LMB 0.9.1 necesita VISE 1.1.0 o posterior\nphone_icon = " << b(phone_app)
       << "\n; segundos sin uso antes de cerrar el menu; 0 = nunca\nauto_hide = " << ui_auto_hide
       << "\n\n[interop]\n; otros mods del juego: share, pueden ver que suena | control, tambien pausarla, bajarla o mostrar su propia interfaz\nshare = " << b(interop_share)
