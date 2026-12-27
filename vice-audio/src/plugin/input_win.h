@@ -29,6 +29,7 @@ private:
     void* xinput_ = nullptr;
     void* get_state_ = nullptr;
     bool holding_ = false, waiting_release_ = false;
+    double release_until_ = 0;
 };
 
 } // namespace va

@@ -1,6 +1,6 @@
 # Guía de uso
 
-Vice Audio 0.6.2 es un prototipo. **Lo nuevo de esta versión todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
+Vice Audio 0.6.3 es un prototipo. **Lo nuevo de esta versión todavía no se ha probado dentro del juego**. Haz copia de tus partidas antes de usar cualquier mod.
 
 ## Requisitos
 
@@ -46,7 +46,7 @@ Con `gamepad_shortcuts = true`, LB + derecha o izquierda cambia de canción y LB
 
 Al encender Vice Audio se apaga la radio del juego, y al apagarla vuelve si estaba sonando. Si la apagaste en otro sitio, vuelve al regresar a él: al coche o a los auriculares. Si luego sintonizas una emisora original, Vice Audio se apaga y te deja la tuya.
 
-**Con Vice Music abierta puedes andar, conducir, mover la cámara, apuntar y disparar.** Con el mando, los botones del menú (cruceta, A, B, X, Y, LB y RB) no llegan al juego: no podrás correr ni usar el freno de mano hasta cerrarla. Con el teclado también quedan libres esas acciones.
+**Con Vice Music abierta puedes andar, conducir y mover la cámara, pero no disparar ni golpear**, con ningún mando ni teclado. Con el mando, los botones del menú (cruceta, A, B, X, Y, LB y RB) no llegan al juego: no podrás correr ni usar el freno de mano hasta cerrarla. Con el teclado esas acciones quedan libres. Al cerrarla, suelta el botón y vuelve todo.
 
 ## Vice Music
 
@@ -139,8 +139,8 @@ En Ajustes → Según la situación eliges qué hace la música en cada caso: **
 | Nadando | Calla | Con auriculares |
 | Cinemáticas, cargas, cambio de personaje | Calla | |
 | Menú de pausa | Calla | Si eliges otra cosa, dura como mucho 10 minutos |
-| Conversaciones | Sigue | **Experimental.** Detecta diálogos del guion, no a los peatones |
-| Llamadas | Sigue | **Experimental.** Usa la pantalla de llamada del móvil |
+| Conversaciones | Baja | Detecta diálogos del guion, no a los peatones. Sin probar en el juego |
+| Llamadas | Baja | Usa la pantalla de llamada del móvil. Sin probar en el juego |
 | Combates | Sigue | **Experimental.** Vuelve cuatro segundos después |
 | Motor apagado | Sigue | **Experimental.** Solo dentro del coche |
 
@@ -155,7 +155,7 @@ Vice Audio usa una emisora original como interruptor, sin modificarla:
 
 Solo se ve su número, por ejemplo "3 de 20", porque VISE no permite leer el nombre. La forma fácil: sintonízala en la rueda y pulsa derecha en esa fila.
 
-En la rueda se siguen viendo el nombre y el icono originales. Mientras esté elegida no oirás esa emisora; para recuperarla, vuelve a "Ninguna". VISE aún no permite añadir una emisora propia; ver `INFORME-0.6.2.md`.
+En la rueda se siguen viendo el nombre y el icono originales. Mientras esté elegida no oirás esa emisora; para recuperarla, vuelve a "Ninguna". VISE no permite añadir una emisora propia. Si tienes también ViceHook, hay una opción experimental: `vicehook_station = true`. Lee antes `INFORME-0.6.3.md`.
 
 ## Ray Reconstruction y XeSS Frame Generation 2x
 
@@ -163,7 +163,7 @@ En la rueda se siguen viendo el nombre y el icono originales. Mientras esté ele
 2. En `vise.ini`, sección `[vise]`: `frame_gen_compat = safe`. El instalador te ofrece ponerlo. Impide que VISE enganche DirectX 12.
 3. Opcional: si con Vice Music abierta la cruceta también mueve el juego, activa `LARP_TRAINER=1` en la configuración de LMB. Retiene la cruceta, A, B, LB y RB; nunca las palancas ni los gatillos.
 
-Otro mod que obligue a VISE a activar su overlay puede desactivar Frame Generation aunque Vice Audio no lo haga. Si notas menos fluidez con Vice Music abierta, pon `window = false`: quedan los atajos de teclado y los avisos nativos.
+Otro mod que obligue a VISE a activar su overlay puede desactivar Frame Generation aunque Vice Audio no lo haga. Si notas menos fluidez con Vice Music abierta, pon primero "Avisos flotantes" en "No", en Ajustes, para que no aparezca ninguna ventana mientras juegas. Si no basta, `window = false`: quedan los atajos de teclado y los avisos nativos.
 
 ## Spotify
 
@@ -208,6 +208,8 @@ Spotify se pausa en cargas, viajes rápidos, cambios de personaje y cinemáticas
 | `spotify_volume` | Volumen de Spotify en el juego, de 0.05 a 1 |
 | `spotify` en `[spatial]` | `false`: no tocar el volumen de Spotify en Windows |
 | `room_echo` | Eco en garajes |
+| `popups` en `[ui]` | `false`: sin avisos flotantes; la ventana solo existe con Vice Music abierta |
+| `vicehook_station` en `[radio]` | Experimental: emisora propia mediante ViceHook |
 | `gamepad_shortcuts` | Activa las combinaciones `pad_next`, `pad_prev`, `pad_toggle`, `pad_play`, `pad_volume_up`, `pad_volume_down` y `pad_headphones` |
 | `pad_menu` | Combinación que abre Vice Music; funciona siempre |
 | `gamepad_quick` | Mantener esa combinación enciende, apaga o reanuda |

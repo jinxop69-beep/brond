@@ -8,6 +8,7 @@
 #include "plugin/modules_win.h"
 #include "plugin/shell_win.h"
 #include "plugin/vise_adapter.h"
+#include "plugin/wheel_win.h"
 #include "ui/overlay_win.h"
 #include <cstring>
 #include <windows.h>
@@ -25,6 +26,7 @@ struct Scan {
 struct Mod {
     const vise_host_api_v1* host;
     std::unique_ptr<ViseAdapter> game;
+    std::unique_ptr<WheelStation> wheel;
     std::unique_ptr<App> app;
     std::unique_ptr<InputReader> input;
     std::unique_ptr<Overlay> overlay; // se destruye antes que app
@@ -145,6 +147,10 @@ void VISE_CALL on_tick(void* user, double dt) {
             m.app->background([g = m.guard] { std::error_code ec; std::filesystem::remove(g, ec); });
         }
         check_conflicts(m);
+        if (m.wheel) {
+            if (const char* line = m.wheel->poll(m.now)) log(m.host, VISE_LOG_INFO, line);
+            m.game->also_ours(m.wheel->station());
+        }
         m.app->set_window(m.overlay && !m.overlay->failed());
         m.app->tick(m.now, m.input->poll(m.now, m.app->menu_open(), m.app->typing()));
         if (m.overlay && m.app->wants_overlay()) m.overlay->wake();
@@ -195,6 +201,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info) {
                          clipboard_text, open_in_spotify, safe ? nullptr : &g_interop},
             // Aunque Spotify esté desactivado, si quedó un volumen apuntado hay que devolverlo.
             spotify || (!safe && std::filesystem::exists(data / "spotify-volumen.txt", ec)) ? make_system_level_control(data / "spotify-volumen.txt") : nullptr);
+        if (cfg.vicehook_station && !safe) m->wheel = std::make_unique<WheelStation>(cfg.station_name);
         m->input = std::make_unique<InputReader>(cfg);
         if (cfg.ui_window && !safe) m->overlay = std::make_unique<Overlay>([a = m->app.get()] { return a->view(); });
         std::string other;
@@ -221,6 +228,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host) {
     // hace que la devuelva la instancia siguiente.
     const std::filesystem::path guard = g_mod->guard;
     g_mod->input.reset();
+    g_mod->wheel.reset();
     std::shared_ptr<Mod> dying(std::move(g_mod));
     // Un controlador de audio o el servicio multimedia colgados no pueden congelar el juego.
     bool closed = false;

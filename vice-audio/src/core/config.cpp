@@ -181,6 +181,7 @@ Config Config::parse(std::string_view ini) {
         }
         else if (key == "radio.headphones_radio") b(c.phones_radio);
         else if (key == "radio.wheel_station") b(c.wheel_station);
+        else if (key == "radio.vicehook_station") b(c.vicehook_station);
         else if (key == "spatial.enabled") b(c.spatial);
         else if (key == "spatial.doors_windows") b(c.use_doors_windows);
         else if (key == "spatial.min_distance") f(c.min_distance);
@@ -252,6 +253,7 @@ std::string Config::serialize() const {
       << "\n; emisora original que enciende Vice Audio al sintonizarla (se elige en el menu). No la modifica\nwheel_carrier = " << carrier
       << "\n; al encender la radio del juego a pie, con auriculares, suena Vice Audio\nheadphones_radio = " << b(phones_radio)
       << "\n; EXPERIMENTAL: sustituye un hueco de la rueda de emisoras hasta reiniciar el juego\nwheel_station = " << b(wheel_station)
+      << "\n; EXPERIMENTAL: emisora propia en la rueda sin quitar ninguna. Necesita ViceHook 0.32.0 o posterior junto a VISE\nvicehook_station = " << b(vicehook_station)
       << "\n\n[situations]\n; keep: sigue | duck: la baja | mute: calla\n";
     for (int i = 0; i < kMoments; ++i) o << kMomentKeys[i] << " = " << kRuleNames[int(rules[size_t(i)])] << "\n";
     o << "; los valores de fabrica de 0.6.3 ya estan puestos: no la quites\ndefaults = 2\n; volumen mientras la baja, de 0.05 a 0.9\nduck_level = " << duck_level

@@ -1,5 +1,27 @@
 # Cambios
 
+## 0.6.3 (27 de diciembre de 2026) – Llamadas, controles y acústica
+
+Sin probar dentro del juego. Detalle en `INFORME-0.6.3.md`.
+
+### Corregido
+
+- **Un error pasajero de VISE ya no apaga la detección de llamadas** hasta cerrar el juego. Se reintenta. Lo mismo para el icono del móvil, los avisos, la señal de misión y las consultas de puertas y ventanillas.
+- Al cerrar Vice Music con el teclado, la tecla ya no puede llegar al juego.
+
+### Cambia
+
+- **La música baja en llamadas y conversaciones**, y vuelve después. Si no habías tocado esos ajustes, cambian una vez y se avisa.
+- **Con Vice Music abierta no se puede disparar ni golpear.** Andar, conducir y la cámara siguen libres.
+- Dentro del coche, lo que se abre delante se nota más que lo de atrás.
+- Spotify, desde fuera del coche, baja lo que perdería la música local con su filtro, y su balance no vacía un canal.
+- La ventana solo pide ponerse encima del juego cuando hace falta.
+
+### Nuevo
+
+- Ajustes → "Avisos flotantes", para que ninguna ventana aparezca mientras juegas.
+- Experimental y apagado: emisora propia en la rueda, sin sustituir ninguna, si tienes ViceHook (`vicehook_station`).
+
 ## 0.6.2 (27 de diciembre de 2026) – Tras la primera prueba en el juego
 
 Lo nuevo no se ha probado dentro del juego. Requiere VISE 1.1.0 para el icono del móvil. Detalle en `INFORME-0.6.2.md`.

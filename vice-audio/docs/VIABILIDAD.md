@@ -7,7 +7,7 @@ Revisado el 27 de diciembre de 2026 leyendo código y documentación. "Según su
 | Proyecto | Arquitectura | Licencia | Uso en Vice Audio |
 |---|---|---|---|
 | [VISE](https://github.com/letilav0/VISE) 1.1.0 | Cargador y SDK con ABI C estable y nativas por hash | MIT | **SDK elegido.** Se incluyen sus cabeceras |
-| [ViceHook](https://github.com/0x000NULL/vicehook) | Script hook y cargador `.asi`. Su reproducción de audio va por Windows, no por el mezclador del juego | MIT | Alternativa futura mediante otro adaptador. Sin código copiado |
+| [ViceHook](https://github.com/0x000NULL/vicehook) | Script hook y cargador `.asi`. Su reproducción de audio va por Windows, no por el mezclador del juego | MIT | Opcional, solo para añadir una emisora a la rueda. Sin código copiado |
 | [AuxVI](https://github.com/MenfaMAN/auxvi) | Complemento en Rust que lleva Spotify al mezclador de radio | AGPL-3.0 | Solo referencia. Su enfoque con Spotify queda fuera de los requisitos |
 | [Custom Radio (VODKA)](https://github.com/JaredWogan/GTA-6-Custom-Radio-Station-VODKA) | Complemento de VISE con hooks MinHook en la rueda y el audio | Sin licencia general; GPL-3.0 en una parte | Solo referencia |
 | [TheBigRadVIo](https://github.com/SixEyedVixen/TheBigRadVIo-Mod) 2.2.2 (`6e78a92`) | Sustituye WKTT, captura el reproductor y lo mezcla con efecto espacial | GPL-3.0 o posterior | Solo referencia; ver [COMPARATIVA.md](COMPARATIVA.md) |
@@ -24,11 +24,11 @@ Revisado el 27 de diciembre de 2026 leyendo código y documentación. "Según su
 
 ## Versiones comprobadas
 
-| Proyecto | Revisado para 0.6.2 | Efecto en Vice Audio |
+| Proyecto | Revisado para 0.6.3 | Efecto en Vice Audio |
 |---|---|---|
 | LMB 0.9.1 (`8e9044a`) | Motor nativo, con `larp.exe` en la carpeta principal | VISE debe estar a su lado. Ver [INFORME-MOONSHOT.md](INFORME-MOONSHOT.md). Las versiones anteriores siguen valiendo |
 | VISE 1.1.0 (27 de diciembre) | Recupera el móvil con LMB 0.9.1 (#535) | Hace falta para el icono. Las funciones que usamos no cambian |
-| ViceHook 0.35.0 (`875d571`) | Más nativas documentadas | Ninguno |
+| ViceHook 0.35.0 | Añade emisoras a la rueda sin sustituir ninguna, con función pública | Uso opcional y apagado. Ver [INFORME-0.6.3.md](INFORME-0.6.3.md) |
 
 "Ninguno" es una conclusión del código, no de una prueba con LMB.
 
@@ -68,9 +68,9 @@ TheBigRadVIo y kunaiss no miran la prenda: usan si el personaje va a pie, la rad
 
 | Función | Resultado |
 |---|---|
-| `_IS_ANY_SCRIPTED_CONVERSATION_PLAYING` | Usada, apagada de fábrica. La documentación de VISE la marca como verificada con fiabilidad media |
+| `_IS_ANY_SCRIPTED_CONVERSATION_PLAYING` | Usada; la música baja desde la 0.6.3. La documentación de VISE la marca como verificada con fiabilidad media |
 | `IS_PED_IN_COMBAT`, `IS_PED_IN_MELEE_COMBAT` | Usadas, apagadas de fábrica |
-| `phone_call_state` de VISE | Usada, apagada de fábrica. Informa de si existe la pantalla de llamada |
+| `phone_call_state` de VISE | Usada; la música baja desde la 0.6.3. Informa de la pantalla de llamada y de si hay conexión |
 | `GET_INTERIOR_FROM_ENTITY`, `IS_VALID_INTERIOR` | Usadas para saber si hay una pared entre el personaje y su coche |
 | Desactivar todos los controles a la vez | La nativa no está en la tabla de VISE. Al escribir se frena una lista de acciones conocidas |
 

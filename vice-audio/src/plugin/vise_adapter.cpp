@@ -33,14 +33,23 @@ constexpr uint32_t kMenu[] = { // cruceta y menús: siempre
     joaat("INPUT_VEH_NEXT_RADIO"), joaat("INPUT_VEH_PREV_RADIO")};
 constexpr uint32_t kPad[] = { // A, B, X, Y, LB y RB: solo si se navega con el mando
     joaat("INPUT_JUMP"), joaat("INPUT_SPRINT"), joaat("INPUT_RELOAD"), joaat("INPUT_CONTEXT"), joaat("INPUT_ENTER"), joaat("INPUT_COVER"),
-    joaat("INPUT_DUCK"), joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_MELEE_ATTACK_LIGHT"), joaat("INPUT_MELEE_ATTACK_HEAVY"),
-    joaat("INPUT_VEH_EXIT"), joaat("INPUT_VEH_OPEN_VEHICLE_MENU"), joaat("INPUT_VEH_HANDBRAKE")};
+    joaat("INPUT_DUCK"), joaat("INPUT_SELECT_WEAPON"),
+    joaat("INPUT_VEH_EXIT"), joaat("INPUT_VEH_OPEN_VEHICLE_MENU"), joaat("INPUT_VEH_HANDBRAKE"),
+    // Lo que esos botones y la cruceta pueden hacer con un arma en la mano o desde un vehículo.
+    joaat("INPUT_VEH_AIM"), joaat("INPUT_VEH_PASSENGER_AIM"), joaat("INPUT_DRAW_WEAPON"), joaat("INPUT_MELEE_BLOCK"), joaat("INPUT_DIVE"),
+    joaat("INPUT_SELECT_NEXT_WEAPON"), joaat("INPUT_SELECT_PREV_WEAPON"), joaat("INPUT_VEH_SELECT_NEXT_WEAPON"), joaat("INPUT_VEH_SELECT_PREV_WEAPON"),
+    joaat("INPUT_WEAPON_WHEEL_NEXT"), joaat("INPUT_WEAPON_WHEEL_PREV"), joaat("INPUT_SPECIAL_ABILITY"), joaat("INPUT_HUD_SPECIAL"),
+    joaat("INPUT_CONTEXT_Y"), joaat("INPUT_CONTEXT_SECONDARY"), joaat("INPUT_VEH_HEADLIGHT")};
+// Disparar y golpear: con el menú abierto, nunca, lo pulse lo que lo pulse. Acelerar es otra acción, aunque comparta gatillo.
+constexpr uint32_t kFire[] = {
+    joaat("INPUT_ATTACK"), joaat("INPUT_ATTACK2"), joaat("INPUT_VEH_ATTACK"), joaat("INPUT_VEH_ATTACK2"), joaat("INPUT_VEH_PASSENGER_ATTACK"),
+    joaat("INPUT_MELEE_ATTACK"), joaat("INPUT_MELEE_ATTACK_LIGHT"), joaat("INPUT_MELEE_ATTACK_HEAVY"), joaat("INPUT_MELEE_ATTACK_ALTERNATE")};
 // Además, mientras se escribe con el teclado: las teclas de andar, conducir y pelear también son letras.
 constexpr uint32_t kTyping[] = {
     joaat("INPUT_MOVE_LR"), joaat("INPUT_MOVE_UD"), joaat("INPUT_MOVE_UP_ONLY"), joaat("INPUT_MOVE_DOWN_ONLY"), joaat("INPUT_MOVE_LEFT_ONLY"),
     joaat("INPUT_MOVE_RIGHT_ONLY"), joaat("INPUT_VEH_ACCELERATE"), joaat("INPUT_VEH_BRAKE"), joaat("INPUT_VEH_MOVE_LR"), joaat("INPUT_VEH_MOVE_UD"),
     joaat("INPUT_VEH_EXIT"), joaat("INPUT_VEH_OPEN_VEHICLE_MENU"), joaat("INPUT_ENTER"), joaat("INPUT_COVER"), joaat("INPUT_DUCK"),
-    joaat("INPUT_LOOK_BEHIND"), joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_CHARACTER_WHEEL"), joaat("INPUT_MELEE_ATTACK_LIGHT"), joaat("INPUT_MELEE_ATTACK_HEAVY")};
+    joaat("INPUT_LOOK_BEHIND"), joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_CHARACTER_WHEEL")};
 constexpr uint32_t kGesture[] = {joaat("INPUT_SELECT_WEAPON"), joaat("INPUT_CHARACTER_WHEEL"), joaat("INPUT_OPEN_WHEEL_MENU"), joaat("INPUT_PHONE")};
 } // namespace
 
@@ -278,7 +287,7 @@ void ViseAdapter::read_stations() {
     std::vector<uint32_t> v;
     for (int32_t i = 0; i < count; ++i) {
         const uint32_t h = maybe<uint32_t>(24, 0u, n::AUDIO::GET_RADIO_STATION_NAME, i); // en esta versión devuelve un hash, no un texto
-        if (station_hash_ && h == station_hash_) own_station_ = true;
+        if (ours(h)) own_station_ = true;
         else if (h && h != kRadioOff && std::find(v.begin(), v.end(), h) == v.end()) v.push_back(h);
     }
     if (!v.empty()) stations_ = std::move(v);
@@ -366,8 +375,8 @@ GameState ViseAdapter::poll(double now, const Handle& source, const Demand& need
             uint32_t h = maybe<uint32_t>(2, 0u, n::AUDIO::_GET_PLAYER_RADIO_STATION_HASH);
             if (!h && slow_.game_radio_on && !slow_.in_vehicle) h = maybe<uint32_t>(16, 0u, n::AUDIO::_GET_ENTITY_TUNED_RADIO_STATION, ped); // a pie, la primera puede callar
             slow_.station = slow_.game_radio_on && h != kRadioOff ? h : 0;
-            if (station_hash_ && h == station_hash_) own_station_ = true;
-            if ((station_id_ || own_station_) && slow_.in_vehicle) slow_.wheel = h == station_hash_ && h != kRadioOff && h ? Wheel::Tuned : Wheel::NotTuned;
+            if (ours(h)) own_station_ = true;
+            if ((station_id_ || own_station_) && slow_.in_vehicle) slow_.wheel = ours(h) ? Wheel::Tuned : Wheel::NotTuned;
         }
         if (need.foot && !slow_.in_vehicle) slow_.activity = maybe<bool>(11, false, n::PED::IS_PED_USING_ANY_SCENARIO, ped, false);
         // Conversaciones del guion y combate, solo si los ajustes hacen algo con ellos.
@@ -460,12 +469,13 @@ bool ViseAdapter::notice(std::string_view title, std::string_view body) {
 
 void ViseAdapter::hold_gesture_controls() {
     for (uint32_t c : kGesture) call<void>(n::PAD::DISABLE_CONTROL_ACTION, int32_t{0}, c, true);
+    for (uint32_t c : kFire) call<void>(n::PAD::DISABLE_CONTROL_ACTION, int32_t{0}, c, true);
 }
 
 void ViseAdapter::hold_menu_controls(bool pad, bool typing) {
     // Vale para este fotograma: al dejar de llamar, el juego lo recupera todo solo.
     const auto hold = [&](int32_t group, const auto& list) { for (uint32_t c : list) call<void>(n::PAD::DISABLE_CONTROL_ACTION, group, c, true); };
-    for (int32_t group : {0, 2}) hold(group, kMenu);
+    for (int32_t group : {0, 2}) { hold(group, kMenu); hold(group, kFire); }
     if (pad || typing) hold(0, kPad);
     if (typing) hold(0, kTyping);
 }

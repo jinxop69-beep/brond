@@ -5,31 +5,42 @@
 | Dónde | Qué demuestra |
 |---|---|
 | Automáticas | El código funciona frente a un anfitrión VISE **simulado** |
-| Dentro de GTA VI | Una prueba breve de un usuario con la 0.6.0: se abre, detecta Spotify y suena al bajar del coche. **Nada de lo nuevo de la 0.6.2** |
+| Dentro de GTA VI | Una prueba breve de un usuario con la 0.6.0: se abre, detecta Spotify y suena al bajar del coche. **Nada de lo nuevo de la 0.6.2 ni de la 0.6.3** |
 
 El mundo simulado responde como dice la documentación de VISE. Si una función se comporta de otra forma en el juego, estas pruebas no lo detectan.
 
 ## Automáticas
 
-Ejecutadas el 27 de diciembre de 2026 sobre 0.6.2, salvo donde se indica.
+Ejecutadas el 27 de diciembre de 2026 sobre 0.6.3, salvo donde se indica.
 
 | Prueba | Linux | Wine 9 | Windows (GitHub Actions, MSVC) |
 |---|---|---|---|
-| Núcleo: unas 4900 comprobaciones | Pasa | Pasa | Pasa |
+| Núcleo: unas 5400 comprobaciones | Pasa | Pasa | Pasa |
 | Lo mismo con detectores de memoria (ASan, UBSan) y de concurrencia (TSan) | Pasa | – | – |
-| Adaptador de VISE simulado, 11 567 comprobaciones | Pasa | Pasa | Pasa |
+| Adaptador de VISE simulado, 13 823 comprobaciones | Pasa | Pasa | Pasa |
 | Interfaz dentro de pantalla, de 320×240 a 5120×1440 | Pasa | Pasa | Pasa |
-| `.asi` cargado tres veces seguidas, unas 80 comprobaciones | – | Pasa | Pasa |
+| `.asi` cargado tres veces seguidas, unas 90 comprobaciones | – | Pasa | Pasa |
 | **Controles multimedia reales de Windows**, 24 comprobaciones | – | No disponibles | Pasa |
 | **Mezclador de volumen real de Windows**, 20 comprobaciones | – | Sin tarjeta de sonido | Pasa, con un cable de audio virtual |
 | Sonido real por WASAPI, grabado y medido | – | Pasa | Sin tarjeta de sonido |
 | Instalador, con carpetas de antes y de Moonshot, unas 60 comprobaciones | PowerShell 7 | – | PowerShell 5.1 |
-| Actualizar de 0.6.1 a 0.6.2, volver y regresar, con los paquetes | PowerShell 7 | – | – |
+| Actualizar de 0.6.2 a 0.6.3, volver y regresar, con los paquetes | PowerShell 7 | – | – |
 | Nativas contra la tabla de VISE | 50 de 50 | – | – |
 | Sumas de las dependencias | Pasa | – | – |
 | Dos compilaciones en carpetas distintas dan el mismo archivo | – | – | Pasa |
 
 El número de comprobaciones varía un poco: algunas se repiten según el tiempo que tarden los hilos.
+
+### Pruebas nuevas de 0.6.3
+
+| Función | Cómo se prueba |
+|---|---|
+| Llamadas | VISE falla una vez, a ratos y mucho tiempo, antes y durante una llamada; se vuelve a detectar siempre. Con el código de la 0.6.2 fallaban 60 comprobaciones |
+| Otras consultas opcionales | Fallan y se recuperan, sin preguntar en cada fotograma |
+| Bajar y volver | Llamada, conversación y las dos a la vez, con música local y Spotify; pausa a mitad; ajustes antiguos |
+| Disparos | Cada acción de disparo y golpe, con mando, teclado y escribiendo; moverse y conducir, libres. En el `.asi`, mantener pulsada la tecla que cierra |
+| Acústica | Delante frente a detrás, y Spotify frente a la señal local filtrada |
+| Emisora propia | Un ViceHook simulado: la añade una vez, al sintonizarla enciende, al cambiar apaga y al descargar no queda nada |
 
 ### Pruebas nuevas de 0.6.2
 
@@ -152,6 +163,8 @@ El coste está en `RENDIMIENTO.md`.
 
 ## Guía para probarlo en tu equipo
 
+Los pasos nuevos de la 0.6.3 son el 3b, 3c, 33b y la sección "G-SYNC y ventana".
+
 Hazlo en orden y para en el primer fallo. Usa una partida de prueba.
 
 ### Preparación
@@ -173,6 +186,19 @@ Hazlo en orden y para en el primer fallo. Usa una partida de prueba.
 
 Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entre sí, hay un coste real. Si solo empeora D, usa `window = false`. Observa también si VRR se comporta distinto en D.
 
+### G-SYNC y ventana
+
+Con PresentMon, mira la columna del modo de presentación, y el indicador de G-SYNC del panel de NVIDIA. VSync desactivado en LMB.
+
+| Situación | Modo de presentación | ¿G-SYNC activo? | Latencia |
+|---|---|---|---|
+| Vice Music cerrada | | | |
+| Abierta | | | |
+| 15 segundos después de cerrarla | | | |
+| Cambio de canción con "Avisos flotantes" en "Sí" y en "No" | | | |
+
+"Independent Flip" es la vía directa. Si con ella abierta pone "Composed", Windows está componiendo: anota si G-SYNC se apaga o la imagen va a tirones. Al cerrarla debe volver.
+
 ### Funciones
 
 | Nº | Paso | Resultado esperado |
@@ -184,6 +210,8 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 2c | Reinicia el juego y sube a tu coche | Vuelve Vice Music |
 | 2d | Una misión con música propia | Vice Music calla y vuelve. Si calla sin que haya música, anótalo |
 | 3 | F6 y recorre las cinco secciones andando y conduciendo, con teclado y con mando | Te mueves con normalidad; los botones del menú no hacen nada en el juego. Si alguno sí, anota cuál |
+| 3b | Con ella abierta y un arma en la mano, dispara: a pie y conduciendo, con ratón y con mando | No dispara; te mueves y conduces |
+| 3c | Ciérrala con B, y luego con Retroceso, manteniendo el botón | El personaje no hace nada hasta que sueltas |
 | 4 | Déjala abierta sin tocarla | Se oculta a los 12 segundos |
 | 5 | En Buscar, pulsa Intro y escribe con el teclado; crea una playlist, añade y quita una canción | El personaje no se mueve al escribir; aparece el `.m3u8` en `music` |
 | 6 | Sintoniza una emisora original | Vice Audio se apaga |
@@ -223,10 +251,10 @@ Repite A al final. Si B, C o E se alejan de A más que las dos medidas de A entr
 | 32b | A pie y con auriculares, enciende la radio del juego; hazlo otra vez | Suena Vice Music; después, la original |
 | 32c | Mantén LB + cruceta abajo medio segundo | Enciende o apaga, sin abrir el menú ni la rueda de personajes |
 | 33 | 30 minutos de juego | Sin cortes ni caídas de FPS |
-| 33b | Pon Conversaciones, Llamadas y Combates en "Baja" | Baja solo cuando toca y vuelve después. Si no, déjalo en "Sigue" |
+| 33b | Recibe una llamada y habla en una misión con música; repite con Spotify | Baja y vuelve al terminar. Si no, ponlo en "Sigue" y dímelo |
 | 33c | Con ventanillas abiertas, dentro del coche; después, entra en un edificio con el coche sonando fuera | Menos graves; después, más apagada |
 | 33d | Sal del juego y vuelve a entrar | Misma canción, más o menos en el mismo segundo |
-| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.6.2 |
+| 34 | `Version-Anterior.cmd` dos veces | Vuelve a la anterior y regresa a la 0.6.3 |
 | 35 | `Restaurar.cmd` y después `Desinstalar.cmd` | `vise.ini` y `plugins` como antes; todas las emisoras suenan |
 
 Si algo falla, envía el registro de VISE, `vice-audio.ini` y el número del paso.

@@ -45,13 +45,13 @@ Debe dar:
 73ada808d17f46eca57ef47ab631721d6f47df016ca49010f2a43c4d1c983938  vice-audio-lab.exe
 ```
 
-Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.6.2.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
+Son las mismas sumas de `SHA256SUMS.txt`, dentro de `ViceAudio-0.6.3.zip`. Los `.zip` no se comparan entre sí: guardan la fecha de cada archivo.
 
 ## Pruebas adicionales en Windows
 
 | Orden | Qué hace |
 |---|---|
-| `build\Release\va_asi_host.exe <ruta completa a ViceAudio.asi>` | Carga el `.asi` con un juego simulado. No toques el teclado durante 45 segundos |
+| `build\Release\va_asi_host.exe <ruta completa a ViceAudio.asi>` | Carga el `.asi` con un juego simulado. No toques el teclado durante un minuto |
 | `build\Release\va_smtc_test.exe` | Prueba los controles multimedia de Windows con un reproductor propio. Cierra Spotify antes |
 | `build\Release\va_mixer_test.exe` | Prueba el volumen por aplicación con un tono. Cierra Spotify antes |
 | `powershell -File tests\installer_tests.ps1 dist\ViceAudio` | Prueba el instalador en una carpeta temporal |

@@ -82,15 +82,26 @@ int main() {
         const auto held = [&](std::string_view s) { return w.locked.count(j(s)) != 0; };
         const auto free_to_move = [&] {
             for (auto s : {"INPUT_MOVE_LR", "INPUT_MOVE_UD", "INPUT_LOOK_LR", "INPUT_LOOK_UD", "INPUT_VEH_ACCELERATE", "INPUT_VEH_BRAKE", "INPUT_VEH_MOVE_LR", "INPUT_VEH_MOVE_UD",
-                           "INPUT_AIM", "INPUT_ATTACK", "INPUT_VEH_AIM", "INPUT_VEH_ATTACK", "INPUT_VEH_HORN", "INPUT_NEXT_CAMERA", "INPUT_FRONTEND_PAUSE"}) if (held(s)) { std::printf("  retenido: %s\n", s); return false; }
+                           "INPUT_VEH_MOVE_LEFT_ONLY", "INPUT_VEH_MOVE_RIGHT_ONLY", "INPUT_LOOK_BEHIND", "INPUT_AIM", "INPUT_VEH_HORN", "INPUT_NEXT_CAMERA", "INPUT_FRONTEND_PAUSE"}) if (held(s)) { std::printf("  retenido: %s\n", s); return false; }
             return true;
         };
+        const auto no_shots = [&] { // todas las acciones de disparo y golpe que el menú oficial de VISE conoce
+            for (auto s : {"INPUT_ATTACK", "INPUT_ATTACK2", "INPUT_VEH_ATTACK", "INPUT_VEH_ATTACK2", "INPUT_VEH_PASSENGER_ATTACK", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT",
+                           "INPUT_MELEE_ATTACK_HEAVY", "INPUT_MELEE_ATTACK_ALTERNATE"}) if (!held(s)) { std::printf("  dispara: %s\n", s); return false; }
+            return true;
+        };
+        for (bool pad : {false, true}) for (bool typing : {false, true}) {
+            w.locked.clear(); a.hold_menu_controls(pad, typing); CHECK(no_shots() && !held("INPUT_LOOK_LR") && !held("INPUT_LOOK_UD") && !held("INPUT_FRONTEND_PAUSE"));
+            if (!typing) CHECK(free_to_move());
+            if (pad) CHECK(held("INPUT_VEH_AIM") && held("INPUT_SELECT_NEXT_WEAPON") && held("INPUT_SPECIAL_ABILITY") && held("INPUT_VEH_SELECT_NEXT_WEAPON"));
+        }
+        w.locked.clear(); a.hold_gesture_controls(); CHECK(no_shots());
         w.locked.clear(); a.hold_menu_controls(false, false);
         CHECK(free_to_move() && held("INPUT_FRONTEND_ACCEPT") && held("INPUT_PHONE") && !held("INPUT_SPRINT") && !held("INPUT_JUMP") && !held("INPUT_VEH_HANDBRAKE") && !held("INPUT_VEH_EXIT"));
         w.locked.clear(); a.hold_menu_controls(true, false);
         CHECK(free_to_move() && held("INPUT_SPRINT") && held("INPUT_VEH_EXIT") && held("INPUT_ENTER") && held("INPUT_SELECT_WEAPON"));
         w.locked.clear(); a.hold_menu_controls(false, true); CHECK(held("INPUT_MOVE_UD") && held("INPUT_VEH_ACCELERATE") && !held("INPUT_LOOK_LR"));
-        w.locked.clear(); a.hold_gesture_controls(); CHECK(free_to_move() && w.locked.size() == 4);
+        w.locked.clear(); a.hold_gesture_controls(); CHECK(free_to_move() && w.locked.size() == 13);
     }
     CHECK(a.notice("Vice Audio", std::string(600, 'x')) && notices == 1);
     notice_result = VISE_ERR_NOT_SUPPORTED;

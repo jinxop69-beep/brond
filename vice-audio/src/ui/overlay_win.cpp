@@ -220,8 +220,13 @@ struct Overlay::Impl {
         if (f) GetWindowThreadProcessId(f, &pid);
         return pid == GetCurrentProcessId() ? f : nullptr;
     }
-    void present(const Scene& s, POINT origin) {
-        if (visible && s == drawn && origin.x == drawn_at.x && origin.y == drawn_at.y) return; // nada nuevo que enseñar
+    bool above(HWND game) const { // ¿seguimos por encima del juego?
+        HWND w = game;
+        for (int i = 0; i < 256 && w; ++i) if ((w = GetWindow(w, GW_HWNDPREV)) == hwnd) return true;
+        return false;
+    }
+    void present(const Scene& s, POINT origin, HWND game) {
+        if (visible && s == drawn && origin.x == drawn_at.x && origin.y == drawn_at.y && above(game)) return; // nada nuevo que enseñar
         if (!surface(s.w, s.h)) return;
         {
             Gdiplus::Bitmap target(bw, bh, bw * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
@@ -232,8 +237,9 @@ struct Overlay::Impl {
         SIZE size{s.w, s.h};
         BLENDFUNCTION bf{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
         UpdateLayeredWindow(hwnd, nullptr, &pos, &size, dc, &zero, 0, &bf, ULW_ALPHA);
-        // LMB se pone en primer plano él mismo: hay que reafirmar el orden.
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (visible ? 0 : SWP_SHOWWINDOW));
+        // LMB se pone en primer plano él mismo: hay que reafirmar el orden, pero solo cuando de verdad ha quedado debajo.
+        // Cada cambio de orden obliga a Windows a revisar cómo presenta el juego.
+        if (!visible || !above(game)) SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | (visible ? 0 : SWP_SHOWWINDOW));
         visible = true;
         drawn = s;
         drawn_at = origin;
@@ -306,7 +312,7 @@ struct Overlay::Impl {
             GetClientRect(game, &rc);
             ClientToScreen(game, &origin);
             const Scene s = build_scene(last, rc.right, rc.bottom, {t, appear, page, cursor});
-            if (s.w > 0 && s.h > 0) present(s, origin);
+            if (s.w > 0 && s.h > 0) present(s, origin, game);
             last_draw = t;
         }
         for (Art& a : art) a = {};

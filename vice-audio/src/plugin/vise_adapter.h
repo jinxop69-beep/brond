@@ -30,6 +30,7 @@ public:
     const std::vector<uint32_t>& stations() const override { return stations_; }
     void phone_icon(bool on) override { want_icon_ = on; }
     void phone_claim(bool on) override;
+    void also_ours(uint32_t station) { added_ = station; } // emisora que ha añadido otra biblioteca para nosotros
 
 private:
     template <class R, class... A> R call(uint64_t hash, A... a);
@@ -49,7 +50,8 @@ private:
     vise_gameui_api_v1 ui_{};
     bool ui_ready_ = false, want_notices_, want_wheel_;
     std::string station_;
-    uint32_t station_id_ = 0, station_hash_ = 0;
+    uint32_t station_id_ = 0, station_hash_ = 0, added_ = 0;
+    bool ours(uint32_t h) const { return h && h != 0x077E9145 && (h == station_hash_ || h == added_); }
     Handle model_of_;
     uint64_t model_ = 0;
     int stolen_ = -1;

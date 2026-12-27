@@ -132,16 +132,19 @@ Input InputReader::poll(double now, bool open, bool text) {
     default: break;
     }
 
-    // Tras cerrar se retiene el mando hasta soltar los botones, para que B no llegue al juego.
-    if (open) waiting_release_ = true;
-    else if (!p) waiting_release_ = false;
-    lmb_hold(open || waiting_release_);
-    in.releasing = !open && waiting_release_;
     static constexpr struct { int vk; uint32_t pad; Nav nav; } map[] = {
         {VK_UP, kUp, Nav::Up}, {VK_DOWN, kDown, Nav::Down}, {VK_LEFT, kLeft, Nav::Left},
         {VK_RIGHT, kRight, Nav::Right}, {VK_RETURN, kA, Nav::Accept}, {VK_BACK, kB, Nav::Back},
         {VK_PRIOR, kLB, Nav::TabPrev}, {VK_NEXT, kRB, Nav::TabNext},
         {VK_INSERT, kX, Nav::Options}, {VK_END, kY, Nav::Play}};
+    // Tras cerrar se retienen los controles hasta soltar los botones o la tecla, y un instante más: el juego también
+    // reacciona al soltar, y ni la pulsación que cierra ni su final deben llegarle.
+    bool down = p != 0;
+    for (const auto& m : map) down = down || (GetAsyncKeyState(m.vk) & 0x8000);
+    if (open || (waiting_release_ && down)) { waiting_release_ = true; release_until_ = now + 0.15; }
+    else if (now >= release_until_) waiting_release_ = false;
+    lmb_hold(open || (waiting_release_ && p));
+    in.releasing = !open && waiting_release_;
     if (!open) { // se siguen leyendo: si no, la primera pulsación al volver a abrir se perdería
         for (const auto& m : map) key(m.vk);
         typing_ = false;

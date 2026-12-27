@@ -13,6 +13,7 @@ static int failures = 0;
 static FakeWorld w;
 static double worst = 0, total = 0;
 static int ticks = 0;
+static void (*pump)() = nullptr;
 static std::vector<double> times;
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM a, LPARAM b) { return DefWindowProcW(h, m, a, b); }
 static void run(int ms) {
@@ -23,6 +24,7 @@ static void run(int ms) {
         w.in_tick = true;
         if (w.tick) w.tick(w.user, 0.016);
         w.in_tick = false;
+        if (pump) pump();
         const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - a).count();
         worst = std::max(worst, us); total += us; ++ticks; times.push_back(us);
         std::this_thread::sleep_for(std::chrono::milliseconds(16));
@@ -64,6 +66,18 @@ int wmain(int argc, wchar_t** argv) {
             CreateDirectoryW(dir.c_str(), nullptr);
             CHECK(CopyFileW(argv[1], (dir + L"\\spotify_radio.asi").c_str(), FALSE));
             CHECK(LoadLibraryW((dir + L"\\spotify_radio.asi").c_str()) != nullptr);
+        }
+        const std::wstring ini = guard.substr(0, guard.find_last_of(L"\\/") + 1) + L"vice-audio.ini";
+        uint32_t (*vh_station)() = nullptr;
+        int (*vh_state)() = nullptr;
+        if (round) { // con ViceHook al lado, la emisora propia
+            CHECK(WritePrivateProfileStringW(L"radio", L"vicehook_station", L"true", ini.c_str()));
+            const HMODULE vh = LoadLibraryW(L"ViceHook.dll");
+            CHECK(vh != nullptr);
+            if (!vh) return 1;
+            pump = reinterpret_cast<void (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_pump")));
+            vh_station = reinterpret_cast<uint32_t (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_station")));
+            vh_state = reinterpret_cast<int (*)()>(reinterpret_cast<void*>(GetProcAddress(vh, "fake_state")));
         }
         HMODULE m = LoadLibraryW(argv[1]);
         CHECK(m != nullptr);
@@ -124,6 +138,17 @@ int wmain(int argc, wchar_t** argv) {
             tap(VK_BACK);
             run(800);
             CHECK(!IsWindowVisible(overlay()));
+            { // la tecla que cierra: mientras siga pulsada, y al soltarla, el juego no puede disparar ni saltar
+                const uint32_t attack = 0x07CE1E61u; // INPUT_ATTACK, calculado aparte
+                const auto key = [](BYTE vk, bool on) { INPUT i{}; i.type = INPUT_KEYBOARD; i.ki.wVk = vk; i.ki.dwFlags = on ? 0 : KEYEVENTF_KEYUP; SendInput(1, &i, sizeof i); };
+                tap(VK_F6); run(400);
+                CHECK(IsWindowVisible(overlay()) && w.locked[attack] > 0);
+                key(VK_BACK, true); run(900);
+                CHECK(!IsWindowVisible(overlay()));
+                int n0 = w.locked[attack]; run(200); CHECK(w.locked[attack] > n0);
+                key(VK_BACK, false); run(500);
+                n0 = w.locked[attack]; run(300); CHECK(w.locked[attack] == n0); // y después lo recupera todo
+            }
             DWORD_PTR ignored = 0; // oculta debe seguir atendiendo a Windows; en 0.1.0 no lo hacía
             CHECK(overlay() && SendMessageTimeoutW(overlay(), WM_NULL, 0, 0, SMTO_BLOCK, 1000, &ignored));
             std::puts("marca: dentro"); std::fflush(stdout);
@@ -138,6 +163,18 @@ int wmain(int argc, wchar_t** argv) {
             while (overlay() && extra < 16000) { run(250); extra += 250; }
             std::printf("ventana destruida, espera extra %d ms\n", extra);
             CHECK(!overlay()); // a los 10 s sin uso se destruye
+        }
+        if (round == 1) { // sintonizarla en la rueda la enciende; sintonizar otra la apaga
+            w.in_vehicle = true; run(1500);
+            CHECK(vh_station() != 0);
+            tap(VK_F3); run(3000); // apagada
+            w.radio_on = true; w.station = 0xA1; run(5000);
+            const int offs = w.radio_off_calls;
+            w.station = vh_station(); run(600);
+            CHECK(client_steps(1) == 0 && w.radio_on && w.radio_off_calls == offs); // la radio del juego sigue encendida, en una emisora que no emite nada
+            CHECK(w.log.find("Emisora propia anadida") != std::string::npos);
+            w.station = 0xA1; run(600); CHECK(client_steps(0) == 0 && w.radio_on && w.radio_off_calls == offs);
+            w.station = 0x8AA15692; tap(VK_F3); run(400);
         }
         if (round == 1) { // la emisora sigue encendida de la vuelta anterior; al apagarla vuelve la original
             w.in_vehicle = true;
@@ -183,12 +220,14 @@ int wmain(int argc, wchar_t** argv) {
             run(1500);
             CHECK(w.radio_on && w.radio_off_calls == offs);
         }
+        if (vh_station) CHECK(vh_station() != 0 && vh_state() == 11); // añadida una vez, con su nombre y sin llamadas indebidas
         const int stray = w.stray;
         const auto a = std::chrono::steady_clock::now();
         CHECK(client_hold() == 1);
         stop(&w.api);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
         std::printf("cierre: %.0f ms\n", ms);
+        if (vh_state) CHECK(vh_state() == 1); // el guion ya no existe al descargar
         CHECK(!exists(guard));
         CHECK(ms < 3000 && !w.tick && !overlay());
         CHECK(client_after_unload() == 1);

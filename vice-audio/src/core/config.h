@@ -36,6 +36,8 @@ struct Config {
     bool phones_radio = true; // encender a pie la radio del juego, la de los auriculares, pone Vice Audio
     // Experimental: VISE sustituye un hueco de la rueda hasta reiniciar el juego.
     bool wheel_station = false;
+    // Experimental: emisora propia añadida por ViceHook, si el jugador lo tiene junto a VISE. No sustituye ninguna.
+    bool vicehook_station = false;
 
     // [situations], en el orden de Moment
     std::array<Rule, kMoments> rules{Rule::Mute, Rule::Duck, Rule::Duck, Rule::Mute, Rule::Keep, Rule::Mute, Rule::Mute, Rule::Mute, Rule::Keep};
